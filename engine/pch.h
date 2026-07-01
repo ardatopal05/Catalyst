@@ -8,6 +8,9 @@
 #define PCH_H
 
 // önceden derlemek istediğiniz üst bilgileri buraya ekleyin
-#include "framework.h"
+#include <glad/glad.h>
+#include <GLFW/glfw3.h>
+#include <glm/glm.hpp>
+#include <iostream>
 
 #endif //PCH_H
