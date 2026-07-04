@@ -7,4 +7,4 @@ Project Catalyst is planned to support multiple graphics APIs, including:
 - Vulkan
 - Direct3D 11/12
 
-> Catalsyt is a prototype name. Subject to change.
+> Catalsyt is a prototype name. Subject to change. Currently, there's no Vulkan and DirectX support for now.
