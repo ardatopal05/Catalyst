@@ -434,3 +434,6 @@ glad.c
 
 # Third party
 third_party/
+
+# docs
+docs/

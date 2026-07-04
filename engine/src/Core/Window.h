@@ -6,6 +6,8 @@ namespace Catalyst {
 	public:
 		Window();
 		~Window();
+		Window(const Window&) = delete;
+		Window& operator=(const Window&) = delete;
 		GLFWwindow* getWindowPointer();
 		void pollEvents();
 		bool checkIfWindowIsOpen();

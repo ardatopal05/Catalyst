@@ -1,5 +1,5 @@
 #pragma once
-#include "Renderer.h"
+#include "../Renderer/Renderer.h"
 
 namespace Catalyst {
 	class CatalystApplication {

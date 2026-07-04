@@ -144,21 +144,21 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClInclude Include="include\CatalystApplication.h" />
+    <ClInclude Include="src\Core\CatalystApplication.h" />
     <ClInclude Include="include\Catalyst.h" />
     <ClInclude Include="include\EntryPoint.h" />
-    <ClInclude Include="include\Renderer.h" />
-    <ClInclude Include="include\RendererAPI.h" />
-    <ClInclude Include="include\Window.h" />
+    <ClInclude Include="src\Renderer\Renderer.h" />
+    <ClInclude Include="src\Renderer\RendererAPI.h" />
+    <ClInclude Include="src\Core\Window.h" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="include\glad.c">
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">NotUsing</PrecompiledHeader>
     </ClCompile>
-    <ClCompile Include="src\CatalystApplication.cpp" />
-    <ClCompile Include="src\OpenGL_RendererAPI.cpp" />
-    <ClCompile Include="src\Renderer.cpp" />
-    <ClCompile Include="src\Window.cpp" />
+    <ClCompile Include="src\Core\CatalystApplication.cpp" />
+    <ClCompile Include="src\Platform\OpenGL\OpenGL_RendererAPI.cpp" />
+    <ClCompile Include="src\Renderer\Renderer.cpp" />
+    <ClCompile Include="src\Core\Window.cpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

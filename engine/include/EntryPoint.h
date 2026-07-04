@@ -1,5 +1,5 @@
 #pragma once
-#include "CatalystApplication.h"
+#include "../src/Core/CatalystApplication.h"
 
 extern Catalyst::CatalystApplication* CreateApplication();
 

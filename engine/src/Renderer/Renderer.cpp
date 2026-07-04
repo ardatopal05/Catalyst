@@ -1,6 +1,7 @@
-#include "include/Renderer.h"
+#include "src/Renderer/Renderer.h"
+#include "src/Renderer/RendererAPI.h"
 
-using namespace Catalyst;
+using namespace Catalyst;	
 
 Renderer::Renderer(API api) : s_api(api) {
 	switch (api) {
@@ -9,6 +10,8 @@ Renderer::Renderer(API api) : s_api(api) {
 	case API::Vulkan: /*m_api = std::make_unique<Vulkan_RendererAPI>();*/ break;
 	}
 }
+
+Renderer::~Renderer() = default;
 
 void Renderer::switchAPI(std::unique_ptr<RendererAPI> newAPI) {
 	m_api = std::move(newAPI);

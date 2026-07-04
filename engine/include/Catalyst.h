@@ -1,4 +1,4 @@
 #pragma once
 
-#include "Renderer.h"
-#include "CatalystApplication.h"
+#include "../src/Renderer/Renderer.h"
+#include "../src/Core/CatalystApplication.h"
