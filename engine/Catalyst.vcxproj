@@ -147,6 +147,9 @@
     <ClInclude Include="src\Core\CatalystApplication.h" />
     <ClInclude Include="include\Catalyst.h" />
     <ClInclude Include="include\EntryPoint.h" />
+    <ClInclude Include="src\Events\ButtonCodes.h" />
+    <ClInclude Include="src\Events\Event.h" />
+    <ClInclude Include="src\Events\Input.h" />
     <ClInclude Include="src\Renderer\Renderer.h" />
     <ClInclude Include="src\Renderer\RendererAPI.h" />
     <ClInclude Include="src\Core\Window.h" />
@@ -156,6 +159,7 @@
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="src\Core\CatalystApplication.cpp" />
+    <ClCompile Include="src\Events\Input.cpp" />
     <ClCompile Include="src\Platform\OpenGL\OpenGL_RendererAPI.cpp" />
     <ClCompile Include="src\Renderer\Renderer.cpp" />
     <ClCompile Include="src\Core\Window.cpp" />
