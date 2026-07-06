@@ -1,9 +1,11 @@
 #include "src/Renderer/Renderer.h"
 #include "src/Renderer/RendererAPI.h"
 
-using namespace Catalyst;	
+using namespace Catalyst;
 
-Renderer::Renderer(API api) : s_api(api) {
+Renderer::API Renderer::s_api = Renderer::API::None;
+
+Renderer::Renderer(API api) {
 	switch (api) {
 	case API::OpenGL: m_api = std::make_unique<OpenGL_RendererAPI>(); break;
 	case API::Direct3D: m_api = std::make_unique<DirectX_RendererAPI>(); break;

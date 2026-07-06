@@ -10,7 +10,7 @@ namespace Catalyst {
 		friend class CatalystApplication;
 	public:
 		enum class API{None=0, OpenGL, Direct3D, Vulkan};
-		API getAPI() { return s_api; };
+		static API getAPI() { return s_api; };
 		Renderer(API api);
 		void init();
 		void onWindowResize(int width, int height);
@@ -21,6 +21,6 @@ namespace Catalyst {
 	private:
 		~Renderer();
 		std::unique_ptr<RendererAPI> m_api;
-		API s_api;
+		static API s_api;
 	};
 }

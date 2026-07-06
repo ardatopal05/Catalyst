@@ -150,6 +150,8 @@
     <ClInclude Include="src\Events\ButtonCodes.h" />
     <ClInclude Include="src\Events\Event.h" />
     <ClInclude Include="src\Events\Input.h" />
+    <ClInclude Include="src\Platform\OpenGL\OpenGL_Buffer.h" />
+    <ClInclude Include="src\Renderer\Buffer.h" />
     <ClInclude Include="src\Renderer\Renderer.h" />
     <ClInclude Include="src\Renderer\RendererAPI.h" />
     <ClInclude Include="src\Core\Window.h" />
@@ -160,7 +162,9 @@
     </ClCompile>
     <ClCompile Include="src\Core\CatalystApplication.cpp" />
     <ClCompile Include="src\Events\Input.cpp" />
+    <ClCompile Include="src\Platform\OpenGL\OpenGL_Buffer.cpp" />
     <ClCompile Include="src\Platform\OpenGL\OpenGL_RendererAPI.cpp" />
+    <ClCompile Include="src\Renderer\Buffer.cpp" />
     <ClCompile Include="src\Renderer\Renderer.cpp" />
     <ClCompile Include="src\Core\Window.cpp" />
   </ItemGroup>
