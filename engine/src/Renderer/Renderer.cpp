@@ -43,3 +43,8 @@ void Renderer::setClearColor(float r, float g, float b, float a) {
 void Renderer::swapBuffers(Window& window) {
 	m_api->api_swapBuffers(window.getWindowPointer());
 }
+
+#include "src/Platform/OpenGL/OpenGL_DebugDraw.h"
+void Renderer::drawTriangle() {
+	OpenGL_DebugDraw::drawTriangle();
+}

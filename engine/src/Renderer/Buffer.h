@@ -36,7 +36,7 @@ namespace Catalyst {
 		
 		BufferElement() = default;
 		BufferElement(ShaderDataType type, const std::string& name, bool normalized = false)
-			: name(name), type(type), normalized(normalized) {}
+			: name(name), type(type), normalized(normalized), size(ShaderDataTypeSize(type)) {}
 
 		uint32_t getComponentCount() const {
 			switch (type) {
@@ -60,7 +60,7 @@ namespace Catalyst {
 	public:
 		BufferLayout() {}
 		BufferLayout(std::initializer_list<BufferElement> elements) :m_elements(elements) { calculateOffsetsAndStride(); }
-		uint32_t getStride() { return m_stride; }
+		uint32_t getStride() const { return m_stride; }
 		const std::vector<BufferElement>& getElements() const { return m_elements; }
 
 		std::vector<BufferElement>::iterator begin() { return m_elements.begin(); }

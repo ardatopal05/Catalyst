@@ -32,3 +32,7 @@ void OpenGL_RendererAPI::GLADLoader() {
 		return;
 	}
 }
+
+void OpenGL_RendererAPI::api_drawIndexed(uint32_t indexCount) {
+	glDrawElements(GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, nullptr);
+}

@@ -18,6 +18,8 @@ namespace Catalyst {
 		void setClearColor(float r, float g, float b, float a);
 		void swapBuffers(Window& window);
 		void switchAPI(std::unique_ptr<RendererAPI> newAPI);
+
+		void drawTriangle(); //debug triangle
 	private:
 		~Renderer();
 		std::unique_ptr<RendererAPI> m_api;

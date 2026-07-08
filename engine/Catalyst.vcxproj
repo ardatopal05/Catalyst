@@ -151,10 +151,13 @@
     <ClInclude Include="src\Events\Event.h" />
     <ClInclude Include="src\Events\Input.h" />
     <ClInclude Include="src\Platform\OpenGL\OpenGL_Buffer.h" />
+    <ClInclude Include="src\Platform\OpenGL\OpenGL_DebugDraw.h" />
+    <ClInclude Include="src\Platform\OpenGL\OpenGL_VertexArray.h" />
     <ClInclude Include="src\Renderer\Buffer.h" />
     <ClInclude Include="src\Renderer\Renderer.h" />
     <ClInclude Include="src\Renderer\RendererAPI.h" />
     <ClInclude Include="src\Core\Window.h" />
+    <ClInclude Include="src\Renderer\VertexArray.h" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="include\glad.c">
@@ -163,10 +166,13 @@
     <ClCompile Include="src\Core\CatalystApplication.cpp" />
     <ClCompile Include="src\Events\Input.cpp" />
     <ClCompile Include="src\Platform\OpenGL\OpenGL_Buffer.cpp" />
+    <ClCompile Include="src\Platform\OpenGL\OpenGL_DebugDraw.cpp" />
     <ClCompile Include="src\Platform\OpenGL\OpenGL_RendererAPI.cpp" />
+    <ClCompile Include="src\Platform\OpenGL\OpenGL_VertexArray.cpp" />
     <ClCompile Include="src\Renderer\Buffer.cpp" />
     <ClCompile Include="src\Renderer\Renderer.cpp" />
     <ClCompile Include="src\Core\Window.cpp" />
+    <ClCompile Include="src\Renderer\VertexArray.cpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

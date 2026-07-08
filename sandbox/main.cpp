@@ -12,8 +12,9 @@ public:
 			if (Input::isKeyPressed(Key::Escape)) {
 				close();
 			}
-			app.setClearColor(0.8f, 0.8f, 0.9f, 1.0f);
+			app.setClearColor(0.5f, 0.7f, 0.9f, 1.0f);
 			app.clear();
+			app.drawTriangle();
 		}
 };
 

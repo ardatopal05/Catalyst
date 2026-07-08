@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 
 namespace Catalyst {
 	class RendererAPI {
@@ -9,6 +10,8 @@ namespace Catalyst {
 		virtual void api_setClearColor(float r, float g, float b, float a) = 0;
 		virtual void api_clear() = 0;
 		virtual void api_swapBuffers(void* nativeWindowHandle) = 0;
+		virtual void api_drawIndexed(uint32_t indexCount) = 0;
+
 		virtual ~RendererAPI() = default;
 	};
 	class OpenGL_RendererAPI : public RendererAPI {
@@ -18,6 +21,7 @@ namespace Catalyst {
 		void api_setClearColor(float r, float g, float b, float a) override;
 		void api_clear() override;
 		void api_swapBuffers(void* nativeWindowHandle) override;
+		void api_drawIndexed(uint32_t indexCount) override;
 		void GLADLoader();
 	};
 	class DirectX_RendererAPI : public RendererAPI {
@@ -27,5 +31,6 @@ namespace Catalyst {
 		void api_setClearColor(float r, float g, float b, float a) override		{};
 		void api_clear() override												{};
 		void api_swapBuffers(void* nativeWindowHandle) override					{};
+		void api_drawIndexed(uint32_t indexCount) override						{};
 	};
 }
