@@ -1,4 +1,4 @@
-#include <Catalyst.h>
+﻿#include <Catalyst.h>
 
 using namespace Catalyst;
 

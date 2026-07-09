@@ -1,7 +1,8 @@
-#include "src/Renderer/RendererAPI.h"
+﻿#include "src/Renderer/RendererAPI.h"
 #include "glad/glad.h"
 #include "GLFW/glfw3.h"
 #include <iostream>
+#include "../../Core/Log/EngineLog.h"
 
 using namespace Catalyst;
 void OpenGL_RendererAPI::api_init() {
@@ -28,7 +29,7 @@ void OpenGL_RendererAPI::api_swapBuffers(void* nativeWindowHandle) {
 
 void OpenGL_RendererAPI::GLADLoader() {
 	if (!gladLoadGLLoader((GLADloadproc)glfwGetProcAddress)) {
-		std::cout << "Failed to initialize GLAD";
+		CATALYST_CORE_CRITICAL("Failed to initialize GLAD");
 		return;
 	}
 }

@@ -1,8 +1,9 @@
-#include "OpenGL_DebugDraw.h"
+﻿#include "OpenGL_DebugDraw.h"
 #include "../../Renderer/Buffer.h"
 #include "../../Renderer/VertexArray.h"
 #include <glad/glad.h>
 #include <cstdio>
+#include "../../Core/Log/EngineLog.h"
 
 using namespace Catalyst;
 
@@ -20,7 +21,8 @@ namespace {
 		if (!success) {
 			char infoLog[512];
 			glGetShaderInfoLog(shader, 512, nullptr, infoLog);
-			printf("[OpenGL_DebugDraw] Shader derleme hatasi: %s\n", infoLog);
+			CATALYST_CORE_CRITICAL("Shader compilation error!");
+			CATALYST_CORE_ERROR("Log: {0}", infoLog);
 		}
 		return shader;
 	}
@@ -71,7 +73,8 @@ namespace {
 		if (!linked) {
 			char infoLog[512];
 			glGetProgramInfoLog(s_shaderProgram, 512, nullptr, infoLog);
-			printf("[OpenGL_DebugDraw] Shader link hatasi: %s\n", infoLog);
+			CATALYST_CORE_CRITICAL("Shader linking error!");
+			CATALYST_CORE_ERROR("Log: {0}", infoLog);
 		}
 
 		glDeleteShader(vertexShader);

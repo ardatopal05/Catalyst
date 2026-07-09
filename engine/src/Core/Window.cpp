@@ -1,6 +1,7 @@
-#include "GLFW/glfw3.h"
+﻿#include "GLFW/glfw3.h"
 #include <iostream>
 #include "src/Core/CatalystApplication.h"
+#include "Log/EngineLog.h"
 
 using namespace Catalyst;
 Window::Window() : m_window(nullptr) {
@@ -9,10 +10,9 @@ Window::Window() : m_window(nullptr) {
 
 void Window::createWindow() {
 	if (!glfwInit()) {
-		std::cout << "Failed to initialize GLFW";
+		CATALYST_CORE_CRITICAL("Failed to initialize GLFW");
 		return;
 	}
-
 	glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
 	glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 6);
 	glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
