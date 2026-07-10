@@ -1,10 +1,12 @@
-#pragma once
+﻿#pragma once
 #include "../Core/Window.h"
 #include <memory>
 
 
 namespace Catalyst {
 	class RendererAPI;
+	class VertexArray;
+	class Mesh;
 	class Renderer {
 		friend class CatalystApplication;
 	public:
@@ -18,6 +20,8 @@ namespace Catalyst {
 		void swapBuffers(Window& window);
 		void switchAPI(std::unique_ptr<RendererAPI> newAPI);
 
+		void drawIndexed(const std::shared_ptr<VertexArray>& vertexArray);
+		void drawIndexed(const std::shared_ptr<Mesh>& mesh);
 		void drawTriangle(); //debug triangle
 	private:
 		~Renderer();

@@ -159,11 +159,14 @@
     <ClInclude Include="src\Events\Input.h" />
     <ClInclude Include="src\Platform\OpenGL\OpenGL_Buffer.h" />
     <ClInclude Include="src\Platform\OpenGL\OpenGL_DebugDraw.h" />
+    <ClInclude Include="src\Platform\OpenGL\OpenGL_Shader.h" />
     <ClInclude Include="src\Platform\OpenGL\OpenGL_VertexArray.h" />
     <ClInclude Include="src\Renderer\Buffer.h" />
+    <ClInclude Include="src\Renderer\Mesh.h" />
     <ClInclude Include="src\Renderer\Renderer.h" />
     <ClInclude Include="src\Renderer\RendererAPI.h" />
     <ClInclude Include="src\Core\Window.h" />
+    <ClInclude Include="src\Renderer\Shader.h" />
     <ClInclude Include="src\Renderer\VertexArray.h" />
   </ItemGroup>
   <ItemGroup>
@@ -176,10 +179,13 @@
     <ClCompile Include="src\Platform\OpenGL\OpenGL_Buffer.cpp" />
     <ClCompile Include="src\Platform\OpenGL\OpenGL_DebugDraw.cpp" />
     <ClCompile Include="src\Platform\OpenGL\OpenGL_RendererAPI.cpp" />
+    <ClCompile Include="src\Platform\OpenGL\OpenGL_Shader.cpp" />
     <ClCompile Include="src\Platform\OpenGL\OpenGL_VertexArray.cpp" />
     <ClCompile Include="src\Renderer\Buffer.cpp" />
+    <ClCompile Include="src\Renderer\Mesh.cpp" />
     <ClCompile Include="src\Renderer\Renderer.cpp" />
     <ClCompile Include="src\Core\Window.cpp" />
+    <ClCompile Include="src\Renderer\Shader.cpp" />
     <ClCompile Include="src\Renderer\VertexArray.cpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

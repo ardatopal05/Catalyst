@@ -1,5 +1,7 @@
-#include "src/Renderer/Renderer.h"
+﻿#include "src/Renderer/Renderer.h"
 #include "src/Renderer/RendererAPI.h"
+#include "src/Renderer/VertexArray.h"
+#include "src/Renderer/Mesh.h"
 
 using namespace Catalyst;
 
@@ -42,6 +44,15 @@ void Renderer::setClearColor(float r, float g, float b, float a) {
 
 void Renderer::swapBuffers(Window& window) {
 	m_api->api_swapBuffers(window.getWindowPointer());
+}
+
+void Renderer::drawIndexed(const std::shared_ptr<VertexArray>& vertexArray) {
+	vertexArray->bind();
+	m_api->api_drawIndexed(vertexArray->getIndexBuffer()->getCount());
+}
+
+void Renderer::drawIndexed(const std::shared_ptr<Mesh>& mesh) {
+	drawIndexed(mesh->getVertexArray());
 }
 
 #include "src/Platform/OpenGL/OpenGL_DebugDraw.h"
