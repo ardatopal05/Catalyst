@@ -1,7 +1,10 @@
-﻿#include "src/Renderer/Renderer.h"
-#include "src/Renderer/RendererAPI.h"
-#include "src/Renderer/VertexArray.h"
-#include "src/Renderer/Mesh.h"
+﻿#include "Renderer.h"
+#include "RendererAPI.h"
+#include "VertexArray.h"
+#include "Mesh.h"
+#include "Shader.h"
+#include <thread>
+#include <chrono>
 
 using namespace Catalyst;
 
@@ -36,6 +39,7 @@ void Renderer::init() {
 		static_cast<OpenGL_RendererAPI*>(m_api.get())->GLADLoader();
 
 	m_api->api_init();
+	m_defaultShader = Shader::createDefault();
 }
 
 void Renderer::setClearColor(float r, float g, float b, float a) {
@@ -55,7 +59,14 @@ void Renderer::drawIndexed(const std::shared_ptr<Mesh>& mesh) {
 	drawIndexed(mesh->getVertexArray());
 }
 
-#include "src/Platform/OpenGL/OpenGL_DebugDraw.h"
-void Renderer::drawTriangle() {
-	OpenGL_DebugDraw::drawTriangle();
+void Renderer::drawTriangle(const glm::vec4& color) {
+	m_defaultShader->bind();
+	m_defaultShader->setFloat4("u_Color", color);
+	drawIndexed(Mesh::getTriangle());
+}
+
+void Renderer::drawQuad(const glm::vec4& color) {
+	m_defaultShader->bind();
+	m_defaultShader->setFloat4("u_Color", color);
+	drawIndexed(Mesh::getQuad());
 }

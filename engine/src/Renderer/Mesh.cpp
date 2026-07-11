@@ -2,41 +2,45 @@
 
 using namespace Catalyst;
 
-std::shared_ptr<Mesh> Mesh::createTriangle() {
+static std::shared_ptr<Mesh> buildTriangle() {
 	float vertices[9] = {
-		-0.5f, -0.5f, 0.0f,
-		 0.5f, -0.5f, 0.0f,
-		 0.0f,  0.5f, 0.0f
+		-0.5f,-0.5f,0.0f,
+		 0.5f,-0.5f,0.0f,
+		 0.0f,0.5f,0.0f 
 	};
 	uint32_t indices[3] = { 0, 1, 2 };
-
-	auto vertexBuffer = VertexBuffer::create(vertices, sizeof(vertices));
-	vertexBuffer->setLayout({ { ShaderDataType::Float3, "a_Position" } });
-	auto indexBuffer = IndexBuffer::create(indices, 3);
-
-	auto vertexArray = VertexArray::create();
-	vertexArray->addVertexBuffer(std::move(vertexBuffer));
-	vertexArray->setIndexBuffer(std::move(indexBuffer));
-
-	return std::make_shared<Mesh>(std::move(vertexArray));
+	auto vb = VertexBuffer::create(vertices, sizeof(vertices));
+	vb->setLayout({ { ShaderDataType::Float3, "a_Position" } });
+	auto ib = IndexBuffer::create(indices, 3);
+	auto va = VertexArray::create();
+	va->addVertexBuffer(std::move(vb));
+	va->setIndexBuffer(std::move(ib));
+	return std::make_shared<Mesh>(std::move(va));
 }
 
-std::shared_ptr<Mesh> Mesh::createQuad() {
-	float vertices[12] = {
-		-0.5f, -0.5f, 0.0f,
-		 0.5f, -0.5f, 0.0f,
-		 0.5f,  0.5f, 0.0f,
-		-0.5f,  0.5f, 0.0f
+static std::shared_ptr<Mesh> buildQuad() {
+	float vertices[12] = { 
+		-0.5f,-0.5f,0.0f,
+		 0.5f,-0.5f,0.0f,
+		 0.5f,0.5f,0.0f,
+		-0.5f,0.5f,0.0f 
 	};
-	uint32_t indices[6] = { 0, 1, 2, 2, 3, 0 };
+	uint32_t indices[6] = { 0,1,2,	2,3,0 };
+	auto vb = VertexBuffer::create(vertices, sizeof(vertices));
+	vb->setLayout({ { ShaderDataType::Float3, "a_Position" } });
+	auto ib = IndexBuffer::create(indices, 6);
+	auto va = VertexArray::create();
+	va->addVertexBuffer(std::move(vb));
+	va->setIndexBuffer(std::move(ib));
+	return std::make_shared<Mesh>(std::move(va));
+}
 
-	auto vertexBuffer = VertexBuffer::create(vertices, sizeof(vertices));
-	vertexBuffer->setLayout({ { ShaderDataType::Float3, "a_Position" } });
-	auto indexBuffer = IndexBuffer::create(indices, 6);
+const std::shared_ptr<Mesh>& Mesh::getTriangle() {
+	static std::shared_ptr<Mesh> s_triangle = buildTriangle();
+	return s_triangle;
+}
 
-	auto vertexArray = VertexArray::create();
-	vertexArray->addVertexBuffer(std::move(vertexBuffer));
-	vertexArray->setIndexBuffer(std::move(indexBuffer));
-
-	return std::make_shared<Mesh>(std::move(vertexArray));
+const std::shared_ptr<Mesh>& Mesh::getQuad() {
+	static std::shared_ptr<Mesh> s_quad = buildQuad();
+	return s_quad;
 }

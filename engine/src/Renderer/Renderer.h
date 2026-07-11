@@ -1,12 +1,13 @@
 ﻿#pragma once
 #include "../Core/Window.h"
+#include "glm/glm.hpp"
 #include <memory>
-
 
 namespace Catalyst {
 	class RendererAPI;
 	class VertexArray;
 	class Mesh;
+	class Shader;
 	class Renderer {
 		friend class CatalystApplication;
 	public:
@@ -22,10 +23,12 @@ namespace Catalyst {
 
 		void drawIndexed(const std::shared_ptr<VertexArray>& vertexArray);
 		void drawIndexed(const std::shared_ptr<Mesh>& mesh);
-		void drawTriangle(); //debug triangle
+		void drawTriangle(const glm::vec4& color = {1.0f, 1.0f, 1.0f, 1.0f});
+		void drawQuad(const glm::vec4& clolor = { 1.0f, 1.0f, 1.0f, 1.0f });
 	private:
 		~Renderer();
 		std::unique_ptr<RendererAPI> m_api;
+		std::unique_ptr<Shader> m_defaultShader;
 		static API s_api;
 	};
 }

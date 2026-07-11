@@ -158,7 +158,6 @@
     <ClInclude Include="src\Events\Event.h" />
     <ClInclude Include="src\Events\Input.h" />
     <ClInclude Include="src\Platform\OpenGL\OpenGL_Buffer.h" />
-    <ClInclude Include="src\Platform\OpenGL\OpenGL_DebugDraw.h" />
     <ClInclude Include="src\Platform\OpenGL\OpenGL_Shader.h" />
     <ClInclude Include="src\Platform\OpenGL\OpenGL_VertexArray.h" />
     <ClInclude Include="src\Renderer\Buffer.h" />
@@ -177,7 +176,6 @@
     <ClCompile Include="src\Core\Log\Log.cpp" />
     <ClCompile Include="src\Events\Input.cpp" />
     <ClCompile Include="src\Platform\OpenGL\OpenGL_Buffer.cpp" />
-    <ClCompile Include="src\Platform\OpenGL\OpenGL_DebugDraw.cpp" />
     <ClCompile Include="src\Platform\OpenGL\OpenGL_RendererAPI.cpp" />
     <ClCompile Include="src\Platform\OpenGL\OpenGL_Shader.cpp" />
     <ClCompile Include="src\Platform\OpenGL\OpenGL_VertexArray.cpp" />
