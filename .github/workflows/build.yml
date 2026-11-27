@@ -1,0 +1,27 @@
+# Her push ve pull request'te üç konfigürasyonu derler ve unit testleri çalıştırır (roadmap 0.3).
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: ${{ matrix.configuration }}
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        configuration: [Debug, Release, Dist]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: microsoft/setup-msbuild@v2
+
+      - name: Build
+        run: msbuild Catalyst.sln -m -nologo -v:minimal -p:Configuration=${{ matrix.configuration }} -p:Platform=x64
+
+      - name: Test
+        run: .\bin\${{ matrix.configuration }}\tests\tests.exe

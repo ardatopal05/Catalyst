@@ -1,0 +1,63 @@
+# Catalyst kod biçimi. Mevcut stilin yazıya dökülmüş hali (bkz. docs/conventions.md).
+# Visual Studio bu dosyayı otomatik tanır (Araçlar > Seçenekler > Metin Düzenleyici > C/C++ > Kod Stili > Biçimlendirme).
+---
+Language: Cpp
+BasedOnStyle: LLVM
+
+# Girinti: tab, 4 genişlik
+UseTab: ForIndentation
+TabWidth: 4
+IndentWidth: 4
+ContinuationIndentWidth: 4
+
+# namespace Catalyst { ... } içeriği girintili; public:/private: sınıf seviyesinde
+NamespaceIndentation: All
+AccessModifierOffset: -4
+IndentCaseLabels: false
+
+# Süslü parantez aynı satırda
+BreakBeforeBraces: Attach
+
+# Satırları yeniden kırma: uzun satırlar yazıldığı gibi kalır
+ColumnLimit: 0
+
+# Kısa getter'lar tek satırda kalabilir: int getX() const { return m_x; }
+AllowShortFunctionsOnASingleLine: All
+AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortCaseLabelsOnASingleLine: true
+AllowShortBlocksOnASingleLine: Always
+AllowShortLambdasOnASingleLine: All
+AllowShortEnumsOnASingleLine: true
+AllowShortLoopsOnASingleLine: true
+AlignConsecutiveShortCaseStatements:
+  Enabled: true
+
+PointerAlignment: Left
+ReferenceAlignment: Left
+SpaceAfterCStyleCast: false
+SpaceBeforeParens: ControlStatements
+SpaceAfterTemplateKeyword: false
+Cpp11BracedListStyle: false
+
+# Include sırası elle yönetilir (ör. glad, GLFW'den önce gelmeli)
+SortIncludes: Never
+IncludeBlocks: Preserve
+
+# Hizalama yapma: diff'ler küçük kalsın
+AlignConsecutiveAssignments: None
+AlignConsecutiveDeclarations: None
+AlignConsecutiveMacros: None
+AlignTrailingComments: false
+AlignAfterOpenBracket: DontAlign
+AlignOperands: DontAlign
+
+# #ifdef içindeki #define'lar girintili (# işaretinden önce)
+IndentPPDirectives: BeforeHash
+AlignEscapedNewlines: DontAlign
+EmptyLineBeforeAccessModifier: Leave
+
+KeepEmptyLinesAtTheStartOfBlocks: false
+MaxEmptyLinesToKeep: 1
+FixNamespaceComments: false
+InsertNewlineAtEOF: true
+...

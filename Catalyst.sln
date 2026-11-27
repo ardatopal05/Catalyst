@@ -7,6 +7,8 @@ Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "Catalyst", "engine\Catalyst
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "sandbox", "sandbox\sandbox.vcxproj", "{1CE4A58C-FD18-4C09-B14F-BD26F3ECD554}"
 EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "tests", "tests\tests.vcxproj", "{12255231-4DA1-4A55-B511-07F6AFE06703}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|x64 = Debug|x64
@@ -26,6 +28,12 @@ Global
 		{1CE4A58C-FD18-4C09-B14F-BD26F3ECD554}.Release|x64.Build.0 = Release|x64
 		{1CE4A58C-FD18-4C09-B14F-BD26F3ECD554}.Dist|x64.ActiveCfg = Dist|x64
 		{1CE4A58C-FD18-4C09-B14F-BD26F3ECD554}.Dist|x64.Build.0 = Dist|x64
+		{12255231-4DA1-4A55-B511-07F6AFE06703}.Debug|x64.ActiveCfg = Debug|x64
+		{12255231-4DA1-4A55-B511-07F6AFE06703}.Debug|x64.Build.0 = Debug|x64
+		{12255231-4DA1-4A55-B511-07F6AFE06703}.Release|x64.ActiveCfg = Release|x64
+		{12255231-4DA1-4A55-B511-07F6AFE06703}.Release|x64.Build.0 = Release|x64
+		{12255231-4DA1-4A55-B511-07F6AFE06703}.Dist|x64.ActiveCfg = Dist|x64
+		{12255231-4DA1-4A55-B511-07F6AFE06703}.Dist|x64.Build.0 = Dist|x64
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

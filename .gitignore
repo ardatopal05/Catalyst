@@ -449,9 +449,6 @@ Library/
 # Yukarıdaki genel [Dd]ebug/ ve [Rr]elease/ kalıpları kütüphane klasörlerini yakalamasın:
 !/third_party/lib/Debug/
 !/third_party/lib/Release/
-# d3dx9 kullanılmıyor ve kaldırılacak (roadmap 0.3); geçmişe girmesin.
-/third_party/include/d3dx9/
-/third_party/lib/d3dx9.lib
 
 # docs
 docs/
