@@ -1,5 +1,5 @@
 #pragma once
-#include "../engine/src/Renderer/Buffer.h"
+#include "Renderer/Buffer.h"
 
 namespace Catalyst {
 	class OpenGL_VertexBuffer : public VertexBuffer {

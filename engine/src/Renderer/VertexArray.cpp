@@ -1,8 +1,7 @@
-﻿#include "VertexArray.h"
-#include "Renderer.h"
-#include "../engine/src/Platform/OpenGL/OpenGL_VertexArray.h"
-#include <iostream>
-#include "../Core/Log/EngineLog.h"
+#include "Renderer/VertexArray.h"
+#include "Renderer/Renderer.h"
+#include "Platform/OpenGL/OpenGL_VertexArray.h"
+#include "Core/Log/EngineLog.h"
 
 namespace Catalyst {
 	std::unique_ptr<VertexArray> VertexArray::create() {

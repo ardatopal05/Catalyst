@@ -1,8 +1,10 @@
 #pragma once
-#include "../src/Core/Log/Log.h"
+#include "Core/Log/Log.h"
 
-#define CATALYST_TRACE(...)		::Catalyst::Log::getCoreLogger()->trace(__VA_ARGS__)
-#define CATALYST_INFO(...)			::Catalyst::Log::getCoreLogger()->info(__VA_ARGS__)
-#define CATALYST_WARN(...)			::Catalyst::Log::getCoreLogger()->warn(__VA_ARGS__)
-#define CATALYST_ERROR(...)		::Catalyst::Log::getCoreLogger()->error(__VA_ARGS__)
-#define CATALYST_CRITICAL(...)		::Catalyst::Log::getCoreLogger()->critical(__VA_ARGS__)
+// İstemci (sandbox / oyun) log makroları -> "SANDBOX" logger'ı. Dist derlemede kapanır.
+// Motor içi kod bunları değil, Core/Log/EngineLog.h'deki CATALYST_CORE_* makrolarını kullanır.
+#define CATALYST_TRACE(...)		CATALYST_LOG_CALL(::Catalyst::Log::getClientLogger(), trace, __VA_ARGS__)
+#define CATALYST_INFO(...)		CATALYST_LOG_CALL(::Catalyst::Log::getClientLogger(), info, __VA_ARGS__)
+#define CATALYST_WARN(...)		CATALYST_LOG_CALL(::Catalyst::Log::getClientLogger(), warn, __VA_ARGS__)
+#define CATALYST_ERROR(...)		CATALYST_LOG_CALL(::Catalyst::Log::getClientLogger(), error, __VA_ARGS__)
+#define CATALYST_CRITICAL(...)	CATALYST_LOG_CALL(::Catalyst::Log::getClientLogger(), critical, __VA_ARGS__)

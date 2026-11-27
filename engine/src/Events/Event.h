@@ -12,6 +12,7 @@ namespace Catalyst {
 
 	class Event {
 	public:
+		virtual ~Event() = default;
 		bool handled = false;
 		virtual EventType getEventType() const = 0;
 		virtual const char* getName() const = 0;

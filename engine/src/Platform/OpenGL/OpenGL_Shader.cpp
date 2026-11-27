@@ -1,11 +1,22 @@
-﻿#include "OpenGL_Shader.h"
-#include "../../Core/Log/EngineLog.h"
+#include "Platform/OpenGL/OpenGL_Shader.h"
+#include "Core/Log/EngineLog.h"
 #include <glad/glad.h>
 #include <glm/gtc/type_ptr.hpp>
 #include <fstream>
 #include <sstream>
+#include <system_error>
 
 using namespace Catalyst;
+
+namespace {
+	// Dosya o an yoksa (ör. editör kaydederken dosyayı silip yeniden yazıyorsa) exception fırlatmak yerine
+	// file_time_type::min() döner. Hot reload döngüsü bu sayede çökmez.
+	std::filesystem::file_time_type lastWriteTimeOrMin(const std::string& path) {
+		std::error_code ec;
+		auto time = std::filesystem::last_write_time(path, ec);
+		return ec ? std::filesystem::file_time_type::min() : time;
+	}
+}
 
 std::string OpenGL_Shader::readFile(const std::string& path) {
 	std::ifstream file(path);
@@ -15,21 +26,29 @@ std::string OpenGL_Shader::readFile(const std::string& path) {
 	}
 	std::stringstream buffer;
 	buffer << file.rdbuf();
-	return buffer.str();
+	std::string source = buffer.str();
+
+	// UTF-8 BOM'unu at: GLSL'de "#version" dosyanın ilk token'ı olmalı, bazı sürücüler BOM'u reddeder.
+	constexpr std::string_view utf8Bom = "\xEF\xBB\xBF";
+	if (source.starts_with(utf8Bom))
+		source.erase(0, utf8Bom.size());
+	return source;
 }
 
-uint32_t OpenGL_Shader::compileStage(unsigned int glStage, const std::string& source) {
+uint32_t OpenGL_Shader::compileStage(unsigned int glStage, const std::string& source, const std::string& debugName) {
 	uint32_t shader = glCreateShader(glStage);
 	const char* src = source.c_str();
 	glShaderSource(shader, 1, &src, nullptr);
 	glCompileShader(shader);
 
-	int success;
+	int success = 0;
 	glGetShaderiv(shader, GL_COMPILE_STATUS, &success);
 	if (!success) {
-		char infoLog[512];
-		glGetShaderInfoLog(shader, 512, nullptr, infoLog);
-		CATALYST_CORE_ERROR("Shader compilation error: {0}", infoLog);
+		int logLength = 0;
+		glGetShaderiv(shader, GL_INFO_LOG_LENGTH, &logLength);
+		std::string infoLog(logLength > 0 ? logLength : 1, '\0');
+		glGetShaderInfoLog(shader, static_cast<int>(infoLog.size()), nullptr, infoLog.data());
+		CATALYST_CORE_ERROR("Shader compilation error ({0}):\n{1}", debugName, infoLog.c_str());
 		glDeleteShader(shader);
 		return 0;
 	}
@@ -37,8 +56,8 @@ uint32_t OpenGL_Shader::compileStage(unsigned int glStage, const std::string& so
 }
 
 uint32_t OpenGL_Shader::compileAndLink(const std::string& vertexSrc, const std::string& fragmentSrc) {
-	uint32_t vertexShader = compileStage(GL_VERTEX_SHADER, vertexSrc);
-	uint32_t fragmentShader = compileStage(GL_FRAGMENT_SHADER, fragmentSrc);
+	uint32_t vertexShader = compileStage(GL_VERTEX_SHADER, vertexSrc, m_vertexPath);
+	uint32_t fragmentShader = compileStage(GL_FRAGMENT_SHADER, fragmentSrc, m_fragmentPath);
 
 	if (vertexShader == 0 || fragmentShader == 0) {
 		if (vertexShader) glDeleteShader(vertexShader);
@@ -51,54 +70,70 @@ uint32_t OpenGL_Shader::compileAndLink(const std::string& vertexSrc, const std::
 	glAttachShader(program, fragmentShader);
 	glLinkProgram(program);
 
-	int linked;
+	int linked = 0;
 	glGetProgramiv(program, GL_LINK_STATUS, &linked);
+	glDetachShader(program, vertexShader);
+	glDetachShader(program, fragmentShader);
 	glDeleteShader(vertexShader);
 	glDeleteShader(fragmentShader);
 
 	if (!linked) {
-		char infoLog[512];
-		glGetProgramInfoLog(program, 512, nullptr, infoLog);
-		CATALYST_CORE_ERROR("Shader linking error: {0}", infoLog);
+		int logLength = 0;
+		glGetProgramiv(program, GL_INFO_LOG_LENGTH, &logLength);
+		std::string infoLog(logLength > 0 ? logLength : 1, '\0');
+		glGetProgramInfoLog(program, static_cast<int>(infoLog.size()), nullptr, infoLog.data());
+		CATALYST_CORE_ERROR("Shader linking error ({0} + {1}):\n{2}", m_vertexPath, m_fragmentPath, infoLog.c_str());
 		glDeleteProgram(program);
 		return 0;
 	}
 	return program;
 }
 
-OpenGL_Shader::OpenGL_Shader(const std::string& vertexPath, const std::string& fragmentPath, SourceType type) : m_vertexPath(vertexPath), m_fragmentPath(fragmentPath) {
+OpenGL_Shader::OpenGL_Shader(const std::string& vertexPath, const std::string& fragmentPath, SourceType type) {
 	if (type == SourceType::FilePath) {
 		m_hotReloadEnabled = true;
 		m_vertexPath = vertexPath;
 		m_fragmentPath = fragmentPath;
+		m_lastVertexWrite = lastWriteTimeOrMin(vertexPath);
+		m_lastFragmentWrite = lastWriteTimeOrMin(fragmentPath);
+		m_lastCheckTime = std::chrono::steady_clock::now();
 		m_rendererID = compileAndLink(readFile(vertexPath), readFile(fragmentPath));
-		m_lastVertexWrite = std::filesystem::last_write_time(vertexPath);
-		m_lastFragmentWrite = std::filesystem::last_write_time(fragmentPath);
 	}
 	else {
 		m_hotReloadEnabled = false;
+		m_vertexPath = "<inline vertex>";
+		m_fragmentPath = "<inline fragment>";
 		m_rendererID = compileAndLink(vertexPath, fragmentPath);
 	}
+	// İlk derleme başarısız olsa bile nesne yaşar; hot reload dosya düzeltildiğinde yeniden dener.
 	if (m_rendererID == 0)
-		CATALYST_CORE_CRITICAL("Shader failed at first compilation!");
+		CATALYST_CORE_CRITICAL("Shader failed at first compilation! ({0} + {1})", m_vertexPath, m_fragmentPath);
 }
 
 OpenGL_Shader::~OpenGL_Shader() { glDeleteProgram(m_rendererID); }
 
 void OpenGL_Shader::checkForReload() {
-	auto vertexWrite = std::filesystem::last_write_time(m_vertexPath);
-	auto fragmentWrite = std::filesystem::last_write_time(m_fragmentPath);
+	auto now = std::chrono::steady_clock::now();
+	if (std::chrono::duration_cast<std::chrono::milliseconds>(now - m_lastCheckTime).count() < 500) {
+		return;
+	}
+	m_lastCheckTime = now;
+	auto vertexWrite = lastWriteTimeOrMin(m_vertexPath);
+	auto fragmentWrite = lastWriteTimeOrMin(m_fragmentPath);
 
+	// Dosyalardan biri şu an erişilemiyorsa (kaydetme sırasında) bir sonraki kontrolde tekrar bak.
+	if (vertexWrite == std::filesystem::file_time_type::min() || fragmentWrite == std::filesystem::file_time_type::min())
+		return;
 	if (vertexWrite == m_lastVertexWrite && fragmentWrite == m_lastFragmentWrite)
 		return;
 
-	CATALYST_CORE_INFO("");
+	CATALYST_CORE_INFO("Shader değişikliği algılandı, yeniden derleniyor: {0} + {1}", m_vertexPath, m_fragmentPath);
 	uint32_t newProgram = compileAndLink(readFile(m_vertexPath), readFile(m_fragmentPath));
 	m_lastVertexWrite = vertexWrite;
 	m_lastFragmentWrite = fragmentWrite;
 
 	if (newProgram == 0) {
-		CATALYST_CORE_ERROR("Shader re-compile failed."); return;
+		CATALYST_CORE_ERROR("Shader re-compile failed, önceki sürüm kullanılmaya devam ediyor."); return;
 	}
 
 	glDeleteProgram(m_rendererID);

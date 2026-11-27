@@ -1,6 +1,7 @@
 #pragma once
-#include "../Renderer/Renderer.h"
-#include "../Events/Event.h"
+#include "Core/Window.h"
+#include "Events/Event.h"
+#include "Renderer/Renderer.h"
 
 namespace Catalyst {
 	class CatalystApplication {
@@ -17,10 +18,13 @@ namespace Catalyst {
 	protected:
 		Renderer& getRenderer() { return m_renderer; }
 	private:
-		Window m_window;
-		Renderer m_renderer;
 		bool onWindowClose(WindowCloseEvent& e);
 		bool onWindowResize(WindowResizeEvent& e);
+
+		// Üye sırası önemli: pencere (ve GL context'i) renderer'dan önce oluşturulur, sonra yok edilir.
+		// Faz 1'de bu örtük sıra, açık bir init/shutdown sırasıyla değiştirilecek.
+		Window m_window;
+		Renderer m_renderer;
 		bool m_running = true;
 		static CatalystApplication* s_instance;
 	};

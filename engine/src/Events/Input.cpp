@@ -1,6 +1,8 @@
-#include "Input.h"
+#include "Events/Input.h"
+#include "Core/CatalystApplication.h"
+
+#define GLFW_INCLUDE_NONE
 #include <GLFW/glfw3.h>
-#include "../Core/CatalystApplication.h"
 
 using namespace Catalyst;
 

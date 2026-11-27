@@ -99,7 +99,7 @@ StyleCopReport.xml
 *_p.c
 *_h.h
 *.ilk
-*.meta
+# *.meta burada ignore EDİLMEZ: asset .meta dosyaları (UUID + import ayarları) git'e girmeli (roadmap Faz 6).
 *.obj
 *.idb
 *.iobj
@@ -429,11 +429,29 @@ FodyWeavers.xsd
 *.msp
 
 
-# GLAD
-glad.c
+# ---------------------------------------------------------------------------
+# Catalyst
+# ---------------------------------------------------------------------------
 
-# Third party
-third_party/
+# Build çıktıları (bkz. build/Catalyst.Common.props)
+/bin/
+/bin-int/
+# Eski varsayılan Visual Studio çıktı klasörleri
+/x64/
+/*/x64/
+
+# ImGui / editör yerel durumu (editörün varsayılan layout'u Faz 7'de ayrıca eklenecek)
+imgui.ini
+# Proje import / shader cache'i (silinirse yeniden üretilir)
+Library/
+
+# third_party git'e GİRER: temiz bir klon hiçbir şey kurmadan derlenebilmeli (roadmap 0.2).
+# Yukarıdaki genel [Dd]ebug/ ve [Rr]elease/ kalıpları kütüphane klasörlerini yakalamasın:
+!/third_party/lib/Debug/
+!/third_party/lib/Release/
+# d3dx9 kullanılmıyor ve kaldırılacak (roadmap 0.3); geçmişe girmesin.
+/third_party/include/d3dx9/
+/third_party/lib/d3dx9.lib
 
 # docs
 docs/

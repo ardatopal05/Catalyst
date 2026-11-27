@@ -1,5 +1,5 @@
 #pragma once
-#include "ButtonCodes.h"
+#include "Events/ButtonCodes.h"
 #include <utility>
 
 namespace Catalyst {

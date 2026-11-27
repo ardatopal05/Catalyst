@@ -2,7 +2,6 @@
 #include <string>
 #include <vector>
 #include <cstdint>
-#include <stdint.h>
 #include <memory>
 
 namespace Catalyst {
@@ -10,7 +9,7 @@ namespace Catalyst {
 		None = 0, Float, Float2, Float3, Mat3, Mat4, Float4, Int, Int2, Int3, Int4, Bool
 	};
 
-	static uint32_t ShaderDataTypeSize(ShaderDataType type) {
+	inline uint32_t ShaderDataTypeSize(ShaderDataType type) {
 		switch (type) {
 		case ShaderDataType::Float:    return 4;
 		case ShaderDataType::Float2:   return 4 * 2;
@@ -23,20 +22,21 @@ namespace Catalyst {
 		case ShaderDataType::Int3:     return 4 * 3;
 		case ShaderDataType::Int4:     return 4 * 4;
 		case ShaderDataType::Bool:     return 1;
+		case ShaderDataType::None:     break;
 		}
 		return 0;
 	}
 	
 	struct BufferElement {
 		std::string name;
-		ShaderDataType type;
-		uint32_t size;
-		size_t offset;
-		bool normalized;
+		ShaderDataType type = ShaderDataType::None;
+		uint32_t size = 0;
+		size_t offset = 0;
+		bool normalized = false;
 		
 		BufferElement() = default;
 		BufferElement(ShaderDataType type, const std::string& name, bool normalized = false)
-			: name(name), type(type), normalized(normalized), size(ShaderDataTypeSize(type)) {}
+			: name(name), type(type), size(ShaderDataTypeSize(type)), offset(0), normalized(normalized) {}
 
 		uint32_t getComponentCount() const {
 			switch (type) {
@@ -51,6 +51,7 @@ namespace Catalyst {
 			case ShaderDataType::Int3:    return 3;
 			case ShaderDataType::Int4:    return 4;
 			case ShaderDataType::Bool:    return 1;
+			case ShaderDataType::None:    break;
 			}
 			return 0;
 		}
@@ -88,7 +89,7 @@ namespace Catalyst {
 		virtual void unbind() const = 0;
 		virtual const BufferLayout& getLayout() const = 0;
 		virtual void setLayout(const BufferLayout& layout) = 0;
-		static std::unique_ptr<VertexBuffer> create(float* vertices, uint32_t size);
+		static std::shared_ptr<VertexBuffer> create(float* vertices, uint32_t size);
 	};
 
 	class IndexBuffer {
@@ -97,6 +98,6 @@ namespace Catalyst {
 		virtual void bind() const = 0;
 		virtual void unbind() const = 0;
 		virtual uint32_t getCount() const = 0;
-		static std::unique_ptr<IndexBuffer> create(uint32_t* indices, uint32_t count);
+		static std::shared_ptr<IndexBuffer> create(uint32_t* indices, uint32_t count);
 	};
 }

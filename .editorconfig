@@ -1,0 +1,8 @@
+root = true
+
+# Kaynak dosyalar UTF-8 (BOM'suz) kaydedilir; derleyici /utf-8 ile okur (bkz. build/Catalyst.Common.props).
+# Shader dosyalarında BOM'suz olmak zorunlu: GLSL'de "#version" dosyanın ilk token'ı olmalı.
+[*.{h,hpp,c,cpp,inl,vert,frag,glsl,hlsl}]
+charset = utf-8
+indent_style = tab
+indent_size = 4

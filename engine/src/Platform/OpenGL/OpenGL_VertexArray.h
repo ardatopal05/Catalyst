@@ -1,5 +1,5 @@
 #pragma once
-#include "../engine/src/Renderer/VertexArray.h"
+#include "Renderer/VertexArray.h"
 
 namespace Catalyst {
 	class OpenGL_VertexArray : public VertexArray {

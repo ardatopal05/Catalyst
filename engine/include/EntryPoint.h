@@ -1,6 +1,7 @@
 #pragma once
-#include "../src/Core/CatalystApplication.h"
+#include "Core/CatalystApplication.h"
 #include "Log.h"
+
 extern Catalyst::CatalystApplication* CreateApplication();
 
 int main() {

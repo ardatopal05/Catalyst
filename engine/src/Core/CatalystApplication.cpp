@@ -1,11 +1,14 @@
-#include "src/Core/CatalystApplication.h"
+#include "Core/CatalystApplication.h"
 
 using namespace Catalyst;
 
 CatalystApplication* CatalystApplication::s_instance = nullptr;
-CatalystApplication::CatalystApplication() : m_renderer(Renderer(Renderer::API::OpenGL)) {
+
+CatalystApplication::CatalystApplication() : m_renderer(Renderer::API::OpenGL) {
 	s_instance = this;
 	m_window.setEventCallback([this](Event& e) { onEvent(e); });
+	// Motor içi başlatma kullanıcı koduna bırakılmaz: pencere/context hazır olduğu anda renderer başlatılır.
+	m_renderer.init();
 }
 
 void CatalystApplication::close() {
@@ -18,9 +21,9 @@ void CatalystApplication::onEvent(Event& e) {
 	dispatcher.dispatch<WindowResizeEvent>([this](WindowResizeEvent& e) { return onWindowResize(e); });
 }
 
-bool CatalystApplication::onWindowClose(WindowCloseEvent& e) {
-	m_running = false;	//pencere kapat�ld�
-	return true;		//event yakaland�
+bool CatalystApplication::onWindowClose(WindowCloseEvent&) {
+	m_running = false;	// pencere kapatıldı
+	return true;		// event yakalandı
 }
 
 bool CatalystApplication::onWindowResize(WindowResizeEvent& e) {

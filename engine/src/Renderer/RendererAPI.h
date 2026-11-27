@@ -14,23 +14,4 @@ namespace Catalyst {
 
 		virtual ~RendererAPI() = default;
 	};
-	class OpenGL_RendererAPI : public RendererAPI {
-	public:
-		void api_init() override;
-		void api_setViewport(int x, int y, int width, int height) override;
-		void api_setClearColor(float r, float g, float b, float a) override;
-		void api_clear() override;
-		void api_swapBuffers(void* nativeWindowHandle) override;
-		void api_drawIndexed(uint32_t indexCount) override;
-		void GLADLoader();
-	};
-	class DirectX_RendererAPI : public RendererAPI {
-	public:
-		void api_init() override												{};
-		void api_setViewport(int x, int y, int width, int height) override		{};
-		void api_setClearColor(float r, float g, float b, float a) override		{};
-		void api_clear() override												{};
-		void api_swapBuffers(void* nativeWindowHandle) override					{};
-		void api_drawIndexed(uint32_t indexCount) override						{};
-	};
 }

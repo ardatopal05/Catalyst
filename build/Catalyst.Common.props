@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Catalyst.Common.props
+
+  Bütün Catalyst projelerinin (engine, sandbox, ileride tests / editor / player) ortak derleme ayarları.
+  Her .vcxproj bu dosyayı Microsoft.Cpp.props'tan SONRA, "PropertySheets" grubunda import eder.
+
+  Burada OLMAYANLAR (projenin kendi .vcxproj'unda kalır):
+    - ConfigurationType, UseDebugLibraries, PlatformToolset (Microsoft.Cpp.props'tan önce tanımlanmaları gerekir)
+    - Projeye özel define'lar (ör. engine'in CATALYST_ENGINE_ASSET_DIR'ı)
+    - Projeye özel bağımlılıklar (engine'in glfw3.lib'i, sandbox'ın engine'e ProjectReference'ı)
+
+  Konfigürasyonlar:
+    Debug   : optimizasyon kapalı, /MDd, log + assert açık
+    Release : optimizasyon açık, /MD, log + assert açık (günlük geliştirme / profiling)
+    Dist    : optimizasyon açık, /MD, log + assert kapalı (dağıtım)
+-->
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+
+  <PropertyGroup Label="CatalystPaths">
+    <CatalystRoot>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\'))</CatalystRoot>
+    <CatalystThirdPartyDir>$(CatalystRoot)third_party\</CatalystThirdPartyDir>
+    <!-- C++ kütüphaneleri Debug ve Release için ayrı derlenir (bkz. roadmap 0.2). Dist, Release kütüphanelerini kullanır. -->
+    <CatalystLibConfiguration Condition="'$(Configuration)'=='Debug'">Debug</CatalystLibConfiguration>
+    <CatalystLibConfiguration Condition="'$(Configuration)'!='Debug'">Release</CatalystLibConfiguration>
+  </PropertyGroup>
+
+  <PropertyGroup Label="CatalystDirectories">
+    <OutDir>$(CatalystRoot)bin\$(Configuration)\$(ProjectName)\</OutDir>
+    <IntDir>$(CatalystRoot)bin-int\$(Configuration)\$(ProjectName)\</IntDir>
+    <!-- third_party başlıkları "external" sayılır: /W4 bizim kodumuza uygulanır, kütüphanelerin uyarıları susturulur. -->
+    <ExternalIncludePath>$(CatalystThirdPartyDir)include;$(ExternalIncludePath)</ExternalIncludePath>
+  </PropertyGroup>
+
+  <!-- Bütün konfigürasyonlar -->
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+      <!-- /permissive- -->
+      <ConformanceMode>true</ConformanceMode>
+      <WarningLevel>Level4</WarningLevel>
+      <ExternalWarningLevel>TurnOffAllWarnings</ExternalWarningLevel>
+      <SDLCheck>true</SDLCheck>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <AdditionalIncludeDirectories>$(CatalystRoot)engine\include;$(CatalystRoot)engine\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <Link>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+      <AdditionalLibraryDirectories>$(CatalystThirdPartyDir)lib\$(CatalystLibConfiguration);$(CatalystThirdPartyDir)lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+    </Link>
+    <Lib>
+      <AdditionalLibraryDirectories>$(CatalystThirdPartyDir)lib\$(CatalystLibConfiguration);$(CatalystThirdPartyDir)lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+    </Lib>
+  </ItemDefinitionGroup>
+
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Debug'">
+    <ClCompile>
+      <PreprocessorDefinitions>CATALYST_DEBUG;_DEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <Optimization>Disabled</Optimization>
+      <RuntimeLibrary>MultiThreadedDebugDLL</RuntimeLibrary>
+    </ClCompile>
+    <Link>
+      <!-- Tek .lib olarak dağıtılan saf C kütüphaneleri (glfw3.lib) Release CRT'si (msvcrt) ile derlenmiş.
+           Debug'da bütün süreç tek bir CRT (msvcrtd) kullansın diye msvcrt varsayılan kütüphanesi yok sayılır (LNK4098). -->
+      <IgnoreSpecificDefaultLibraries>msvcrt.lib;%(IgnoreSpecificDefaultLibraries)</IgnoreSpecificDefaultLibraries>
+    </Link>
+  </ItemDefinitionGroup>
+
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Release'">
+    <ClCompile>
+      <PreprocessorDefinitions>CATALYST_RELEASE;NDEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Dist'">
+    <ClCompile>
+      <PreprocessorDefinitions>CATALYST_DIST;NDEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+
+  <!-- Optimize edilmiş konfigürasyonlar (Release + Dist) -->
+  <ItemDefinitionGroup Condition="'$(Configuration)'!='Debug'">
+    <ClCompile>
+      <Optimization>MaxSpeed</Optimization>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <IntrinsicFunctions>true</IntrinsicFunctions>
+      <RuntimeLibrary>MultiThreadedDLL</RuntimeLibrary>
+    </ClCompile>
+    <Link>
+      <EnableCOMDATFolding>true</EnableCOMDATFolding>
+      <OptimizeReferences>true</OptimizeReferences>
+    </Link>
+  </ItemDefinitionGroup>
+
+</Project>
