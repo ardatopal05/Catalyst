@@ -6,10 +6,13 @@
 namespace Catalyst {
 	std::unique_ptr<VertexArray> VertexArray::create() {
 		switch (Renderer::getAPI()) {
-		case Renderer::API::None: CATALYST_CORE_WARN("RendererAPI cannot be None!"); return nullptr;
-		case Renderer::API::OpenGL: return std::make_unique<OpenGL_VertexArray>();
+		case GraphicsAPI::OpenGL: return std::make_unique<OpenGL_VertexArray>();
+		case GraphicsAPI::Vulkan:
+		case GraphicsAPI::Direct3D12:
+		case GraphicsAPI::None:
+			break;
 		}
-		CATALYST_CORE_WARN("Unknown API!");
+		CATALYST_CORE_ERROR("VertexArray::create: {0} için desteklenmiyor.", toString(Renderer::getAPI()));
 		return nullptr;
 	}
 }

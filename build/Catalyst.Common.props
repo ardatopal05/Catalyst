@@ -23,13 +23,17 @@
     <!-- C++ kütüphaneleri Debug ve Release için ayrı derlenir (bkz. roadmap 0.2). Dist, Release kütüphanelerini kullanır. -->
     <CatalystLibConfiguration Condition="'$(Configuration)'=='Debug'">Debug</CatalystLibConfiguration>
     <CatalystLibConfiguration Condition="'$(Configuration)'!='Debug'">Release</CatalystLibConfiguration>
+    <!-- Tracy (Debug + Release; Dist'te kapalı). Bu define'lar Tracy başlığını include eden BÜTÜN projelerde aynı olmalı.
+         ON_DEMAND: veri yalnızca profiler bağlıyken toplanır. ONLY_LOCALHOST: yalnızca 127.0.0.1'i dinler (firewall uyarısı yok). -->
+    <CatalystProfilerDefines>TRACY_ENABLE;TRACY_ON_DEMAND;TRACY_ONLY_LOCALHOST</CatalystProfilerDefines>
   </PropertyGroup>
 
   <PropertyGroup Label="CatalystDirectories">
     <OutDir>$(CatalystRoot)bin\$(Configuration)\$(ProjectName)\</OutDir>
     <IntDir>$(CatalystRoot)bin-int\$(Configuration)\$(ProjectName)\</IntDir>
     <!-- third_party başlıkları "external" sayılır: /W4 bizim kodumuza uygulanır, kütüphanelerin uyarıları susturulur. -->
-    <ExternalIncludePath>$(CatalystThirdPartyDir)include;$(ExternalIncludePath)</ExternalIncludePath>
+    <!-- Tracy kaynak olarak derlenir; başlıkları kendi klasör yapısıyla src/tracy altında (<tracy/Tracy.hpp>). -->
+    <ExternalIncludePath>$(CatalystThirdPartyDir)include;$(CatalystThirdPartyDir)src\tracy;$(ExternalIncludePath)</ExternalIncludePath>
   </PropertyGroup>
 
   <!-- Bütün konfigürasyonlar -->
@@ -44,7 +48,8 @@
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <AdditionalIncludeDirectories>$(CatalystRoot)engine\include;$(CatalystRoot)engine\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+      <!-- /Zc:preprocessor: standart C++20 önişlemcisi (__VA_OPT__). /Zc:__cplusplus: __cplusplus doğru değeri versin. -->
+      <AdditionalOptions>/utf-8 /Zc:preprocessor /Zc:__cplusplus %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
     <Link>
       <GenerateDebugInformation>true</GenerateDebugInformation>
@@ -57,7 +62,7 @@
 
   <ItemDefinitionGroup Condition="'$(Configuration)'=='Debug'">
     <ClCompile>
-      <PreprocessorDefinitions>CATALYST_DEBUG;_DEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>CATALYST_DEBUG;_DEBUG;$(CatalystProfilerDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <Optimization>Disabled</Optimization>
       <RuntimeLibrary>MultiThreadedDebugDLL</RuntimeLibrary>
     </ClCompile>
@@ -70,7 +75,7 @@
 
   <ItemDefinitionGroup Condition="'$(Configuration)'=='Release'">
     <ClCompile>
-      <PreprocessorDefinitions>CATALYST_RELEASE;NDEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>CATALYST_RELEASE;NDEBUG;$(CatalystProfilerDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
   </ItemDefinitionGroup>
 

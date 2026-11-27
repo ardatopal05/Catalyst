@@ -1,10 +1,32 @@
 #pragma once
 
-#include "Core/CatalystApplication.h"
-#include "Events/Input.h"
+// Catalyst'ın istemci (sandbox, ileride editör / player) tarafından include edilen tek başlığı.
+
+// Core
+#include "Core/Base.h"
+#include "Core/Application.h"
+#include "Core/Assert.h"
+#include "Core/Layer.h"
+#include "Core/Profiler.h"
+#include "Core/Time.h"
+#include "Core/Timestep.h"
+#include "Core/UUID.h"
+#include "Core/FileSystem/FileSystem.h"
+#include "Log.h"
+
+// Input ve olaylar
+#include "Core/Input/Input.h"
+#include "Core/Input/KeyCodes.h"
+#include "Core/Input/MouseCodes.h"
+#include "Events/Event.h"
+#include "Events/ApplicationEvent.h"
+#include "Events/KeyEvent.h"
+#include "Events/MouseEvent.h"
+
+// Platform
+#include "Platform/Window.h"
+
+// Renderer (geçici; Faz 2'de RHI, Faz 5'te sahne tabanlı render ile değişecek)
 #include "Renderer/Renderer.h"
 #include "Renderer/Shader.h"
-#include "Renderer/VertexArray.h"
 #include "Renderer/Mesh/Mesh.h"
-
-#include "Log.h"

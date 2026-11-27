@@ -58,8 +58,14 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="main.cpp" />
+    <ClCompile Include="Core\FileSystemTests.cpp" />
+    <ClCompile Include="Core\FrameStatsTests.cpp" />
     <ClCompile Include="Core\HandleTests.cpp" />
+    <ClCompile Include="Core\InputStateTests.cpp" />
+    <ClCompile Include="Core\LayerStackTests.cpp" />
     <ClCompile Include="Core\ResourcePoolTests.cpp" />
+    <ClCompile Include="Core\UUIDTests.cpp" />
+    <ClCompile Include="Events\EventTests.cpp" />
     <ClCompile Include="Renderer\BufferLayoutTests.cpp" />
   </ItemGroup>
   <ItemGroup>

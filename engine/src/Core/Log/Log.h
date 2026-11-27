@@ -1,11 +1,22 @@
 #pragma once
+#include "Core/Base.h"
+
 #include <spdlog/spdlog.h>
+#include <filesystem>
 #include <memory>
 
 namespace Catalyst {
-	class Log {
+	class CATALYST_API Log {
 	public:
-		static void init();
+		// Konsol + dosya sink'leri ile "CATALYST" (motor) ve "SANDBOX" (istemci) logger'larını kurar.
+		// Birden fazla çağrılması zararsızdır (ilki geçerli).
+		static void init(const std::filesystem::path& logFile = "Catalyst.log");
+		static void shutdown();
+		static bool isInitialized() { return s_coreLogger != nullptr; }
+
+		// Her iki logger'a yeni bir hedef ekler (ör. Faz 7'de editörün Console paneli).
+		static void addSink(const spdlog::sink_ptr& sink);
+
 		static std::shared_ptr<spdlog::logger>& getCoreLogger() { return s_coreLogger; }
 		static std::shared_ptr<spdlog::logger>& getClientLogger() { return s_clientLogger; }
 	private:
@@ -14,10 +25,13 @@ namespace Catalyst {
 }
 
 // Log makrolarının ortak çekirdeği (CATALYST_CORE_* ve CATALYST_* bunu kullanır).
+// Log::init()'ten önce (ya da shutdown'dan sonra) yapılan çağrılar sessizce yok sayılır; çökme olmaz.
 #ifndef CATALYST_DIST
-	#define CATALYST_LOG_CALL(logger, level, ...) (logger)->level(__VA_ARGS__)
+	#define CATALYST_LOG_CALL(logger, level, ...) \
+		do { if (auto* catalystLogger_ = (logger).get()) catalystLogger_->level(__VA_ARGS__); } while (false)
 #else
 	// Dist'te log kapalı: çağrı derlenir (format/tip kontrolü yapılır, "kullanılmayan değişken" uyarısı çıkmaz)
 	// ama hiçbir zaman çalışmaz ve argümanları değerlendirilmez.
-	#define CATALYST_LOG_CALL(logger, level, ...) do { if constexpr (false) { (logger)->level(__VA_ARGS__); } } while (false)
+	#define CATALYST_LOG_CALL(logger, level, ...) \
+		do { if constexpr (false) { (logger)->level(__VA_ARGS__); } } while (false)
 #endif

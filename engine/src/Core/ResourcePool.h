@@ -22,6 +22,14 @@ namespace Catalyst {
 			return HandleType{ static_cast<uint32_t>(m_slots.size() - 1), 0 };
 		}
 
+		// Bütün kaynakları yok eder. Var olan handle'lar geçersiz kalır (slot'lar da silindiği için).
+		void clear() {
+			m_slots.clear();
+			m_freeSlots.clear();
+		}
+
+		size_t size() const { return m_slots.size() - m_freeSlots.size(); }
+
 		void remove(HandleType handle) {
 			if (!isValid(handle)) return;
 			Slot& slot = m_slots[handle.index];

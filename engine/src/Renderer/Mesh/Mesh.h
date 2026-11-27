@@ -6,7 +6,7 @@
 namespace Catalyst {
 	class Mesh {
 	public:
-		Mesh(std::unique_ptr<VertexArray> vertexArray) : m_vertexArray(std::move(vertexArray)) {}
+		explicit Mesh(std::unique_ptr<VertexArray> vertexArray) : m_vertexArray(std::move(vertexArray)) {}
 		VertexArray& getVertexArray() const { return *m_vertexArray; }
 
 		static std::unique_ptr<Mesh> createTriangle();

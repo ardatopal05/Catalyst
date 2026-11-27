@@ -63,27 +63,42 @@
     </Lib>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClInclude Include="include\Log.h" />
-    <ClInclude Include="src\Core\CatalystApplication.h" />
     <ClInclude Include="include\Catalyst.h" />
-    <ClInclude Include="include\EntryPoint.h" />
-    <ClInclude Include="src\Core\EngineAssets.h" />
+    <ClInclude Include="include\Log.h" />
+    <ClInclude Include="src\Core\Application.h" />
+    <ClInclude Include="src\Core\Assert.h" />
+    <ClInclude Include="src\Core\Base.h" />
+    <ClInclude Include="src\Core\FileSystem\FileSystem.h" />
     <ClInclude Include="src\Core\Handle.h" />
+    <ClInclude Include="src\Core\Input\Input.h" />
+    <ClInclude Include="src\Core\Input\InputState.h" />
+    <ClInclude Include="src\Core\Input\KeyCodes.h" />
+    <ClInclude Include="src\Core\Input\MouseCodes.h" />
+    <ClInclude Include="src\Core\Layer.h" />
+    <ClInclude Include="src\Core\LayerStack.h" />
     <ClInclude Include="src\Core\Log\EngineLog.h" />
     <ClInclude Include="src\Core\Log\Log.h" />
+    <ClInclude Include="src\Core\Profiler.h" />
     <ClInclude Include="src\Core\ResourcePool.h" />
-    <ClInclude Include="src\Events\ButtonCodes.h" />
+    <ClInclude Include="src\Core\Time.h" />
+    <ClInclude Include="src\Core\Timestep.h" />
+    <ClInclude Include="src\Core\UUID.h" />
+    <ClInclude Include="src\Events\ApplicationEvent.h" />
     <ClInclude Include="src\Events\Event.h" />
-    <ClInclude Include="src\Events\Input.h" />
+    <ClInclude Include="src\Events\KeyEvent.h" />
+    <ClInclude Include="src\Events\MouseEvent.h" />
     <ClInclude Include="src\Platform\OpenGL\OpenGL_Buffer.h" />
+    <ClInclude Include="src\Platform\OpenGL\OpenGL_Context.h" />
     <ClInclude Include="src\Platform\OpenGL\OpenGL_RendererAPI.h" />
     <ClInclude Include="src\Platform\OpenGL\OpenGL_Shader.h" />
     <ClInclude Include="src\Platform\OpenGL\OpenGL_VertexArray.h" />
+    <ClInclude Include="src\Platform\Window.h" />
     <ClInclude Include="src\Renderer\Buffer.h" />
+    <ClInclude Include="src\Renderer\GraphicsAPI.h" />
+    <ClInclude Include="src\Renderer\GraphicsContext.h" />
     <ClInclude Include="src\Renderer\Mesh\Mesh.h" />
     <ClInclude Include="src\Renderer\Renderer.h" />
     <ClInclude Include="src\Renderer\RendererAPI.h" />
-    <ClInclude Include="src\Core\Window.h" />
     <ClInclude Include="src\Renderer\Shader.h" />
     <ClInclude Include="src\Renderer\VertexArray.h" />
   </ItemGroup>
@@ -93,18 +108,29 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
     </ClCompile>
-    <ClCompile Include="src\Core\CatalystApplication.cpp" />
-    <ClCompile Include="src\Core\EngineAssets.cpp" />
+    <ClCompile Include="..\third_party\src\tracy\TracyClient.cpp">
+      <!-- Tracy istemcisi (TRACY_ENABLE tanımlı değilse boş derlenir). -->
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+    </ClCompile>
+    <ClCompile Include="src\Core\Application.cpp" />
+    <ClCompile Include="src\Core\FileSystem\FileSystem.cpp" />
+    <ClCompile Include="src\Core\Input\Input.cpp" />
+    <ClCompile Include="src\Core\Input\InputState.cpp" />
+    <ClCompile Include="src\Core\LayerStack.cpp" />
     <ClCompile Include="src\Core\Log\Log.cpp" />
-    <ClCompile Include="src\Events\Input.cpp" />
+    <ClCompile Include="src\Core\Time.cpp" />
+    <ClCompile Include="src\Core\UUID.cpp" />
     <ClCompile Include="src\Platform\OpenGL\OpenGL_Buffer.cpp" />
+    <ClCompile Include="src\Platform\OpenGL\OpenGL_Context.cpp" />
     <ClCompile Include="src\Platform\OpenGL\OpenGL_RendererAPI.cpp" />
     <ClCompile Include="src\Platform\OpenGL\OpenGL_Shader.cpp" />
     <ClCompile Include="src\Platform\OpenGL\OpenGL_VertexArray.cpp" />
+    <ClCompile Include="src\Platform\Window.cpp" />
     <ClCompile Include="src\Renderer\Buffer.cpp" />
+    <ClCompile Include="src\Renderer\GraphicsContext.cpp" />
     <ClCompile Include="src\Renderer\Mesh\Mesh.cpp" />
     <ClCompile Include="src\Renderer\Renderer.cpp" />
-    <ClCompile Include="src\Core\Window.cpp" />
     <ClCompile Include="src\Renderer\Shader.cpp" />
     <ClCompile Include="src\Renderer\VertexArray.cpp" />
   </ItemGroup>

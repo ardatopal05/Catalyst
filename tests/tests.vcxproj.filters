@@ -4,17 +4,38 @@
     <Filter Include="Core">
       <UniqueIdentifier>{5b0d2a41-9c2e-4f4b-8f0e-3d4f6a7b1c01}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Events">
+      <UniqueIdentifier>{5b0d2a41-9c2e-4f4b-8f0e-3d4f6a7b1c03}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Renderer">
       <UniqueIdentifier>{5b0d2a41-9c2e-4f4b-8f0e-3d4f6a7b1c02}</UniqueIdentifier>
     </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="main.cpp" />
+    <ClCompile Include="Core\FileSystemTests.cpp">
+      <Filter>Core</Filter>
+    </ClCompile>
+    <ClCompile Include="Core\FrameStatsTests.cpp">
+      <Filter>Core</Filter>
+    </ClCompile>
     <ClCompile Include="Core\HandleTests.cpp">
+      <Filter>Core</Filter>
+    </ClCompile>
+    <ClCompile Include="Core\InputStateTests.cpp">
+      <Filter>Core</Filter>
+    </ClCompile>
+    <ClCompile Include="Core\LayerStackTests.cpp">
       <Filter>Core</Filter>
     </ClCompile>
     <ClCompile Include="Core\ResourcePoolTests.cpp">
       <Filter>Core</Filter>
+    </ClCompile>
+    <ClCompile Include="Core\UUIDTests.cpp">
+      <Filter>Core</Filter>
+    </ClCompile>
+    <ClCompile Include="Events\EventTests.cpp">
+      <Filter>Events</Filter>
     </ClCompile>
     <ClCompile Include="Renderer\BufferLayoutTests.cpp">
       <Filter>Renderer</Filter>

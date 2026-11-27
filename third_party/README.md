@@ -36,5 +36,6 @@ Dikkat:
 | spdlog | 1.17.0 (fmt gömülü) | Header-only | `include/spdlog/` | https://github.com/gabime/spdlog | MIT (fmt: `spdlog/fmt/bundled/fmt.license.rst`) |
 | stb_image | 2.30 | Header-only | `include/stb/` | https://github.com/nothings/stb | Public domain / MIT |
 | doctest | 2.4.12 | Header-only (yalnızca `tests/`) | `include/doctest/` | https://github.com/doctest/doctest/releases/tag/v2.4.12 | MIT (`include/doctest/LICENSE.txt`) |
+| Tracy (istemci) | 0.15.0 | Kaynak (`TracyClient.cpp` engine projesinde) | `src/tracy/` (orijinal `public/` klasörü; include: `<tracy/Tracy.hpp>`) | https://github.com/wolfpld/tracy/releases/tag/v0.15.0 — define'lar `Catalyst.Common.props`'ta: `TRACY_ENABLE` (Debug/Release), `TRACY_ON_DEMAND`, `TRACY_ONLY_LOCALHOST`. Profiler GUI aynı sürümün `windows-0.15.0.zip` paketinden kullanılmalı | BSD-3 (`src/tracy/LICENSE`) |
 | FastNoiseLite | 1.1.1 | Header-only | `include/FastNoiseLite/` | https://github.com/Auburn/FastNoiseLite | MIT (dosya başlığında) |
 | DirectX 12 başlıkları | `D3D12_SDK_VERSION` 620 | Header-only | `include/d3dx12/` | Bkz. not | Bkz. not |

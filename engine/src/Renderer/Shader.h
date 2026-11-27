@@ -19,7 +19,7 @@ namespace Catalyst {
 		virtual void setMat3(const std::string& name, const glm::mat3& value) = 0;
 		virtual void setMat4(const std::string& name, const glm::mat4& value) = 0;
 
+		// Yollar sanal olabilir: "engine://shaders/Default.vert" (bkz. FileSystem). Dosyalar değişince hot reload olur.
 		static std::unique_ptr<Shader> create(const std::string& vertexPath, const std::string& fragmentPath);
-		static std::unique_ptr<Shader> createDefault();
 	};
 }

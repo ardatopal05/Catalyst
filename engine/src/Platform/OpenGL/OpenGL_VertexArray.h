@@ -5,21 +5,20 @@ namespace Catalyst {
 	class OpenGL_VertexArray : public VertexArray {
 	public:
 		OpenGL_VertexArray();
-		virtual ~OpenGL_VertexArray();
+		~OpenGL_VertexArray() override;
 
-		virtual void bind() const override;
-		virtual void unbind() const override;
+		void bind() const override;
+		void unbind() const override;
 
-		virtual void addVertexBuffer(const std::shared_ptr<VertexBuffer>& vertexBuffer) override;
-		virtual void setIndexBuffer(const std::shared_ptr<IndexBuffer>& indexBuffer) override;
+		void addVertexBuffer(std::unique_ptr<VertexBuffer> vertexBuffer) override;
+		void setIndexBuffer(std::unique_ptr<IndexBuffer> indexBuffer) override;
 
-		virtual const std::vector<std::shared_ptr<VertexBuffer>>& getVertexBuffers() const override { return m_vertexBuffers; }
-		virtual const std::shared_ptr<IndexBuffer>& getIndexBuffer() const override { return m_indexBuffer; }
-
+		const std::vector<std::unique_ptr<VertexBuffer>>& getVertexBuffers() const override { return m_vertexBuffers; }
+		const IndexBuffer& getIndexBuffer() const override { return *m_indexBuffer; }
 	private:
-		uint32_t m_rendererID;
+		uint32_t m_rendererID = 0;
 		uint32_t m_vertexBufferIndex = 0;
-		std::vector<std::shared_ptr<VertexBuffer>> m_vertexBuffers;
-		std::shared_ptr<IndexBuffer> m_indexBuffer;
+		std::vector<std::unique_ptr<VertexBuffer>> m_vertexBuffers;
+		std::unique_ptr<IndexBuffer> m_indexBuffer;
 	};
 }

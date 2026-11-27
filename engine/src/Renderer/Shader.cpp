@@ -1,23 +1,15 @@
 #include "Renderer/Shader.h"
 #include "Renderer/Renderer.h"
 #include "Platform/OpenGL/OpenGL_Shader.h"
-#include "Core/EngineAssets.h"
+#include "Core/FileSystem/FileSystem.h"
 
 namespace Catalyst {
 	std::unique_ptr<Shader> Shader::create(const std::string& vertexPath, const std::string& fragmentPath) {
-		switch (Renderer::getAPI()) {
-		case Renderer::API::OpenGL: return std::make_unique<OpenGL_Shader>(vertexPath, fragmentPath, OpenGL_Shader::SourceType::FilePath);
-		default: return nullptr; 
-		}
-	}
-
-	std::unique_ptr<Shader> Shader::createDefault() {
-		std::filesystem::path shaderDir = getEngineAssetRoot() / "shaders";
-		std::string vertexPath = (shaderDir / "Default.vert").string();
-		std::string fragmentPath = (shaderDir / "Default.frag").string();
+		const std::string vertexFile = FileSystem::resolve(vertexPath).string();
+		const std::string fragmentFile = FileSystem::resolve(fragmentPath).string();
 
 		switch (Renderer::getAPI()) {
-		case Renderer::API::OpenGL: return std::make_unique<OpenGL_Shader>(vertexPath, fragmentPath, OpenGL_Shader::SourceType::FilePath);
+		case GraphicsAPI::OpenGL: return std::make_unique<OpenGL_Shader>(vertexFile, fragmentFile, OpenGL_Shader::SourceType::FilePath);
 		default: return nullptr;
 		}
 	}

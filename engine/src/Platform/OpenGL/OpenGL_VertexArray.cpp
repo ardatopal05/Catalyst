@@ -39,7 +39,7 @@ void OpenGL_VertexArray::unbind() const {
 	glBindVertexArray(0);
 }
 
-void OpenGL_VertexArray::addVertexBuffer(const std::shared_ptr<VertexBuffer>& vertexBuffer) {
+void OpenGL_VertexArray::addVertexBuffer(std::unique_ptr<VertexBuffer> vertexBuffer) {
 	const auto& layout = vertexBuffer->getLayout();
 	if (layout.getElements().empty()) {
 		CATALYST_CORE_ERROR("addVertexBuffer: vertex buffer layout'u boş, buffer eklenmedi.");
@@ -93,11 +93,11 @@ void OpenGL_VertexArray::addVertexBuffer(const std::shared_ptr<VertexBuffer>& ve
 			break;
 		}
 	}
-	m_vertexBuffers.push_back(vertexBuffer);
+	m_vertexBuffers.push_back(std::move(vertexBuffer));
 }
 
-void OpenGL_VertexArray::setIndexBuffer(const std::shared_ptr<IndexBuffer>& indexBuffer) {
+void OpenGL_VertexArray::setIndexBuffer(std::unique_ptr<IndexBuffer> indexBuffer) {
 	glBindVertexArray(m_rendererID);
 	indexBuffer->bind();
-	m_indexBuffer = indexBuffer;
+	m_indexBuffer = std::move(indexBuffer);
 }

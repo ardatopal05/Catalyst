@@ -1,139 +1,243 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
-    <Filter Include="Kaynak Dosyalar">
-      <UniqueIdentifier>{4FC737F1-C7A5-4376-A066-2A32D752A2FF}</UniqueIdentifier>
-      <Extensions>cpp;c;cc;cxx;c++;cppm;ixx;def;odl;idl;hpj;bat;asm;asmx</Extensions>
+    <Filter Include="assets">
+      <UniqueIdentifier>{7496d2ea-6901-547a-abb6-f54e1b3dc217}</UniqueIdentifier>
     </Filter>
-    <Filter Include="Üst Bilgi Dosyaları">
-      <UniqueIdentifier>{93995380-89BD-4b04-88EB-625FBE52EBFB}</UniqueIdentifier>
-      <Extensions>h;hh;hpp;hxx;h++;hm;inl;inc;ipp;xsd</Extensions>
+    <Filter Include="assets\shaders">
+      <UniqueIdentifier>{a5f9ebb0-3689-5bf3-9ff2-380aa7562326}</UniqueIdentifier>
     </Filter>
-    <Filter Include="Kaynak Dosyaları">
-      <UniqueIdentifier>{67DA6AB6-F800-4c08-8B7A-83BB121AAD01}</UniqueIdentifier>
-      <Extensions>rc;ico;cur;bmp;dlg;rc2;rct;bin;rgs;gif;jpg;jpeg;jpe;resx;tiff;tif;png;wav;mfcribbon-ms</Extensions>
+    <Filter Include="build">
+      <UniqueIdentifier>{508b54fe-b7e4-5e4a-b100-be0dca9279ab}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="include">
+      <UniqueIdentifier>{216e04d0-54e0-543e-8282-c6613c7b683c}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src">
+      <UniqueIdentifier>{ef05e5cb-5c38-54b1-9f6f-7bfbd8a5bbd4}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\Core">
+      <UniqueIdentifier>{a37990eb-c9a0-572e-9eca-71639d7d7433}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\Core\FileSystem">
+      <UniqueIdentifier>{44ed811b-7570-5202-b1c0-f9046e3c0742}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\Core\Input">
+      <UniqueIdentifier>{52e5848e-41e8-5465-b345-dfae0418d893}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\Core\Log">
+      <UniqueIdentifier>{84e0d4da-1187-5155-a9ea-c260bfab570b}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\Events">
+      <UniqueIdentifier>{8a437e4b-5f96-5f4f-9d6c-409cd7150304}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\Platform">
+      <UniqueIdentifier>{2d5a72d7-3c8e-51e7-9f29-227d73108fc8}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\Platform\OpenGL">
+      <UniqueIdentifier>{c057f998-33e4-5517-b15b-467cd6fdf777}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\Renderer">
+      <UniqueIdentifier>{2cbdf5ae-765a-532a-8613-53969b8f304d}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\Renderer\Mesh">
+      <UniqueIdentifier>{66c30a16-0f8a-588c-b4c2-b802f3db9ce7}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="third_party">
+      <UniqueIdentifier>{35d59556-d8e5-5e1e-9534-933f7ed58790}</UniqueIdentifier>
     </Filter>
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="src\Core\Window.h">
-      <Filter>Üst Bilgi Dosyaları</Filter>
-    </ClInclude>
     <ClInclude Include="include\Catalyst.h">
-      <Filter>Üst Bilgi Dosyaları</Filter>
-    </ClInclude>
-    <ClInclude Include="src\Renderer\RendererAPI.h">
-      <Filter>Üst Bilgi Dosyaları</Filter>
-    </ClInclude>
-    <ClInclude Include="src\Renderer\Renderer.h">
-      <Filter>Üst Bilgi Dosyaları</Filter>
-    </ClInclude>
-    <ClInclude Include="include\EntryPoint.h">
-      <Filter>Üst Bilgi Dosyaları</Filter>
-    </ClInclude>
-    <ClInclude Include="src\Core\CatalystApplication.h">
-      <Filter>Üst Bilgi Dosyaları</Filter>
-    </ClInclude>
-    <ClInclude Include="src\Events\Event.h">
-      <Filter>Üst Bilgi Dosyaları</Filter>
-    </ClInclude>
-    <ClInclude Include="src\Events\ButtonCodes.h">
-      <Filter>Üst Bilgi Dosyaları</Filter>
-    </ClInclude>
-    <ClInclude Include="src\Events\Input.h">
-      <Filter>Üst Bilgi Dosyaları</Filter>
-    </ClInclude>
-    <ClInclude Include="src\Renderer\Buffer.h">
-      <Filter>Üst Bilgi Dosyaları</Filter>
-    </ClInclude>
-    <ClInclude Include="src\Platform\OpenGL\OpenGL_Buffer.h">
-      <Filter>Üst Bilgi Dosyaları</Filter>
-    </ClInclude>
-    <ClInclude Include="src\Renderer\VertexArray.h">
-      <Filter>Üst Bilgi Dosyaları</Filter>
-    </ClInclude>
-    <ClInclude Include="src\Platform\OpenGL\OpenGL_VertexArray.h">
-      <Filter>Üst Bilgi Dosyaları</Filter>
-    </ClInclude>
-    <ClInclude Include="src\Core\Log\Log.h">
-      <Filter>Üst Bilgi Dosyaları</Filter>
-    </ClInclude>
-    <ClInclude Include="src\Core\Log\EngineLog.h">
-      <Filter>Üst Bilgi Dosyaları</Filter>
+      <Filter>include</Filter>
     </ClInclude>
     <ClInclude Include="include\Log.h">
-      <Filter>Üst Bilgi Dosyaları</Filter>
+      <Filter>include</Filter>
     </ClInclude>
-    <ClInclude Include="src\Renderer\Shader.h">
-      <Filter>Üst Bilgi Dosyaları</Filter>
+    <ClInclude Include="src\Core\Application.h">
+      <Filter>src\Core</Filter>
     </ClInclude>
-    <ClInclude Include="src\Platform\OpenGL\OpenGL_Shader.h">
-      <Filter>Üst Bilgi Dosyaları</Filter>
+    <ClInclude Include="src\Core\Assert.h">
+      <Filter>src\Core</Filter>
     </ClInclude>
-    <ClInclude Include="src\Renderer\Mesh\Mesh.h">
-      <Filter>Üst Bilgi Dosyaları</Filter>
+    <ClInclude Include="src\Core\Base.h">
+      <Filter>src\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Core\FileSystem\FileSystem.h">
+      <Filter>src\Core\FileSystem</Filter>
     </ClInclude>
     <ClInclude Include="src\Core\Handle.h">
-      <Filter>Üst Bilgi Dosyaları</Filter>
+      <Filter>src\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Core\Input\Input.h">
+      <Filter>src\Core\Input</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Core\Input\InputState.h">
+      <Filter>src\Core\Input</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Core\Input\KeyCodes.h">
+      <Filter>src\Core\Input</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Core\Input\MouseCodes.h">
+      <Filter>src\Core\Input</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Core\Layer.h">
+      <Filter>src\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Core\LayerStack.h">
+      <Filter>src\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Core\Log\EngineLog.h">
+      <Filter>src\Core\Log</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Core\Log\Log.h">
+      <Filter>src\Core\Log</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Core\Profiler.h">
+      <Filter>src\Core</Filter>
     </ClInclude>
     <ClInclude Include="src\Core\ResourcePool.h">
-      <Filter>Üst Bilgi Dosyaları</Filter>
+      <Filter>src\Core</Filter>
     </ClInclude>
-    <ClInclude Include="src\Core\EngineAssets.h">
-      <Filter>Üst Bilgi Dosyaları</Filter>
+    <ClInclude Include="src\Core\Time.h">
+      <Filter>src\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Core\Timestep.h">
+      <Filter>src\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Core\UUID.h">
+      <Filter>src\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Events\ApplicationEvent.h">
+      <Filter>src\Events</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Events\Event.h">
+      <Filter>src\Events</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Events\KeyEvent.h">
+      <Filter>src\Events</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Events\MouseEvent.h">
+      <Filter>src\Events</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Platform\OpenGL\OpenGL_Buffer.h">
+      <Filter>src\Platform\OpenGL</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Platform\OpenGL\OpenGL_Context.h">
+      <Filter>src\Platform\OpenGL</Filter>
     </ClInclude>
     <ClInclude Include="src\Platform\OpenGL\OpenGL_RendererAPI.h">
-      <Filter>Üst Bilgi Dosyaları</Filter>
+      <Filter>src\Platform\OpenGL</Filter>
     </ClInclude>
-  </ItemGroup>
-  <ItemGroup>
-    <ClCompile Include="..\third_party\src\glad\glad.c">
-      <Filter>Kaynak Dosyalar</Filter>
+    <ClInclude Include="src\Platform\OpenGL\OpenGL_Shader.h">
+      <Filter>src\Platform\OpenGL</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Platform\OpenGL\OpenGL_VertexArray.h">
+      <Filter>src\Platform\OpenGL</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Platform\Window.h">
+      <Filter>src\Platform</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Renderer\Buffer.h">
+      <Filter>src\Renderer</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Renderer\GraphicsAPI.h">
+      <Filter>src\Renderer</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Renderer\GraphicsContext.h">
+      <Filter>src\Renderer</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Renderer\Mesh\Mesh.h">
+      <Filter>src\Renderer\Mesh</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Renderer\Renderer.h">
+      <Filter>src\Renderer</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Renderer\RendererAPI.h">
+      <Filter>src\Renderer</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Renderer\Shader.h">
+      <Filter>src\Renderer</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Renderer\VertexArray.h">
+      <Filter>src\Renderer</Filter>
+    </ClInclude>
+    <ClCompile Include="src\Core\Application.cpp">
+      <Filter>src\Core</Filter>
     </ClCompile>
-    <ClCompile Include="src\Core\Window.cpp">
-      <Filter>Kaynak Dosyalar</Filter>
+    <ClCompile Include="src\Core\FileSystem\FileSystem.cpp">
+      <Filter>src\Core\FileSystem</Filter>
     </ClCompile>
-    <ClCompile Include="src\Platform\OpenGL\OpenGL_RendererAPI.cpp">
-      <Filter>Kaynak Dosyalar</Filter>
+    <ClCompile Include="src\Core\Input\Input.cpp">
+      <Filter>src\Core\Input</Filter>
     </ClCompile>
-    <ClCompile Include="src\Renderer\Renderer.cpp">
-      <Filter>Kaynak Dosyalar</Filter>
+    <ClCompile Include="src\Core\Input\InputState.cpp">
+      <Filter>src\Core\Input</Filter>
     </ClCompile>
-    <ClCompile Include="src\Core\CatalystApplication.cpp">
-      <Filter>Kaynak Dosyalar</Filter>
-    </ClCompile>
-    <ClCompile Include="src\Events\Input.cpp">
-      <Filter>Kaynak Dosyalar</Filter>
-    </ClCompile>
-    <ClCompile Include="src\Renderer\Buffer.cpp">
-      <Filter>Kaynak Dosyalar</Filter>
-    </ClCompile>
-    <ClCompile Include="src\Platform\OpenGL\OpenGL_Buffer.cpp">
-      <Filter>Kaynak Dosyalar</Filter>
-    </ClCompile>
-    <ClCompile Include="src\Renderer\VertexArray.cpp">
-      <Filter>Kaynak Dosyalar</Filter>
-    </ClCompile>
-    <ClCompile Include="src\Platform\OpenGL\OpenGL_VertexArray.cpp">
-      <Filter>Kaynak Dosyalar</Filter>
+    <ClCompile Include="src\Core\LayerStack.cpp">
+      <Filter>src\Core</Filter>
     </ClCompile>
     <ClCompile Include="src\Core\Log\Log.cpp">
-      <Filter>Kaynak Dosyalar</Filter>
+      <Filter>src\Core\Log</Filter>
     </ClCompile>
-    <ClCompile Include="src\Renderer\Shader.cpp">
-      <Filter>Kaynak Dosyalar</Filter>
+    <ClCompile Include="src\Core\Time.cpp">
+      <Filter>src\Core</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Core\UUID.cpp">
+      <Filter>src\Core</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Platform\OpenGL\OpenGL_Buffer.cpp">
+      <Filter>src\Platform\OpenGL</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Platform\OpenGL\OpenGL_Context.cpp">
+      <Filter>src\Platform\OpenGL</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Platform\OpenGL\OpenGL_RendererAPI.cpp">
+      <Filter>src\Platform\OpenGL</Filter>
     </ClCompile>
     <ClCompile Include="src\Platform\OpenGL\OpenGL_Shader.cpp">
-      <Filter>Kaynak Dosyalar</Filter>
+      <Filter>src\Platform\OpenGL</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Platform\OpenGL\OpenGL_VertexArray.cpp">
+      <Filter>src\Platform\OpenGL</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Platform\Window.cpp">
+      <Filter>src\Platform</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Renderer\Buffer.cpp">
+      <Filter>src\Renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Renderer\GraphicsContext.cpp">
+      <Filter>src\Renderer</Filter>
     </ClCompile>
     <ClCompile Include="src\Renderer\Mesh\Mesh.cpp">
-      <Filter>Kaynak Dosyalar</Filter>
+      <Filter>src\Renderer\Mesh</Filter>
     </ClCompile>
-    <ClCompile Include="src\Core\EngineAssets.cpp">
-      <Filter>Kaynak Dosyalar</Filter>
+    <ClCompile Include="src\Renderer\Renderer.cpp">
+      <Filter>src\Renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Renderer\Shader.cpp">
+      <Filter>src\Renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Renderer\VertexArray.cpp">
+      <Filter>src\Renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\glad\glad.c">
+      <Filter>third_party</Filter>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\tracy\TracyClient.cpp">
+      <Filter>third_party</Filter>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
-    <None Include="assets\shaders\Default.vert" />
-    <None Include="assets\shaders\Default.frag" />
+    <None Include="assets\shaders\Default.frag">
+      <Filter>assets\shaders</Filter>
+    </None>
+    <None Include="assets\shaders\Default.vert">
+      <Filter>assets\shaders</Filter>
+    </None>
+    <None Include="..\build\Catalyst.Common.props">
+      <Filter>build</Filter>
+    </None>
   </ItemGroup>
 </Project>
