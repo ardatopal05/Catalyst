@@ -41,13 +41,21 @@ void Log::init(const std::filesystem::path& logFile) {
 			std::string("Log dosyası açılamadı: ") + e.what()));
 	}
 
+	// Debug'da her mesaj hemen diske yazılır: süreç çökerse son satırlar kaybolmasın (teşhis için).
+	// Diğer konfigürasyonlarda yalnızca uyarı ve üstü (performans).
+#ifdef CATALYST_DEBUG
+	constexpr spdlog::level::level_enum flushLevel = spdlog::level::trace;
+#else
+	constexpr spdlog::level::level_enum flushLevel = spdlog::level::warn;
+#endif
+
 	s_coreLogger = std::make_shared<spdlog::logger>("CATALYST", sinks.begin(), sinks.end());
 	s_coreLogger->set_level(spdlog::level::trace);
-	s_coreLogger->flush_on(spdlog::level::warn);
+	s_coreLogger->flush_on(flushLevel);
 
 	s_clientLogger = std::make_shared<spdlog::logger>("SANDBOX", sinks.begin(), sinks.end());
 	s_clientLogger->set_level(spdlog::level::trace);
-	s_clientLogger->flush_on(spdlog::level::warn);
+	s_clientLogger->flush_on(flushLevel);
 }
 
 void Log::shutdown() {

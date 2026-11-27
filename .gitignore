@@ -444,11 +444,15 @@ FodyWeavers.xsd
 imgui.ini
 # Proje import / shader cache'i (silinirse yeniden üretilir)
 Library/
+# Çökme dökümleri (Core/CrashHandler)
+Crashes/
+*.dmp
 
 # third_party git'e GİRER: temiz bir klon hiçbir şey kurmadan derlenebilmeli (roadmap 0.2).
-# Yukarıdaki genel [Dd]ebug/ ve [Rr]elease/ kalıpları kütüphane klasörlerini yakalamasın:
+# Yukarıdaki genel [Dd]ebug/, [Rr]elease/ ve [Bb]in/ kalıpları kütüphane klasörlerini yakalamasın:
 !/third_party/lib/Debug/
 !/third_party/lib/Release/
+!/third_party/bin/*
 
 # docs
 docs/

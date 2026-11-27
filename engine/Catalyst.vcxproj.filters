@@ -34,14 +34,14 @@
     <Filter Include="src\Platform">
       <UniqueIdentifier>{2d5a72d7-3c8e-51e7-9f29-227d73108fc8}</UniqueIdentifier>
     </Filter>
-    <Filter Include="src\Platform\OpenGL">
-      <UniqueIdentifier>{c057f998-33e4-5517-b15b-467cd6fdf777}</UniqueIdentifier>
-    </Filter>
     <Filter Include="src\Renderer">
       <UniqueIdentifier>{2cbdf5ae-765a-532a-8613-53969b8f304d}</UniqueIdentifier>
     </Filter>
-    <Filter Include="src\Renderer\Mesh">
-      <UniqueIdentifier>{66c30a16-0f8a-588c-b4c2-b802f3db9ce7}</UniqueIdentifier>
+    <Filter Include="src\RHI">
+      <UniqueIdentifier>{5c7f1b8a-f108-5a8f-9d0d-c8ba77a03798}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\RHI\OpenGL">
+      <UniqueIdentifier>{b0787c71-96d3-56f6-980a-0677c6071bfe}</UniqueIdentifier>
     </Filter>
     <Filter Include="third_party">
       <UniqueIdentifier>{35d59556-d8e5-5e1e-9534-933f7ed58790}</UniqueIdentifier>
@@ -61,6 +61,9 @@
       <Filter>src\Core</Filter>
     </ClInclude>
     <ClInclude Include="src\Core\Base.h">
+      <Filter>src\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Core\CrashHandler.h">
       <Filter>src\Core</Filter>
     </ClInclude>
     <ClInclude Include="src\Core\FileSystem\FileSystem.h">
@@ -120,49 +123,49 @@
     <ClInclude Include="src\Events\MouseEvent.h">
       <Filter>src\Events</Filter>
     </ClInclude>
-    <ClInclude Include="src\Platform\OpenGL\OpenGL_Buffer.h">
-      <Filter>src\Platform\OpenGL</Filter>
-    </ClInclude>
-    <ClInclude Include="src\Platform\OpenGL\OpenGL_Context.h">
-      <Filter>src\Platform\OpenGL</Filter>
-    </ClInclude>
-    <ClInclude Include="src\Platform\OpenGL\OpenGL_RendererAPI.h">
-      <Filter>src\Platform\OpenGL</Filter>
-    </ClInclude>
-    <ClInclude Include="src\Platform\OpenGL\OpenGL_Shader.h">
-      <Filter>src\Platform\OpenGL</Filter>
-    </ClInclude>
-    <ClInclude Include="src\Platform\OpenGL\OpenGL_VertexArray.h">
-      <Filter>src\Platform\OpenGL</Filter>
-    </ClInclude>
     <ClInclude Include="src\Platform\Window.h">
       <Filter>src\Platform</Filter>
     </ClInclude>
-    <ClInclude Include="src\Renderer\Buffer.h">
+    <ClInclude Include="src\Renderer\Mesh.h">
       <Filter>src\Renderer</Filter>
     </ClInclude>
-    <ClInclude Include="src\Renderer\GraphicsAPI.h">
-      <Filter>src\Renderer</Filter>
+    <ClInclude Include="src\RHI\CommandList.h">
+      <Filter>src\RHI</Filter>
     </ClInclude>
-    <ClInclude Include="src\Renderer\GraphicsContext.h">
-      <Filter>src\Renderer</Filter>
+    <ClInclude Include="src\RHI\GraphicsAPI.h">
+      <Filter>src\RHI</Filter>
     </ClInclude>
-    <ClInclude Include="src\Renderer\Mesh\Mesh.h">
-      <Filter>src\Renderer\Mesh</Filter>
+    <ClInclude Include="src\RHI\OpenGL\GLBackend.h">
+      <Filter>src\RHI\OpenGL</Filter>
     </ClInclude>
-    <ClInclude Include="src\Renderer\Renderer.h">
-      <Filter>src\Renderer</Filter>
+    <ClInclude Include="src\RHI\OpenGL\GLCommandList.h">
+      <Filter>src\RHI\OpenGL</Filter>
     </ClInclude>
-    <ClInclude Include="src\Renderer\RendererAPI.h">
-      <Filter>src\Renderer</Filter>
+    <ClInclude Include="src\RHI\OpenGL\GLResources.h">
+      <Filter>src\RHI\OpenGL</Filter>
     </ClInclude>
-    <ClInclude Include="src\Renderer\Shader.h">
-      <Filter>src\Renderer</Filter>
+    <ClInclude Include="src\RHI\RHIBackend.h">
+      <Filter>src\RHI</Filter>
     </ClInclude>
-    <ClInclude Include="src\Renderer\VertexArray.h">
-      <Filter>src\Renderer</Filter>
+    <ClInclude Include="src\RHI\RHIDevice.h">
+      <Filter>src\RHI</Filter>
+    </ClInclude>
+    <ClInclude Include="src\RHI\RHIResources.h">
+      <Filter>src\RHI</Filter>
+    </ClInclude>
+    <ClInclude Include="src\RHI\RHITypes.h">
+      <Filter>src\RHI</Filter>
+    </ClInclude>
+    <ClInclude Include="src\RHI\ShaderCompiler.h">
+      <Filter>src\RHI</Filter>
+    </ClInclude>
+    <ClInclude Include="src\RHI\VertexLayout.h">
+      <Filter>src\RHI</Filter>
     </ClInclude>
     <ClCompile Include="src\Core\Application.cpp">
+      <Filter>src\Core</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Core\CrashHandler.cpp">
       <Filter>src\Core</Filter>
     </ClCompile>
     <ClCompile Include="src\Core\FileSystem\FileSystem.cpp">
@@ -186,56 +189,51 @@
     <ClCompile Include="src\Core\UUID.cpp">
       <Filter>src\Core</Filter>
     </ClCompile>
-    <ClCompile Include="src\Platform\OpenGL\OpenGL_Buffer.cpp">
-      <Filter>src\Platform\OpenGL</Filter>
-    </ClCompile>
-    <ClCompile Include="src\Platform\OpenGL\OpenGL_Context.cpp">
-      <Filter>src\Platform\OpenGL</Filter>
-    </ClCompile>
-    <ClCompile Include="src\Platform\OpenGL\OpenGL_RendererAPI.cpp">
-      <Filter>src\Platform\OpenGL</Filter>
-    </ClCompile>
-    <ClCompile Include="src\Platform\OpenGL\OpenGL_Shader.cpp">
-      <Filter>src\Platform\OpenGL</Filter>
-    </ClCompile>
-    <ClCompile Include="src\Platform\OpenGL\OpenGL_VertexArray.cpp">
-      <Filter>src\Platform\OpenGL</Filter>
-    </ClCompile>
     <ClCompile Include="src\Platform\Window.cpp">
       <Filter>src\Platform</Filter>
     </ClCompile>
-    <ClCompile Include="src\Renderer\Buffer.cpp">
+    <ClCompile Include="src\Renderer\Mesh.cpp">
       <Filter>src\Renderer</Filter>
     </ClCompile>
-    <ClCompile Include="src\Renderer\GraphicsContext.cpp">
-      <Filter>src\Renderer</Filter>
+    <ClCompile Include="src\RHI\OpenGL\GLBackend.cpp">
+      <Filter>src\RHI\OpenGL</Filter>
     </ClCompile>
-    <ClCompile Include="src\Renderer\Mesh\Mesh.cpp">
-      <Filter>src\Renderer\Mesh</Filter>
+    <ClCompile Include="src\RHI\OpenGL\GLCommandList.cpp">
+      <Filter>src\RHI\OpenGL</Filter>
     </ClCompile>
-    <ClCompile Include="src\Renderer\Renderer.cpp">
-      <Filter>src\Renderer</Filter>
+    <ClCompile Include="src\RHI\RHIDevice.cpp">
+      <Filter>src\RHI</Filter>
     </ClCompile>
-    <ClCompile Include="src\Renderer\Shader.cpp">
-      <Filter>src\Renderer</Filter>
+    <ClCompile Include="src\RHI\ShaderCompiler.cpp">
+      <Filter>src\RHI</Filter>
     </ClCompile>
-    <ClCompile Include="src\Renderer\VertexArray.cpp">
-      <Filter>src\Renderer</Filter>
-    </ClCompile>
+    <None Include="assets\shaders\Default.hlsl">
+      <Filter>assets\shaders</Filter>
+    </None>
     <ClCompile Include="..\third_party\src\glad\glad.c">
       <Filter>third_party</Filter>
     </ClCompile>
     <ClCompile Include="..\third_party\src\tracy\TracyClient.cpp">
       <Filter>third_party</Filter>
     </ClCompile>
-  </ItemGroup>
-  <ItemGroup>
-    <None Include="assets\shaders\Default.frag">
-      <Filter>assets\shaders</Filter>
-    </None>
-    <None Include="assets\shaders\Default.vert">
-      <Filter>assets\shaders</Filter>
-    </None>
+    <ClCompile Include="..\third_party\src\spirv_cross\spirv_cfg.cpp">
+      <Filter>third_party</Filter>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\spirv_cross\spirv_cross.cpp">
+      <Filter>third_party</Filter>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\spirv_cross\spirv_cross_parsed_ir.cpp">
+      <Filter>third_party</Filter>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\spirv_cross\spirv_cross_util.cpp">
+      <Filter>third_party</Filter>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\spirv_cross\spirv_glsl.cpp">
+      <Filter>third_party</Filter>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\spirv_cross\spirv_parser.cpp">
+      <Filter>third_party</Filter>
+    </ClCompile>
     <None Include="..\build\Catalyst.Common.props">
       <Filter>build</Filter>
     </None>

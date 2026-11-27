@@ -8,6 +8,7 @@ namespace Catalyst {
 	enum class EventType {
 		None = 0,
 		WindowClose, WindowResize, FramebufferResize, WindowFocus, WindowLostFocus, WindowMinimize,
+		GraphicsDeviceRecreated,
 		KeyPressed, KeyReleased, KeyTyped,
 		MouseButtonPressed, MouseButtonReleased, MouseMoved, MouseScrolled
 	};

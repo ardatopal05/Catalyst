@@ -1,5 +1,6 @@
 #include "Core/Application.h"
 #include "Core/Assert.h"
+#include "Core/CrashHandler.h"
 #include "Core/FileSystem/FileSystem.h"
 #include "Core/Input/Input.h"
 #include "Core/Log/EngineLog.h"
@@ -7,14 +8,34 @@
 #include "Core/Time.h"
 #include "Events/ApplicationEvent.h"
 #include "Platform/Window.h"
-#include "Renderer/GraphicsContext.h"
-#include "Renderer/Renderer.h"
+#include "RHI/RHIDevice.h"
+
+#include <chrono>
+#include <string_view>
 
 #if defined(CATALYST_DEBUG) && defined(_MSC_VER)
 	#include <crtdbg.h>
 #endif
 
 using namespace Catalyst;
+
+namespace {
+	// --rhi=opengl|vulkan|d3d12
+	std::optional<GraphicsAPI> parseGraphicsAPIArgument(const ApplicationCommandLineArgs& args) {
+		constexpr std::string_view prefix = "--rhi=";
+		for (int i = 1; i < args.count; ++i) {
+			const std::string_view argument = args[i] ? args[i] : "";
+			if (!argument.starts_with(prefix))
+				continue;
+			const std::string_view value = argument.substr(prefix.size());
+			if (value == "opengl" || value == "gl") return GraphicsAPI::OpenGL;
+			if (value == "vulkan" || value == "vk") return GraphicsAPI::Vulkan;
+			if (value == "d3d12" || value == "dx12") return GraphicsAPI::Direct3D12;
+			CATALYST_CORE_WARN("Bilinmeyen grafik API'si: '{0}' (geçerli: opengl, vulkan, d3d12)", value);
+		}
+		return std::nullopt;
+	}
+}
 
 Application* Application::s_instance = nullptr;
 
@@ -53,39 +74,47 @@ bool Application::init() {
 	if (!m_specification.workingDirectory.empty())
 		std::filesystem::current_path(m_specification.workingDirectory, workingDirectoryError);
 
-	// 2) Log
+	// 2) Log (+ çökme yakalayıcı: işlenmemiş istisnada log'a yazar ve Crashes/ altına minidump bırakır)
 	Log::init(m_specification.logFile);
+	CrashHandler::install();
 	if (workingDirectoryError)
 		CATALYST_CORE_WARN("Çalışma dizini '{0}' yapılamadı: {1}", m_specification.workingDirectory.string(), workingDirectoryError.message());
+
+	if (const std::optional<GraphicsAPI> fromCommandLine = parseGraphicsAPIArgument(m_specification.commandLineArgs))
+		m_specification.graphicsAPI = *fromCommandLine;
+	if (!RHI::Device::isSupported(m_specification.graphicsAPI)) {
+		CATALYST_CORE_WARN("{0} henüz desteklenmiyor; OpenGL ile başlatılıyor.", toString(m_specification.graphicsAPI));
+		m_specification.graphicsAPI = GraphicsAPI::OpenGL;
+	}
 	CATALYST_CORE_INFO("'{0}' başlatılıyor (grafik API: {1})", m_specification.name, toString(m_specification.graphicsAPI));
 
 	// 3) Sanal dosya sistemi
 	FileSystem::init();
 
-	// 4) Pencere + grafik context'i
-	m_graphicsContext = GraphicsContext::create(m_specification.graphicsAPI);
-	if (!m_graphicsContext)
-		return false;
-
+	// 4) Pencere (API'ye özel pencere ayarlarını RHI verir)
 	WindowSpecification windowSpecification;
 	windowSpecification.title = m_specification.name;
 	windowSpecification.width = m_specification.windowWidth;
 	windowSpecification.height = m_specification.windowHeight;
-	windowSpecification.vsync = m_specification.vsync;
 	windowSpecification.fullscreen = m_specification.fullscreen;
 	windowSpecification.showFrameStats = m_specification.showFrameStats;
-	m_window = std::make_unique<Window>(windowSpecification, *m_graphicsContext);
+	const GraphicsAPI api = m_specification.graphicsAPI;
+	m_window = std::make_unique<Window>(windowSpecification, [api] { RHI::Device::applyWindowHints(api); });
 	if (!m_window->isValid()) {
 		CATALYST_CORE_CRITICAL("Pencere oluşturulamadı; uygulama başlatılamıyor.");
 		return false;
 	}
 	m_window->setEventCallback([this](Event& event) { onEvent(event); });
 
-	// 5) Renderer (Faz 2'de: RHI device + renderer)
-	m_renderer = std::make_unique<Renderer>(m_specification.graphicsAPI);
-	if (!m_renderer->init())
+	// 5) RHI cihazı
+	m_device = std::make_unique<RHI::Device>(api, *m_window);
+	if (!m_device->isValid()) {
+		CATALYST_CORE_CRITICAL("Grafik cihazı oluşturulamadı; uygulama başlatılamıyor.");
 		return false;
-	m_renderer->onFramebufferResize(m_window->getFramebufferWidth(), m_window->getFramebufferHeight());
+	}
+	m_device->setVSync(m_specification.vsync);
+	m_device->resizeSwapchain(m_window->getFramebufferWidth(), m_window->getFramebufferHeight());
+	updateWindowGraphicsInfo();
 
 	// 6) ImGui (Faz 3)
 
@@ -103,19 +132,16 @@ void Application::shutdown() {
 		CATALYST_PROFILE_SCOPE("Application::shutdown");
 		CATALYST_CORE_INFO("'{0}' kapatılıyor", m_specification.name);
 
-		// Ters sırada: Layer'lar (en üstten) -> Renderer -> Window/context -> FileSystem -> Log.
+		// Ters sırada: Layer'lar (en üstten) -> RHI cihazı -> Window -> FileSystem -> Log.
 		// GPU kaynakları, sahibi olan context (pencere) yok edilmeden önce serbest bırakılır.
 		while (!m_layerStack.empty()) {
 			std::unique_ptr<Layer> layer = m_layerStack.popTop();
 			layer->onDetach();
 		}
-		if (m_renderer) {
-			m_renderer->shutdown();
-			m_renderer.reset();
-		}
+		m_device.reset();
 		m_window.reset();
-		m_graphicsContext.reset();
 		FileSystem::shutdown();
+		CrashHandler::uninstall();
 		Log::shutdown();
 
 		s_instance = nullptr;
@@ -152,6 +178,18 @@ std::unique_ptr<Layer> Application::popOverlay(Layer* overlay) {
 	return owned;
 }
 
+void Application::requestGraphicsAPI(GraphicsAPI api) {
+	m_pendingGraphicsAPI = api;
+}
+
+void Application::recreateGraphicsDevice() {
+	m_pendingGraphicsAPI = getGraphicsAPI();
+}
+
+GraphicsAPI Application::getGraphicsAPI() const {
+	return m_device ? m_device->getAPI() : GraphicsAPI::None;
+}
+
 void Application::run() {
 	if (!m_running) {
 		CATALYST_CORE_ERROR("Application::run: uygulama başlatılamadığı için döngü çalıştırılmıyor.");
@@ -160,8 +198,10 @@ void Application::run() {
 
 	while (m_running) {
 		// 1) Zaman (yarım saniyede bir yeni FPS / frame süresi örneği pencere başlığına gider)
-		if (Time::beginFrame())
+		if (Time::beginFrame()) {
+			updateWindowGraphicsInfo();
 			m_window->setFrameStats(Time::getFrameStats());
+		}
 		const Timestep timestep = Time::getDeltaTime();
 
 		// 2) Olaylar (Input durumu olaylarla güncellenir)
@@ -174,7 +214,10 @@ void Application::run() {
 			continue;
 		}
 
-		// 3) Layer'ların güncellemesi. Index ile dönülür: bir layer bu sırada başka bir layer ekleyebilir.
+		m_device->beginFrame();
+
+		// 3) Layer'ların güncellemesi (şimdilik çizim de burada). Index ile dönülür: bir layer bu sırada
+		// başka bir layer ekleyebilir.
 		{
 			CATALYST_PROFILE_SCOPE("Layers::onUpdate");
 			for (size_t i = 0; i < m_layerStack.size(); ++i)
@@ -190,10 +233,75 @@ void Application::run() {
 				m_layerStack[i]->onImGuiRender();
 		}
 
-		// 6) Present
-		m_window->swapBuffers();
+		// 6) Gönder + present
+		m_device->endFrame();
 		CATALYST_PROFILE_FRAME();
+
+		// 7) Frame sınırında: istenmişse grafik API'si değişimi / cihazın yeniden oluşturulması
+		if (m_pendingGraphicsAPI)
+			applyPendingGraphicsAPIChange();
 	}
+}
+
+void Application::applyPendingGraphicsAPIChange() {
+	const GraphicsAPI target = *m_pendingGraphicsAPI;
+	m_pendingGraphicsAPI.reset();
+	const GraphicsAPI previous = m_device->getAPI();
+
+	if (!RHI::Device::isSupported(target)) {
+		CATALYST_CORE_ERROR("{0} henüz desteklenmiyor; {1} ile devam ediliyor.", toString(target), toString(previous));
+		return;
+	}
+
+	CATALYST_PROFILE_SCOPE("Application::switchGraphicsAPI");
+	const auto start = std::chrono::steady_clock::now();
+	CATALYST_CORE_INFO("Grafik cihazı yeniden oluşturuluyor: {0} -> {1}", toString(previous), toString(target));
+
+	// 1) Eski backend'in bütün GPU nesneleri yıkılır (eski context hâlâ geçerliyken). Kayıtlar ve handle'lar yaşar.
+	m_device->releaseBackend();
+
+	// 2) Pencere: OpenGL pencereye kalıcı olarak bağlanır (pixel format), bu yüzden GL'e girişte/çıkışta pencere
+	// yeniden oluşturulur. Yenisi aynı konum/boyut/tam ekran durumuyla açılır; eski pencere ancak sonra kapanır.
+	auto recreateWindow = [this](GraphicsAPI api) {
+		auto window = std::make_unique<Window>(m_window->captureSpecification(), [api] { RHI::Device::applyWindowHints(api); });
+		if (!window->isValid())
+			return false;
+		window->setEventCallback([this](Event& event) { onEvent(event); });
+		m_window = std::move(window);
+		return true;
+	};
+	const bool needsNewWindow = previous == GraphicsAPI::OpenGL || target == GraphicsAPI::OpenGL;
+
+	// 3) Yeni backend + bütün kaynakların desc'lerinden yeniden kurulması. Başarısız olursa önceki API'ye dön.
+	bool attached = (!needsNewWindow || recreateWindow(target)) && m_device->attachBackend(target, *m_window);
+	GraphicsAPI active = target;
+	if (!attached && target != previous) {
+		CATALYST_CORE_ERROR("{0} başlatılamadı; {1} ile devam ediliyor.", toString(target), toString(previous));
+		// Pencere hedef API'nin ayarlarıyla açılmış olabilir; önceki API için yeniden aç.
+		attached = (!needsNewWindow || recreateWindow(previous)) && m_device->attachBackend(previous, *m_window);
+		active = previous;
+	}
+	if (!attached) {
+		CATALYST_CORE_CRITICAL("Grafik cihazı yeniden oluşturulamadı; uygulama kapatılıyor.");
+		m_running = false;
+		return;
+	}
+
+	m_specification.graphicsAPI = active;
+	m_minimized = false;
+	m_device->resizeSwapchain(m_window->getFramebufferWidth(), m_window->getFramebufferHeight());
+	Input::s_state.releaseAll();
+	updateWindowGraphicsInfo();
+
+	const double milliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+	CATALYST_CORE_INFO("Grafik cihazı hazır: {0} ({1:.0f} ms)", toString(active), milliseconds);
+
+	GraphicsDeviceRecreatedEvent event(previous, active);
+	dispatchToLayers(event);
+}
+
+void Application::updateWindowGraphicsInfo() {
+	m_window->setGraphicsInfo(toString(m_device->getAPI()), m_device->isVSync());
 }
 
 void Application::onEvent(Event& event) {
@@ -207,6 +315,10 @@ void Application::onEvent(Event& event) {
 	dispatcher.dispatch<WindowMinimizeEvent>([this](WindowMinimizeEvent& e) { return onWindowMinimize(e); });
 	dispatcher.dispatch<WindowLostFocusEvent>([this](WindowLostFocusEvent& e) { return onWindowLostFocus(e); });
 
+	dispatchToLayers(event);
+}
+
+void Application::dispatchToLayers(Event& event) {
 	// Üstten alta; bir layer olayı "handled" yaparsa altındakiler görmez.
 	for (size_t i = m_layerStack.size(); i > 0; --i) {
 		if (event.handled)
@@ -222,9 +334,12 @@ bool Application::onWindowClose(WindowCloseEvent&) {
 }
 
 bool Application::onFramebufferResize(FramebufferResizeEvent& event) {
-	// Küçültülünce 0x0 gelir; o durumda viewport'a dokunma.
-	if (event.getWidth() > 0 && event.getHeight() > 0)
-		m_renderer->onFramebufferResize(event.getWidth(), event.getHeight());
+	// Küçültülünce 0x0 gelir; o durumda swapchain'e dokunma.
+	if (event.getWidth() > 0 && event.getHeight() > 0) {
+		m_device->resizeSwapchain(event.getWidth(), event.getHeight());
+		// Tam ekran geçişinde bazı sürücüler swap interval'ı sıfırlar.
+		m_device->setVSync(m_device->isVSync());
+	}
 	return false;
 }
 

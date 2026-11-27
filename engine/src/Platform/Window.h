@@ -5,12 +5,12 @@
 
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 
 struct GLFWwindow;
 
 namespace Catalyst {
-	class GraphicsContext;
 
 	enum class CursorMode {
 		Normal,	// görünür, serbest
@@ -20,37 +20,37 @@ namespace Catalyst {
 
 	struct WindowSpecification {
 		std::string title = "Catalyst";
-		uint32_t width = 1280;
+		uint32_t width = 1280;		// pencere modundaki boyut (tam ekrandayken de geri dönülecek boyut)
 		uint32_t height = 720;
-		bool vsync = true;
+		std::optional<int> x, y;	// pencere modundaki konum; boşsa işletim sistemi seçer
 		bool fullscreen = false;
 		bool resizable = true;
-		// Başlıkta FPS / frame süresi / vsync durumu. Dist (dağıtılan oyun) dışında varsayılan olarak açık.
+		// Başlıkta FPS / frame süresi / grafik API'si / vsync. Dist (dağıtılan oyun) dışında varsayılan olarak açık.
 #ifdef CATALYST_DIST
 		bool showFrameStats = false;
 #else
 		bool showFrameStats = true;
 #endif
+		CursorMode cursorMode = CursorMode::Normal;
 	};
 
-	// Platform penceresi (GLFW). Grafik API'sini bilmez: API'ye özel her şeyi verilen GraphicsContext yapar.
+	// Platform penceresi (GLFW). Grafik API'sini bilmez: API'ye özel pencere ayarlarını (ör. OpenGL sürümü)
+	// oluşturucuya verilen kanca uygular; context/swapchain'i RHI kurar (RHI::Device).
 	class CATALYST_API Window {
 	public:
 		using EventCallbackFn = std::function<void(Event&)>;
 
-		// context, pencereden uzun yaşamalıdır.
-		Window(const WindowSpecification& specification, GraphicsContext& context);
+		// applyGraphicsHints: pencere oluşturulmadan hemen önce çağrılır (bkz. RHI::Device::applyWindowHints).
+		Window(const WindowSpecification& specification, const std::function<void()>& applyGraphicsHints = {});
 		~Window();
 		Window(const Window&) = delete;
 		Window& operator=(const Window&) = delete;
 
-		// Pencere ve context başarıyla oluşturuldu mu?
-		bool isValid() const { return m_window != nullptr && m_contextAttached; }
+		bool isValid() const { return m_window != nullptr; }
 
 		void pollEvents();
 		// Olay gelene kadar bekler (pencere küçültülmüşken CPU'yu boşa yakmamak için).
 		void waitEvents();
-		void swapBuffers();
 
 		void setEventCallback(const EventCallbackFn& callback) { m_data.eventCallback = callback; }
 
@@ -60,6 +60,9 @@ namespace Catalyst {
 		uint32_t getFramebufferHeight() const { return m_data.framebufferHeight; }
 		bool isMinimized() const { return m_data.minimized; }
 
+		// Pencerenin şu anki durumu, aynısını yeniden oluşturmak için (grafik API değişiminde pencere yeniden açılır).
+		WindowSpecification captureSpecification() const;
+
 		// Kullanıcının verdiği başlık. Ekranda görünen başlığa, açıksa frame istatistikleri eklenir;
 		// setTitle istatistikleri silmez.
 		const std::string& getTitle() const { return m_data.title; }
@@ -68,11 +71,9 @@ namespace Catalyst {
 		// Başlıkta frame istatistikleri gösterilsin mi?
 		bool isShowingFrameStats() const { return m_showFrameStats; }
 		void setShowFrameStats(bool show);
-		// Application, Time yeni bir örnek ürettiğinde (yarım saniyede bir) çağırır.
+		// Application çağırır: istatistikler yarım saniyede bir, grafik bilgisi değiştikçe.
 		void setFrameStats(const FrameStats& stats);
-
-		bool isVSync() const { return m_data.vsync; }
-		void setVSync(bool enabled);
+		void setGraphicsInfo(const std::string& apiName, bool vsync);
 
 		bool isFullscreen() const { return m_data.fullscreen; }
 		void setFullscreen(bool fullscreen);
@@ -90,23 +91,22 @@ namespace Catalyst {
 		void refreshTitle();
 
 		GLFWwindow* m_window = nullptr;
-		GraphicsContext& m_context;
-		bool m_contextAttached = false;
 		CursorMode m_cursorMode = CursorMode::Normal;
 
 		bool m_showFrameStats = true;
 		bool m_hasFrameStats = false;	// ilk örnek gelene kadar başlıkta istatistik yok
 		FrameStats m_frameStats;
+		std::string m_graphicsAPIName;
+		bool m_vsync = false;
 
 		// Tam ekrandan çıkınca geri dönülecek pencere konumu/boyutu.
-		int m_windowedX = 0, m_windowedY = 0, m_windowedWidth = 0, m_windowedHeight = 0;
+		int m_windowedX = 100, m_windowedY = 100, m_windowedWidth = 0, m_windowedHeight = 0;
 
 		// GLFW callback'lerinin eriştiği durum (glfwSetWindowUserPointer).
 		struct WindowData {
 			std::string title;
 			uint32_t width = 0, height = 0;
 			uint32_t framebufferWidth = 0, framebufferHeight = 0;
-			bool vsync = true;
 			bool fullscreen = false;
 			bool minimized = false;
 			EventCallbackFn eventCallback;

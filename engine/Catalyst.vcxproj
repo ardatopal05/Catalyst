@@ -68,6 +68,7 @@
     <ClInclude Include="src\Core\Application.h" />
     <ClInclude Include="src\Core\Assert.h" />
     <ClInclude Include="src\Core\Base.h" />
+    <ClInclude Include="src\Core\CrashHandler.h" />
     <ClInclude Include="src\Core\FileSystem\FileSystem.h" />
     <ClInclude Include="src\Core\Handle.h" />
     <ClInclude Include="src\Core\Input\Input.h" />
@@ -87,20 +88,19 @@
     <ClInclude Include="src\Events\Event.h" />
     <ClInclude Include="src\Events\KeyEvent.h" />
     <ClInclude Include="src\Events\MouseEvent.h" />
-    <ClInclude Include="src\Platform\OpenGL\OpenGL_Buffer.h" />
-    <ClInclude Include="src\Platform\OpenGL\OpenGL_Context.h" />
-    <ClInclude Include="src\Platform\OpenGL\OpenGL_RendererAPI.h" />
-    <ClInclude Include="src\Platform\OpenGL\OpenGL_Shader.h" />
-    <ClInclude Include="src\Platform\OpenGL\OpenGL_VertexArray.h" />
     <ClInclude Include="src\Platform\Window.h" />
-    <ClInclude Include="src\Renderer\Buffer.h" />
-    <ClInclude Include="src\Renderer\GraphicsAPI.h" />
-    <ClInclude Include="src\Renderer\GraphicsContext.h" />
-    <ClInclude Include="src\Renderer\Mesh\Mesh.h" />
-    <ClInclude Include="src\Renderer\Renderer.h" />
-    <ClInclude Include="src\Renderer\RendererAPI.h" />
-    <ClInclude Include="src\Renderer\Shader.h" />
-    <ClInclude Include="src\Renderer\VertexArray.h" />
+    <ClInclude Include="src\Renderer\Mesh.h" />
+    <ClInclude Include="src\RHI\CommandList.h" />
+    <ClInclude Include="src\RHI\GraphicsAPI.h" />
+    <ClInclude Include="src\RHI\OpenGL\GLBackend.h" />
+    <ClInclude Include="src\RHI\OpenGL\GLCommandList.h" />
+    <ClInclude Include="src\RHI\OpenGL\GLResources.h" />
+    <ClInclude Include="src\RHI\RHIBackend.h" />
+    <ClInclude Include="src\RHI\RHIDevice.h" />
+    <ClInclude Include="src\RHI\RHIResources.h" />
+    <ClInclude Include="src\RHI\RHITypes.h" />
+    <ClInclude Include="src\RHI\ShaderCompiler.h" />
+    <ClInclude Include="src\RHI\VertexLayout.h" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="..\third_party\src\glad\glad.c">
@@ -113,7 +113,38 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
     </ClCompile>
+    <ClCompile Include="..\third_party\src\spirv_cross\spirv_cfg.cpp">
+      <!-- SPIRV-Cross (SPIR-V -> GLSL, reflection). -->
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\spirv_cross\spirv_cross.cpp">
+      <!-- SPIRV-Cross (SPIR-V -> GLSL, reflection). -->
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\spirv_cross\spirv_cross_parsed_ir.cpp">
+      <!-- SPIRV-Cross (SPIR-V -> GLSL, reflection). -->
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\spirv_cross\spirv_cross_util.cpp">
+      <!-- SPIRV-Cross (SPIR-V -> GLSL, reflection). -->
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\spirv_cross\spirv_glsl.cpp">
+      <!-- SPIRV-Cross (SPIR-V -> GLSL, reflection). -->
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\spirv_cross\spirv_parser.cpp">
+      <!-- SPIRV-Cross (SPIR-V -> GLSL, reflection). -->
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+    </ClCompile>
     <ClCompile Include="src\Core\Application.cpp" />
+    <ClCompile Include="src\Core\CrashHandler.cpp" />
     <ClCompile Include="src\Core\FileSystem\FileSystem.cpp" />
     <ClCompile Include="src\Core\Input\Input.cpp" />
     <ClCompile Include="src\Core\Input\InputState.cpp" />
@@ -121,22 +152,15 @@
     <ClCompile Include="src\Core\Log\Log.cpp" />
     <ClCompile Include="src\Core\Time.cpp" />
     <ClCompile Include="src\Core\UUID.cpp" />
-    <ClCompile Include="src\Platform\OpenGL\OpenGL_Buffer.cpp" />
-    <ClCompile Include="src\Platform\OpenGL\OpenGL_Context.cpp" />
-    <ClCompile Include="src\Platform\OpenGL\OpenGL_RendererAPI.cpp" />
-    <ClCompile Include="src\Platform\OpenGL\OpenGL_Shader.cpp" />
-    <ClCompile Include="src\Platform\OpenGL\OpenGL_VertexArray.cpp" />
     <ClCompile Include="src\Platform\Window.cpp" />
-    <ClCompile Include="src\Renderer\Buffer.cpp" />
-    <ClCompile Include="src\Renderer\GraphicsContext.cpp" />
-    <ClCompile Include="src\Renderer\Mesh\Mesh.cpp" />
-    <ClCompile Include="src\Renderer\Renderer.cpp" />
-    <ClCompile Include="src\Renderer\Shader.cpp" />
-    <ClCompile Include="src\Renderer\VertexArray.cpp" />
+    <ClCompile Include="src\Renderer\Mesh.cpp" />
+    <ClCompile Include="src\RHI\OpenGL\GLBackend.cpp" />
+    <ClCompile Include="src\RHI\OpenGL\GLCommandList.cpp" />
+    <ClCompile Include="src\RHI\RHIDevice.cpp" />
+    <ClCompile Include="src\RHI\ShaderCompiler.cpp" />
   </ItemGroup>
   <ItemGroup>
-    <None Include="assets\shaders\Default.frag" />
-    <None Include="assets\shaders\Default.vert" />
+    <None Include="assets\shaders\Default.hlsl" />
     <None Include="..\build\Catalyst.Common.props" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

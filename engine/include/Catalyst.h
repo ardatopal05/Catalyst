@@ -26,7 +26,10 @@
 // Platform
 #include "Platform/Window.h"
 
-// Renderer (geçici; Faz 2'de RHI, Faz 5'te sahne tabanlı render ile değişecek)
-#include "Renderer/Renderer.h"
-#include "Renderer/Shader.h"
-#include "Renderer/Mesh/Mesh.h"
+// RHI. Not: oyun kodu Faz 5'ten itibaren RHI'yi görmeyecek (MeshRenderer bileşeni + SceneRenderer);
+// şimdilik sandbox motor geliştirme alanı olarak doğrudan kullanıyor.
+#include "RHI/GraphicsAPI.h"
+#include "RHI/RHITypes.h"
+#include "RHI/RHIDevice.h"
+#include "RHI/CommandList.h"
+#include "Renderer/Mesh.h"

@@ -1,5 +1,6 @@
 #pragma once
 #include "Events/Event.h"
+#include "RHI/GraphicsAPI.h"
 
 #include <cstdint>
 #include <format>
@@ -64,5 +65,21 @@ namespace Catalyst {
 		CATALYST_EVENT_CLASS_CATEGORY(EventCategoryApplication)
 	private:
 		bool m_minimized;
+	};
+
+	// Grafik cihazı yeniden oluşturuldu (grafik API'si değişti ya da cihaz kaybından kurtulundu).
+	// Bütün RHI handle'ları geçerli kalır; RecreatePolicy::OwnerReuploads buffer'ların sahipleri
+	// verilerini bu olayda yeniden yazmalıdır. Render target içerikleri kaybolmuştur.
+	class CATALYST_API GraphicsDeviceRecreatedEvent : public Event {
+	public:
+		GraphicsDeviceRecreatedEvent(GraphicsAPI previousAPI, GraphicsAPI newAPI) : m_previousAPI(previousAPI), m_newAPI(newAPI) {}
+		GraphicsAPI getPreviousAPI() const { return m_previousAPI; }
+		GraphicsAPI getNewAPI() const { return m_newAPI; }
+		std::string toString() const override { return std::format("GraphicsDeviceRecreated: {} -> {}", Catalyst::toString(m_previousAPI), Catalyst::toString(m_newAPI)); }
+
+		CATALYST_EVENT_CLASS_TYPE(GraphicsDeviceRecreated)
+		CATALYST_EVENT_CLASS_CATEGORY(EventCategoryApplication)
+	private:
+		GraphicsAPI m_previousAPI, m_newAPI;
 	};
 }

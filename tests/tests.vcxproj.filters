@@ -7,7 +7,7 @@
     <Filter Include="Events">
       <UniqueIdentifier>{5b0d2a41-9c2e-4f4b-8f0e-3d4f6a7b1c03}</UniqueIdentifier>
     </Filter>
-    <Filter Include="Renderer">
+    <Filter Include="RHI">
       <UniqueIdentifier>{5b0d2a41-9c2e-4f4b-8f0e-3d4f6a7b1c02}</UniqueIdentifier>
     </Filter>
   </ItemGroup>
@@ -37,8 +37,14 @@
     <ClCompile Include="Events\EventTests.cpp">
       <Filter>Events</Filter>
     </ClCompile>
-    <ClCompile Include="Renderer\BufferLayoutTests.cpp">
-      <Filter>Renderer</Filter>
+    <ClCompile Include="RHI\ShaderCompilerTests.cpp">
+      <Filter>RHI</Filter>
+    </ClCompile>
+    <ClCompile Include="RHI\ShaderMatrixLayoutTests.cpp">
+      <Filter>RHI</Filter>
+    </ClCompile>
+    <ClCompile Include="RHI\VertexLayoutTests.cpp">
+      <Filter>RHI</Filter>
     </ClCompile>
   </ItemGroup>
 </Project>

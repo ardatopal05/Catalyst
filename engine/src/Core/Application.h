@@ -1,22 +1,22 @@
 #pragma once
 #include "Core/Base.h"
 #include "Core/LayerStack.h"
-#include "Renderer/GraphicsAPI.h"
+#include "RHI/GraphicsAPI.h"
 
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 
 namespace Catalyst {
 	class Event;
-	class GraphicsContext;
-	class Renderer;
 	class Window;
 	class WindowCloseEvent;
 	class FramebufferResizeEvent;
 	class WindowMinimizeEvent;
 	class WindowLostFocusEvent;
+	namespace RHI { class Device; }
 
 	struct ApplicationCommandLineArgs {
 		int count = 0;
@@ -31,13 +31,15 @@ namespace Catalyst {
 		uint32_t windowHeight = 720;
 		bool vsync = true;
 		bool fullscreen = false;
-		// Pencere başlığında FPS / frame süresi / vsync. Dist dışında varsayılan açık;
+		// Pencere başlığında FPS / frame süresi / grafik API'si / vsync. Dist dışında varsayılan açık;
 		// çalışırken Window::setShowFrameStats ile değiştirilebilir.
 #ifdef CATALYST_DIST
 		bool showFrameStats = false;
 #else
 		bool showFrameStats = true;
 #endif
+		// Başlangıç grafik API'si. Komut satırındaki --rhi=opengl|vulkan|d3d12 bunu geçersiz kılar.
+		// Çalışırken Application::requestGraphicsAPI ile değiştirilebilir.
 		GraphicsAPI graphicsAPI = GraphicsAPI::OpenGL;
 		// Boş değilse uygulama başlarken çalışma dizini buraya alınır (log dosyası ve project:// buna göre).
 		std::filesystem::path workingDirectory;
@@ -49,7 +51,7 @@ namespace Catalyst {
 	// Layer'ları ekler ve run() çağırır.
 	//
 	// Başlatma sırası (ve kapanışta tersi):
-	//   çalışma dizini -> Log -> FileSystem -> Window + GraphicsContext -> Renderer -> (Faz 3: ImGui) -> Layer'lar
+	//   çalışma dizini -> Log -> FileSystem -> Window -> RHI Device -> (Faz 3: ImGui) -> Layer'lar
 	class CATALYST_API Application {
 	public:
 		explicit Application(const ApplicationSpecification& specification);
@@ -73,8 +75,17 @@ namespace Catalyst {
 		std::unique_ptr<Layer> popLayer(Layer* layer);
 		std::unique_ptr<Layer> popOverlay(Layer* overlay);
 
+		// Grafik API'sini çalışırken değiştirir (roadmap 2.7). Geçiş frame sonunda yapılır: GPU boşaltılır, pencere ve
+		// cihaz yeniden oluşturulur, bütün GPU kaynakları yeniden kurulur; RHI handle'ları geçerli kalır.
+		// Ardından layer'lara GraphicsDeviceRecreatedEvent gider. Desteklenmeyen API istenirse hiçbir şey değişmez.
+		void requestGraphicsAPI(GraphicsAPI api);
+		// Cihazı aynı API ile yeniden oluşturur (cihaz kaybından kurtulma yolunun testi).
+		void recreateGraphicsDevice();
+		GraphicsAPI getGraphicsAPI() const;
+
+		// Pencere grafik API'si değişince yeniden oluşturulur: referansını frame'ler arasında saklama.
 		Window& getWindow() { return *m_window; }
-		Renderer& getRenderer() { return *m_renderer; }
+		RHI::Device& getGraphicsDevice() { return *m_device; }
 		const ApplicationSpecification& getSpecification() const { return m_specification; }
 		bool isRunning() const { return m_running; }
 
@@ -82,19 +93,22 @@ namespace Catalyst {
 	private:
 		bool init();
 		void shutdown();
+		void applyPendingGraphicsAPIChange();
+		void updateWindowGraphicsInfo();
 
 		void onEvent(Event& event);
+		void dispatchToLayers(Event& event);
 		bool onWindowClose(WindowCloseEvent& event);
 		bool onFramebufferResize(FramebufferResizeEvent& event);
 		bool onWindowMinimize(WindowMinimizeEvent& event);
 		bool onWindowLostFocus(WindowLostFocusEvent& event);
 
 		ApplicationSpecification m_specification;
-		std::unique_ptr<GraphicsContext> m_graphicsContext;
 		std::unique_ptr<Window> m_window;
-		std::unique_ptr<Renderer> m_renderer;
+		std::unique_ptr<RHI::Device> m_device;
 		LayerStack m_layerStack;
 
+		std::optional<GraphicsAPI> m_pendingGraphicsAPI;
 		bool m_running = false;
 		bool m_minimized = false;
 		bool m_shutDown = false;

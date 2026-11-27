@@ -5,7 +5,6 @@
 #include "Events/ApplicationEvent.h"
 #include "Events/KeyEvent.h"
 #include "Events/MouseEvent.h"
-#include "Renderer/GraphicsContext.h"
 
 // Platform penceresi grafik API başlıklarını çekmez (GL başlıkları yalnızca OpenGL backend'inde).
 #define GLFW_INCLUDE_NONE
@@ -30,10 +29,9 @@ namespace {
 	}
 }
 
-Window::Window(const WindowSpecification& specification, GraphicsContext& context) : m_context(context) {
+Window::Window(const WindowSpecification& specification, const std::function<void()>& applyGraphicsHints) {
 	CATALYST_PROFILE_FUNCTION();
 	m_data.title = specification.title;
-	m_data.vsync = specification.vsync;
 	m_showFrameStats = specification.showFrameStats;
 
 	if (s_glfwWindowCount == 0) {
@@ -44,10 +42,23 @@ Window::Window(const WindowSpecification& specification, GraphicsContext& contex
 		}
 	}
 
-	// API'ye özel hint'ler (GL sürümü/profili ya da Vulkan/D3D12 için GLFW_NO_API) backend'in işi.
+	// API'ye özel hint'ler (GL sürümü/profili ya da Vulkan/D3D12 için GLFW_NO_API) RHI'nin işi.
 	glfwDefaultWindowHints();
-	m_context.applyWindowHints();
+	if (applyGraphicsHints)
+		applyGraphicsHints();
+	else
+		glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
 	glfwWindowHint(GLFW_RESIZABLE, specification.resizable ? GLFW_TRUE : GLFW_FALSE);
+
+	m_windowedWidth = static_cast<int>(specification.width);
+	m_windowedHeight = static_cast<int>(specification.height);
+	if (specification.x && specification.y) {
+		m_windowedX = *specification.x;
+		m_windowedY = *specification.y;
+		// Pencere doğrudan istenen konumda açılır (önce açılıp sonra taşınmaz: titreme olmaz).
+		glfwWindowHint(GLFW_POSITION_X, m_windowedX);
+		glfwWindowHint(GLFW_POSITION_Y, m_windowedY);
+	}
 
 	GLFWmonitor* monitor = nullptr;
 	int width = static_cast<int>(specification.width);
@@ -57,9 +68,6 @@ Window::Window(const WindowSpecification& specification, GraphicsContext& contex
 		const GLFWvidmode* mode = glfwGetVideoMode(monitor);
 		width = mode->width;
 		height = mode->height;
-		m_windowedWidth = static_cast<int>(specification.width);
-		m_windowedHeight = static_cast<int>(specification.height);
-		m_windowedX = m_windowedY = 100;
 	}
 
 	m_window = glfwCreateWindow(width, height, m_data.title.c_str(), monitor, nullptr);
@@ -80,14 +88,30 @@ Window::Window(const WindowSpecification& specification, GraphicsContext& contex
 	m_data.framebufferWidth = static_cast<uint32_t>(fbWidth);
 	m_data.framebufferHeight = static_cast<uint32_t>(fbHeight);
 
-	m_contextAttached = m_context.attach(m_window);
-	if (!m_contextAttached)
-		return;
-	m_context.setVSync(m_data.vsync);
-
 	installCallbacks();
-	CATALYST_CORE_INFO("Window '{0}' oluşturuldu: {1}x{2} (framebuffer {3}x{4}), vsync {5}",
-		m_data.title, m_data.width, m_data.height, m_data.framebufferWidth, m_data.framebufferHeight, m_data.vsync ? "açık" : "kapalı");
+	if (specification.cursorMode != CursorMode::Normal)
+		setCursorMode(specification.cursorMode);
+	CATALYST_CORE_INFO("Window '{0}' oluşturuldu: {1}x{2} (framebuffer {3}x{4})",
+		m_data.title, m_data.width, m_data.height, m_data.framebufferWidth, m_data.framebufferHeight);
+}
+
+WindowSpecification Window::captureSpecification() const {
+	WindowSpecification specification;
+	specification.title = m_data.title;
+	specification.fullscreen = m_data.fullscreen;
+	specification.showFrameStats = m_showFrameStats;
+	specification.cursorMode = m_cursorMode;
+
+	int x = m_windowedX, y = m_windowedY, width = m_windowedWidth, height = m_windowedHeight;
+	if (m_window && !m_data.fullscreen && !m_data.minimized) {
+		glfwGetWindowPos(m_window, &x, &y);
+		glfwGetWindowSize(m_window, &width, &height);
+	}
+	specification.x = x;
+	specification.y = y;
+	specification.width = static_cast<uint32_t>(width);
+	specification.height = static_cast<uint32_t>(height);
+	return specification;
 }
 
 Window::~Window() {
@@ -187,10 +211,6 @@ void Window::waitEvents() {
 	glfwWaitEvents();
 }
 
-void Window::swapBuffers() {
-	m_context.swapBuffers();
-}
-
 void Window::setTitle(const std::string& title) {
 	m_data.title = title;
 	refreshTitle();
@@ -216,17 +236,20 @@ void Window::refreshTitle() {
 		glfwSetWindowTitle(m_window, m_data.title.c_str());
 		return;
 	}
-	// Örn: "Catalyst Sandbox | 288 FPS | 3.47 ms (max 5.12) | VSync açık"
-	const std::string title = std::format("{} | {:.0f} FPS | {:.2f} ms (max {:.2f}) | VSync {}",
+	// Örn: "Catalyst Sandbox | 288 FPS | 3.47 ms (max 5.12) | OpenGL | VSync açık"
+	const std::string title = std::format("{} | {:.0f} FPS | {:.2f} ms (max {:.2f}) | {} | VSync {}",
 		m_data.title, m_frameStats.fps, m_frameStats.averageFrameTimeMs, m_frameStats.maxFrameTimeMs,
-		m_data.vsync ? "açık" : "kapalı");
+		m_graphicsAPIName, m_vsync ? "açık" : "kapalı");
 	glfwSetWindowTitle(m_window, title.c_str());
 }
 
-void Window::setVSync(bool enabled) {
-	m_data.vsync = enabled;
-	m_context.setVSync(enabled);
-	refreshTitle();
+void Window::setGraphicsInfo(const std::string& apiName, bool vsync) {
+	if (apiName == m_graphicsAPIName && vsync == m_vsync)
+		return;
+	m_graphicsAPIName = apiName;
+	m_vsync = vsync;
+	if (m_showFrameStats)
+		refreshTitle();
 }
 
 void Window::setFullscreen(bool fullscreen) {
@@ -244,8 +267,8 @@ void Window::setFullscreen(bool fullscreen) {
 		glfwSetWindowMonitor(m_window, nullptr, m_windowedX, m_windowedY, m_windowedWidth, m_windowedHeight, GLFW_DONT_CARE);
 	}
 	m_data.fullscreen = fullscreen;
-	// Monitör değişince bazı sürücüler swap interval'ı sıfırlar.
-	m_context.setVSync(m_data.vsync);
+	// Not: monitör değişince bazı sürücüler swap interval'ı sıfırlar; Application framebuffer boyutu
+	// değiştiğinde vsync'i yeniden uygular.
 }
 
 void Window::setCursorMode(CursorMode mode) {

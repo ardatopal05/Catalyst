@@ -108,4 +108,39 @@ TEST_SUITE("ResourcePool") {
 		}
 		CHECK(destroyed == 2);
 	}
+
+	TEST_CASE("take sahipliği döner ve handle'ı geçersiz kılar") {
+		int destroyed = 0;
+		ResourcePool<Tracked> pool;
+		auto handle = pool.add(std::make_unique<Tracked>(&destroyed));
+
+		std::unique_ptr<Tracked> owned = pool.take(handle);
+		REQUIRE(owned != nullptr);
+		CHECK(destroyed == 0);	// sahiplik bizde, henüz yok edilmedi
+		CHECK_FALSE(pool.isValid(handle));
+		CHECK(pool.take(handle) == nullptr);
+
+		owned.reset();
+		CHECK(destroyed == 1);
+	}
+
+	TEST_CASE("forEach yalnızca yaşayan kaynakları geçerli handle'larıyla gezer") {
+		ResourcePool<Resource> pool;
+		auto a = pool.add(std::make_unique<Resource>(1));
+		auto b = pool.add(std::make_unique<Resource>(2));
+		auto c = pool.add(std::make_unique<Resource>(3));
+		pool.remove(b);
+
+		int sum = 0, count = 0;
+		pool.forEach([&](ResourcePool<Resource>::HandleType handle, Resource& resource) {
+			CHECK(pool.isValid(handle));
+			CHECK(pool.resolve(handle) == &resource);
+			sum += resource.value;
+			++count;
+		});
+		CHECK(count == 2);
+		CHECK(sum == 4);
+		CHECK(pool.size() == 2);
+		(void)a; (void)c;
+	}
 }

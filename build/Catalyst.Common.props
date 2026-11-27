@@ -32,8 +32,8 @@
     <OutDir>$(CatalystRoot)bin\$(Configuration)\$(ProjectName)\</OutDir>
     <IntDir>$(CatalystRoot)bin-int\$(Configuration)\$(ProjectName)\</IntDir>
     <!-- third_party başlıkları "external" sayılır: /W4 bizim kodumuza uygulanır, kütüphanelerin uyarıları susturulur. -->
-    <!-- Tracy kaynak olarak derlenir; başlıkları kendi klasör yapısıyla src/tracy altında (<tracy/Tracy.hpp>). -->
-    <ExternalIncludePath>$(CatalystThirdPartyDir)include;$(CatalystThirdPartyDir)src\tracy;$(ExternalIncludePath)</ExternalIncludePath>
+    <!-- Kaynak olarak derlenen kütüphaneler: Tracy (<tracy/Tracy.hpp>, kendi klasör yapısıyla) ve SPIRV-Cross (<spirv_cross/...>). -->
+    <ExternalIncludePath>$(CatalystThirdPartyDir)include;$(CatalystThirdPartyDir)src\tracy;$(CatalystThirdPartyDir)src;$(ExternalIncludePath)</ExternalIncludePath>
   </PropertyGroup>
 
   <!-- Bütün konfigürasyonlar -->
@@ -50,6 +50,8 @@
       <AdditionalIncludeDirectories>$(CatalystRoot)engine\include;$(CatalystRoot)engine\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <!-- /Zc:preprocessor: standart C++20 önişlemcisi (__VA_OPT__). /Zc:__cplusplus: __cplusplus doğru değeri versin. -->
       <AdditionalOptions>/utf-8 /Zc:preprocessor /Zc:__cplusplus %(AdditionalOptions)</AdditionalOptions>
+      <!-- Koordinat konvansiyonu (roadmap 2.6): sağ el, derinlik 0..1. Bütün backend'ler aynı projeksiyon matrisini kullanır. -->
+      <PreprocessorDefinitions>GLM_FORCE_DEPTH_ZERO_TO_ONE;GLM_FORCE_RIGHT_HANDED;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <Link>
       <GenerateDebugInformation>true</GenerateDebugInformation>
@@ -98,5 +100,13 @@
       <OptimizeReferences>true</OptimizeReferences>
     </Link>
   </ItemDefinitionGroup>
+
+  <!-- Çalışma zamanı DLL'leri (third_party/bin: DXC) her uygulamanın çıktı klasörüne kopyalanır. -->
+  <Target Name="CatalystCopyRuntimeDlls" AfterTargets="Build" Condition="'$(ConfigurationType)'=='Application'">
+    <ItemGroup>
+      <CatalystRuntimeDll Include="$(CatalystThirdPartyDir)bin\*.dll" />
+    </ItemGroup>
+    <Copy SourceFiles="@(CatalystRuntimeDll)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+  </Target>
 
 </Project>

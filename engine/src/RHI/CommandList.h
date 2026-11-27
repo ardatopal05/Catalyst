@@ -1,0 +1,69 @@
+#pragma once
+#include "Core/Base.h"
+#include "RHI/RHITypes.h"
+
+#include <type_traits>
+
+namespace Catalyst::RHI {
+	struct CommandListStats {
+		uint32_t drawCalls = 0;
+		uint32_t triangles = 0;
+		uint32_t pipelineChanges = 0;
+		uint32_t skippedDraws = 0;	// pipeline'ı geçersiz olduğu için atlanan çizimler (ör. shader derlenemedi)
+	};
+
+	// GPU komutlarının kaydı. Arayüz "kaydet, sonra gönder" semantiğindedir (Vulkan/D3D12); OpenGL backend'i
+	// komutları hemen uygular. Global "bağlı nesne" yoktur: her şey bu nesne üzerinden ve handle'larla yapılır.
+	//
+	// Bir frame: Device::beginFrame() -> beginRendering -> (setPipeline, set*, draw)* -> endRendering -> Device::endFrame()
+	class CATALYST_API CommandList {
+	public:
+		virtual ~CommandList() = default;
+
+		// Viewport ve scissor'ı hedefin tamamına ayarlar.
+		virtual void beginRendering(const RenderingInfo& info) = 0;
+		virtual void endRendering() = 0;
+
+		virtual void setPipeline(PipelineHandle pipeline) = 0;
+		virtual void setVertexBuffer(uint32_t slot, BufferHandle buffer, uint64_t offset = 0) = 0;
+		virtual void setIndexBuffer(BufferHandle buffer, IndexType indexType, uint64_t offset = 0) = 0;
+		// HLSL'deki space'e (set) bir ResourceSet bağlar.
+		virtual void bindResourceSet(uint32_t set, ResourceSetHandle resourceSet) = 0;
+
+		// Nesne başına küçük veri (en fazla MaxPushConstantSize bayt). Değerler sonraki çizimlerde de geçerli kalır.
+		virtual void pushConstantData(const void* data, uint32_t size, uint32_t offset = 0) = 0;
+		template<typename T>
+		void pushConstants(const T& data, uint32_t offset = 0) {
+			static_assert(std::is_trivially_copyable_v<T>, "Push constant verisi trivially copyable olmalı.");
+			static_assert(sizeof(T) <= MaxPushConstantSize, "Push constant verisi en fazla 128 bayt olabilir.");
+			pushConstantData(&data, sizeof(T), offset);
+		}
+
+		// Koordinatlar sol üst köşeden (Vulkan/D3D12 konvansiyonu); backend gerekiyorsa çevirir.
+		virtual void setViewport(const Viewport& viewport) = 0;
+		virtual void setScissor(const Rect& scissor) = 0;
+
+		virtual void draw(uint32_t vertexCount, uint32_t instanceCount = 1, uint32_t firstVertex = 0, uint32_t firstInstance = 0) = 0;
+		virtual void drawIndexed(uint32_t indexCount, uint32_t instanceCount = 1, uint32_t firstIndex = 0, int32_t vertexOffset = 0, uint32_t firstInstance = 0) = 0;
+
+		// RenderDoc / Nsight / PIX yakalamalarında görünen etiket grupları.
+		virtual void beginLabel(const char* name) = 0;
+		virtual void endLabel() = 0;
+
+		const CommandListStats& getStats() const { return m_stats; }
+		void resetStats() { m_stats = {}; }
+	protected:
+		CommandListStats m_stats;
+	};
+
+	// Kapsam sonunda etiketi kapatır: { ScopedLabel label(cmd, "Opaque"); ... }
+	class ScopedLabel {
+	public:
+		ScopedLabel(CommandList& commandList, const char* name) : m_commandList(commandList) { m_commandList.beginLabel(name); }
+		~ScopedLabel() { m_commandList.endLabel(); }
+		ScopedLabel(const ScopedLabel&) = delete;
+		ScopedLabel& operator=(const ScopedLabel&) = delete;
+	private:
+		CommandList& m_commandList;
+	};
+}
