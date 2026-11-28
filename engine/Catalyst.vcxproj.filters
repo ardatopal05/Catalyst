@@ -46,6 +46,9 @@
     <Filter Include="src\RHI\OpenGL">
       <UniqueIdentifier>{b0787c71-96d3-56f6-980a-0677c6071bfe}</UniqueIdentifier>
     </Filter>
+    <Filter Include="src\RHI\Vulkan">
+      <UniqueIdentifier>{960e0fd5-e9b4-5fb8-b71c-bf559dbb46d6}</UniqueIdentifier>
+    </Filter>
     <Filter Include="src\UI">
       <UniqueIdentifier>{23141728-2cae-5383-b0e6-a70cb45593bd}</UniqueIdentifier>
     </Filter>
@@ -135,6 +138,9 @@
     <ClInclude Include="src\Math\Transform.h">
       <Filter>src\Math</Filter>
     </ClInclude>
+    <ClInclude Include="src\Platform\ProcessMemory.h">
+      <Filter>src\Platform</Filter>
+    </ClInclude>
     <ClInclude Include="src\Platform\Window.h">
       <Filter>src\Platform</Filter>
     </ClInclude>
@@ -174,6 +180,9 @@
     <ClInclude Include="src\RHI\CommandList.h">
       <Filter>src\RHI</Filter>
     </ClInclude>
+    <ClInclude Include="src\RHI\CommandValidation.h">
+      <Filter>src\RHI</Filter>
+    </ClInclude>
     <ClInclude Include="src\RHI\GraphicsAPI.h">
       <Filter>src\RHI</Filter>
     </ClInclude>
@@ -203,6 +212,21 @@
     </ClInclude>
     <ClInclude Include="src\RHI\VertexLayout.h">
       <Filter>src\RHI</Filter>
+    </ClInclude>
+    <ClInclude Include="src\RHI\Vulkan\VKBackend.h">
+      <Filter>src\RHI\Vulkan</Filter>
+    </ClInclude>
+    <ClInclude Include="src\RHI\Vulkan\VKCommandList.h">
+      <Filter>src\RHI\Vulkan</Filter>
+    </ClInclude>
+    <ClInclude Include="src\RHI\Vulkan\VKCommon.h">
+      <Filter>src\RHI\Vulkan</Filter>
+    </ClInclude>
+    <ClInclude Include="src\RHI\Vulkan\VKResources.h">
+      <Filter>src\RHI\Vulkan</Filter>
+    </ClInclude>
+    <ClInclude Include="src\RHI\Vulkan\VKSwapchain.h">
+      <Filter>src\RHI\Vulkan</Filter>
     </ClInclude>
     <ClInclude Include="src\UI\DebugPanels.h">
       <Filter>src\UI</Filter>
@@ -249,6 +273,9 @@
     <ClCompile Include="src\Math\Transform.cpp">
       <Filter>src\Math</Filter>
     </ClCompile>
+    <ClCompile Include="src\Platform\ProcessMemory.cpp">
+      <Filter>src\Platform</Filter>
+    </ClCompile>
     <ClCompile Include="src\Platform\Window.cpp">
       <Filter>src\Platform</Filter>
     </ClCompile>
@@ -285,6 +312,9 @@
     <ClCompile Include="src\Renderer\TextureLoader.cpp">
       <Filter>src\Renderer</Filter>
     </ClCompile>
+    <ClCompile Include="src\RHI\CommandValidation.cpp">
+      <Filter>src\RHI</Filter>
+    </ClCompile>
     <ClCompile Include="src\RHI\OpenGL\GLBackend.cpp">
       <Filter>src\RHI\OpenGL</Filter>
     </ClCompile>
@@ -296,6 +326,21 @@
     </ClCompile>
     <ClCompile Include="src\RHI\ShaderCompiler.cpp">
       <Filter>src\RHI</Filter>
+    </ClCompile>
+    <ClCompile Include="src\RHI\Vulkan\VKBackend.cpp">
+      <Filter>src\RHI\Vulkan</Filter>
+    </ClCompile>
+    <ClCompile Include="src\RHI\Vulkan\VKCommandList.cpp">
+      <Filter>src\RHI\Vulkan</Filter>
+    </ClCompile>
+    <ClCompile Include="src\RHI\Vulkan\VKCommon.cpp">
+      <Filter>src\RHI\Vulkan</Filter>
+    </ClCompile>
+    <ClCompile Include="src\RHI\Vulkan\VKMemoryAllocator.cpp">
+      <Filter>src\RHI\Vulkan</Filter>
+    </ClCompile>
+    <ClCompile Include="src\RHI\Vulkan\VKSwapchain.cpp">
+      <Filter>src\RHI\Vulkan</Filter>
     </ClCompile>
     <ClCompile Include="src\UI\DebugPanels.cpp">
       <Filter>src\UI</Filter>
@@ -358,6 +403,9 @@
       <Filter>third_party</Filter>
     </ClCompile>
     <ClCompile Include="..\third_party\src\mikktspace\mikktspace.c">
+      <Filter>third_party</Filter>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\volk\volk.c">
       <Filter>third_party</Filter>
     </ClCompile>
     <None Include="..\build\Catalyst.Common.props">

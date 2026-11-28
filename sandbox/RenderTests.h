@@ -1,0 +1,61 @@
+#pragma once
+#include <Catalyst.h>
+
+#include <array>
+#include <memory>
+#include <string>
+#include <vector>
+
+// Render testleri (roadmap 4): sabit kameralı test sahneleri her grafik API'sinde offscreen çizilir, GPU'dan okunur
+// (copyTextureToBuffer + Readback buffer) ve referans görüntülerle toleranslı karşılaştırılır. API'ler aynı süreçte
+// çalışırken değiştirilir (ör. OpenGL -> Vulkan); böylece geçişin kendisi de test edilir. Sonda API'lerin çıktıları
+// birbiriyle de karşılaştırılır.
+//
+//   sandbox --render-tests                       karşılaştırır; çıkış kodu = başarısız karşılaştırma sayısı
+//   sandbox --render-tests --update-references   referansları ilk API'nin çıktısıyla yeniden yazar
+//
+// Referanslar: project://assets/render-tests/<sahne>.png (depoda). Çıktılar ve fark görüntüleri:
+// project://Library/RenderTests/<api>/ (depoda değil).
+class RenderTestLayer : public Catalyst::Layer {
+public:
+	explicit RenderTestLayer(bool updateReferences);
+
+	static bool isRequested(const Catalyst::ApplicationCommandLineArgs& args, bool& updateReferences);
+	static int getExitCode() { return s_exitCode; }
+
+	void onAttach() override;
+	void onDetach() override;
+	void onUpdate(Catalyst::Timestep ts) override;
+	void onEvent(Catalyst::Event& event) override;
+private:
+	struct Scene;
+	enum class Phase { Render, Read, Switching, Done };
+
+	static constexpr size_t SceneCount = 4;
+	static const std::array<Scene, SceneCount>& scenes();
+	void renderScene(const Scene& scene, Catalyst::RHI::CommandList& commandList);
+	void readResults();
+	void compareAcrossAPIs();
+	bool report(const std::string& label, const std::vector<uint8_t>& actual, const std::vector<uint8_t>& expected,
+		const std::filesystem::path& diffPath);
+	glm::mat4 lanternMatrix() const;
+
+	bool m_updateReferences = false;
+	std::vector<Catalyst::GraphicsAPI> m_apis;
+	size_t m_apiIndex = 0;
+	size_t m_sceneIndex = 0;
+	Phase m_phase = Phase::Render;
+	uint32_t m_comparisons = 0, m_failures = 0;
+	// [api][sahne] -> RGBA8 pikseller
+	std::vector<std::vector<std::vector<uint8_t>>> m_results;
+
+	std::unique_ptr<Catalyst::SceneRenderer> m_renderer;
+	Catalyst::RenderTarget m_sceneTarget, m_displayTarget;
+	std::vector<Catalyst::RHI::BufferHandle> m_readbacks;
+	Catalyst::Mesh m_plane, m_bigPlane, m_cube, m_sphere, m_capsule;
+	Catalyst::RHI::TextureHandle m_checker;
+	Catalyst::Material m_ground, m_fineGround, m_red, m_blue, m_green, m_missing;
+	Catalyst::Model m_lantern;
+
+	static inline int s_exitCode = 0;
+};

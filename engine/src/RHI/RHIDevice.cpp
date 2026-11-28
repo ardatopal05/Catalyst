@@ -34,7 +34,7 @@ namespace {
 void Device::applyWindowHints(GraphicsAPI api) {
 	switch (api) {
 	case GraphicsAPI::OpenGL: applyOpenGLWindowHints(); break;
-	case GraphicsAPI::Vulkan:
+	case GraphicsAPI::Vulkan: applyVulkanWindowHints(); break;
 	case GraphicsAPI::Direct3D12:
 	case GraphicsAPI::None:
 		break;
@@ -42,7 +42,14 @@ void Device::applyWindowHints(GraphicsAPI api) {
 }
 
 bool Device::isSupported(GraphicsAPI api) {
-	return api == GraphicsAPI::OpenGL;
+	switch (api) {
+	case GraphicsAPI::OpenGL: return true;
+	case GraphicsAPI::Vulkan: return isVulkanAvailable();
+	case GraphicsAPI::Direct3D12:
+	case GraphicsAPI::None:
+		break;
+	}
+	return false;
 }
 
 // --- Yaşam döngüsü ---
@@ -119,6 +126,26 @@ void Device::updateBuffer(BufferHandle handle, std::span<const std::byte> data, 
 		m_backend->updateBuffer(*buffer->native, offset, data);
 }
 
+bool Device::readBuffer(BufferHandle handle, std::span<std::byte> destination, uint64_t offset) {
+	const Buffer* buffer = m_buffers.resolve(handle);
+	if (!buffer) {
+		CATALYST_CORE_WARN("readBuffer: geçersiz BufferHandle.");
+		return false;
+	}
+	if (buffer->desc.memory != MemoryType::Readback) {
+		CATALYST_CORE_ERROR("readBuffer('{0}'): yalnızca MemoryType::Readback buffer'lar okunabilir.", buffer->desc.debugName);
+		return false;
+	}
+	if (offset + destination.size() > buffer->desc.size) {
+		CATALYST_CORE_ERROR("readBuffer('{0}'): okuma ({1}+{2}) buffer boyutunu ({3}) aşıyor.", buffer->desc.debugName, offset, destination.size(), buffer->desc.size);
+		return false;
+	}
+	if (!buffer->native)
+		return false;
+	m_backend->readBuffer(*buffer->native, offset, destination);
+	return true;
+}
+
 void Device::destroyBuffer(BufferHandle handle) {
 	std::unique_ptr<Buffer> buffer = m_buffers.take(handle);
 	if (buffer && buffer->native)
@@ -129,6 +156,10 @@ void Device::destroyBuffer(BufferHandle handle) {
 
 TextureHandle Device::createTexture(const TextureDesc& inputDesc, std::span<const std::byte> mip0Data) {
 	const std::string& name = inputDesc.debugName;
+	if (isSwapchainPlaceholder(inputDesc.format)) {
+		CATALYST_CORE_ERROR("createTexture('{0}'): Format::SwapchainColor/SwapchainDepth yalnızca pipeline desc'lerinde kullanılır.", name);
+		return {};
+	}
 	if (inputDesc.width == 0 || inputDesc.height == 0 || inputDesc.format == Format::Unknown || inputDesc.usage == TextureUsage::None) {
 		CATALYST_CORE_ERROR("createTexture('{0}'): boyut, format ve kullanım (usage) belirtilmeli ({1}x{2}).", name, inputDesc.width, inputDesc.height);
 		return {};
@@ -327,7 +358,21 @@ void Device::createPipelineNative(GraphicsPipeline& pipeline) {
 				name, input.location, input.name, element.name);
 	}
 
-	std::unique_ptr<NativePipeline> native = m_backend->createGraphicsPipeline(pipeline.desc, *shader->native);
+	// Swapchain yer tutucuları o anki backend'in formatlarına çevrilir. Desc'te yer tutucu kalır: API değişince
+	// pipeline yeni swapchain formatıyla kurulur.
+	if (std::ranges::find(pipeline.desc.colorFormats, Format::SwapchainDepth) != pipeline.desc.colorFormats.end()
+		|| pipeline.desc.depthFormat == Format::SwapchainColor) {
+		CATALYST_CORE_ERROR("Pipeline '{0}': SwapchainDepth color formatı, SwapchainColor depth formatı olamaz.", name);
+		return;
+	}
+	GraphicsPipelineDesc resolved = pipeline.desc;
+	for (Format& format : resolved.colorFormats)
+		if (format == Format::SwapchainColor)
+			format = m_backend->getSwapchainFormat();
+	if (resolved.depthFormat == Format::SwapchainDepth)
+		resolved.depthFormat = m_backend->getSwapchainDepthFormat();
+
+	std::unique_ptr<NativePipeline> native = m_backend->createGraphicsPipeline(resolved, *shader->native);
 	if (!native)
 		return;	// eski native (varsa) çalışmaya devam eder
 
@@ -385,6 +430,11 @@ CommandList& Device::beginFrame() {
 	CATALYST_CORE_ASSERT(!m_inFrame, "beginFrame iki kez çağrıldı (endFrame eksik).");
 
 	++m_frameNumber;
+	// Backend bu yuvanın önceki frame'inin (MaxFramesInFlight frame öncesi) GPU'da bitmesini bekler. Ertelenmiş
+	// silmeler ancak ondan sonra yapılabilir: Vulkan/D3D12'de GPU'nun hâlâ okuduğu nesne silinemez.
+	m_inFrame = true;
+	m_commandList = &m_backend->beginFrame(getFrameIndex());
+	m_commandList->resetStats();
 	processDeferredDestroys(false);
 
 	const auto now = std::chrono::steady_clock::now();
@@ -392,10 +442,6 @@ CommandList& Device::beginFrame() {
 		m_lastHotReloadCheck = now;
 		checkShaderHotReload();
 	}
-
-	m_inFrame = true;
-	m_commandList = &m_backend->beginFrame(static_cast<uint32_t>(m_frameNumber % MaxFramesInFlight));
-	m_commandList->resetStats();
 	return *m_commandList;
 }
 
@@ -529,7 +575,7 @@ bool Device::attachBackend(GraphicsAPI api, Window& window) {
 
 	switch (api) {
 	case GraphicsAPI::OpenGL: m_backend = createOpenGLBackend(*this, window); break;
-	case GraphicsAPI::Vulkan:
+	case GraphicsAPI::Vulkan: m_backend = createVulkanBackend(*this, window); break;
 	case GraphicsAPI::Direct3D12:
 	case GraphicsAPI::None:
 		CATALYST_CORE_ERROR("RHI: {0} henüz desteklenmiyor.", toString(api));
@@ -546,8 +592,23 @@ bool Device::attachBackend(GraphicsAPI api, Window& window) {
 	const DeviceInfo& info = m_backend->getInfo();
 	CATALYST_CORE_INFO("RHI: {0} {1} | {2} | {3}", info.apiName, info.apiVersion, info.deviceName, info.vendor);
 
+	// Kaynakların yeniden kurulması (shader derleme, texture yükleme) zaman alabilir; pencere o sırada boş kalmasın.
+	if (m_buffers.size() + m_textures.size() + m_shaders.size() > 0)
+		presentLoadingFrame();
 	recreateAllNatives();
 	return true;
+}
+
+void Device::presentLoadingFrame() {
+	if (m_swapchainWidth == 0 || m_swapchainHeight == 0)
+		return;
+	CATALYST_PROFILE_FUNCTION();
+	CommandList& commandList = beginFrame();
+	RenderingInfo rendering;
+	rendering.colorAttachments = { { .loadOp = LoadOp::Clear, .clearColor = { 0.1f, 0.1f, 0.1f, 1.0f } } };
+	commandList.beginRendering(rendering);
+	commandList.endRendering();
+	endFrame();
 }
 
 void Device::recreateAllNatives() {

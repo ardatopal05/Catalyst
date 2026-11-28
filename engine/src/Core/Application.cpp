@@ -108,8 +108,18 @@ bool Application::init() {
 	}
 	m_window->setEventCallback([this](Event& event) { onEvent(event); });
 
-	// 5) RHI cihazı
+	// 5) RHI cihazı. İstenen API (ör. --rhi=vulkan) başlatılamazsa OpenGL'e düşülür (pencere GL ayarlarıyla yeniden açılır).
 	m_device = std::make_unique<RHI::Device>(api, *m_window);
+	if (!m_device->isValid() && api != GraphicsAPI::OpenGL) {
+		CATALYST_CORE_ERROR("{0} başlatılamadı; OpenGL ile devam ediliyor.", toString(api));
+		auto window = std::make_unique<Window>(m_window->captureSpecification(), [] { RHI::Device::applyWindowHints(GraphicsAPI::OpenGL); });
+		if (window->isValid()) {
+			window->setEventCallback([this](Event& event) { onEvent(event); });
+			m_window = std::move(window);
+			if (m_device->attachBackend(GraphicsAPI::OpenGL, *m_window))
+				m_specification.graphicsAPI = GraphicsAPI::OpenGL;
+		}
+	}
 	if (!m_device->isValid()) {
 		CATALYST_CORE_CRITICAL("Grafik cihazı oluşturulamadı; uygulama başlatılamıyor.");
 		return false;

@@ -1,5 +1,6 @@
 #include "RHI/OpenGL/GLCommandList.h"
 #include "RHI/OpenGL/GLBackend.h"
+#include "RHI/CommandValidation.h"
 #include "RHI/RHIDevice.h"
 #include "RHI/ShaderCompiler.h"
 #include "Core/Log/EngineLog.h"
@@ -461,6 +462,57 @@ void GLCommandList::drawIndexed(uint32_t indexCount, uint32_t instanceCount, uin
 		u16 ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT, reinterpret_cast<const void*>(byteOffset),
 		static_cast<GLsizei>(instanceCount), vertexOffset, firstInstance);
 	countPrimitives(indexCount, instanceCount);
+}
+
+bool GLCommandList::checkOutsideRendering(const char* command) const {
+	// GL buna izin verir ama Vulkan/D3D12 vermez: aynı kod her backend'de aynı davransın.
+	if (m_inRendering) {
+		CATALYST_CORE_ERROR("{0}: render pass içinde (beginRendering/endRendering arasında) çağrılamaz.", command);
+		return false;
+	}
+	return true;
+}
+
+void GLCommandList::copyBuffer(BufferHandle source, uint64_t sourceOffset, BufferHandle destination, uint64_t destinationOffset, uint64_t size) {
+	Validation::BufferCopy copy;
+	if (!checkOutsideRendering("copyBuffer") || !Validation::bufferCopy(m_device, source, sourceOffset, destination, destinationOffset, size, copy))
+		return;
+	glCopyNamedBufferSubData(static_cast<const GLBuffer&>(*copy.source->native).id, static_cast<const GLBuffer&>(*copy.destination->native).id,
+		static_cast<GLintptr>(sourceOffset), static_cast<GLintptr>(destinationOffset), static_cast<GLsizeiptr>(size));
+	++m_stats.copies;
+}
+
+void GLCommandList::copyTextureToBuffer(TextureHandle source, uint32_t mipLevel, const TextureRegion& region, BufferHandle destination,
+	uint64_t destinationOffset) {
+	Validation::TextureBufferCopy copy;
+	if (!checkOutsideRendering("copyTextureToBuffer")
+		|| !Validation::textureBufferCopy(m_device, "copyTextureToBuffer", source, mipLevel, region, destination, destinationOffset, copy))
+		return;
+	const auto& texture = static_cast<const GLTexture&>(*copy.texture->native);
+	const GLuint buffer = static_cast<const GLBuffer&>(*copy.buffer->native).id;
+	// Render target'lar sol üst orijinle çizildiği için 0. satır görüntünün üstüdür: satır sırası Vulkan/D3D12 ile aynı.
+	glBindBuffer(GL_PIXEL_PACK_BUFFER, buffer);
+	glGetTextureSubImage(texture.id, static_cast<GLint>(mipLevel), static_cast<GLint>(copy.region.x), static_cast<GLint>(copy.region.y), 0,
+		static_cast<GLsizei>(copy.region.width), static_cast<GLsizei>(copy.region.height), 1, texture.format.format, texture.format.type,
+		static_cast<GLsizei>(copy.byteSize), reinterpret_cast<void*>(static_cast<uintptr_t>(destinationOffset)));
+	glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+	++m_stats.copies;
+}
+
+void GLCommandList::copyBufferToTexture(BufferHandle source, uint64_t sourceOffset, TextureHandle destination, uint32_t mipLevel,
+	const TextureRegion& region) {
+	Validation::TextureBufferCopy copy;
+	if (!checkOutsideRendering("copyBufferToTexture")
+		|| !Validation::textureBufferCopy(m_device, "copyBufferToTexture", destination, mipLevel, region, source, sourceOffset, copy))
+		return;
+	const auto& texture = static_cast<const GLTexture&>(*copy.texture->native);
+	const GLuint buffer = static_cast<const GLBuffer&>(*copy.buffer->native).id;
+	glBindBuffer(GL_PIXEL_UNPACK_BUFFER, buffer);
+	glTextureSubImage2D(texture.id, static_cast<GLint>(mipLevel), static_cast<GLint>(copy.region.x), static_cast<GLint>(copy.region.y),
+		static_cast<GLsizei>(copy.region.width), static_cast<GLsizei>(copy.region.height), texture.format.format, texture.format.type,
+		reinterpret_cast<const void*>(static_cast<uintptr_t>(sourceOffset)));
+	glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+	++m_stats.copies;
 }
 
 void GLCommandList::beginLabel(const char* name) {

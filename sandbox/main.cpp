@@ -1,16 +1,21 @@
 #include <Catalyst.h>
 
+#include "RenderTests.h"
+
 #include <imgui/imgui_internal.h>	// DockBuilder (varsayılan pencere düzeni)
 
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <format>
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 using namespace Catalyst;
@@ -25,8 +30,8 @@ public:
 
 	void onAttach() override {
 		CATALYST_INFO("SandboxLayer: sağ tık + WASD/QE: kamera, tekerlek: hız | F1: sahne penceresi/tam ekran, F2: arayüz, "
-			"F3: başlık istatistikleri, F5: cihazı yeniden oluştur, F6: Vulkan, F11: tam ekran, G: ızgara, F: frustum'u dondur, "
-			"B: stres testi, V: vsync, Esc: çıkış");
+			"F3: başlık istatistikleri, F5: cihazı yeniden oluştur, F6: OpenGL <-> Vulkan, Shift+F6: API değiştirme testi, "
+			"F11: tam ekran, G: ızgara, F: frustum'u dondur, B: stres testi, V: vsync, Esc: çıkış");
 		RHI::Device& device = Application::get().getGraphicsDevice();
 
 		m_renderer = std::make_unique<SceneRenderer>(device);
@@ -60,6 +65,15 @@ public:
 			loadModel(m_models.size() - 1);	// varsa DamagedHelmet (roadmap'teki bitti kriterinin modeli)
 
 		resetCamera();
+
+		// --api-switch-test=N: N kez API değiştirir, sonucu log'lar ve uygulamayı kapatır (roadmap 4 stres testi).
+		const ApplicationCommandLineArgs& args = Application::get().getSpecification().commandLineArgs;
+		for (int i = 1; i < args.count; ++i) {
+			const std::string_view argument = args[i] ? args[i] : "";
+			constexpr std::string_view prefix = "--api-switch-test=";
+			if (argument.starts_with(prefix))
+				startApiSwitchTest(static_cast<uint32_t>(std::max(1, std::atoi(argument.substr(prefix.size()).data()))), true);
+		}
 	}
 
 	void onDetach() override {
@@ -81,6 +95,7 @@ public:
 		Application& app = Application::get();
 		RHI::Device& device = app.getGraphicsDevice();
 		handleHotkeys(app, device);
+		updateApiSwitchTest(app);
 
 		// Kamera: sahne penceresi fare altındayken (tam ekran modunda ImGui fareyi kullanmıyorken) sağ tıkla başlar.
 		const bool cameraInput = m_showSceneInWindow && m_showUI ? m_viewportHovered : !ImGui::GetIO().WantCaptureMouse;
@@ -142,6 +157,8 @@ public:
 			// geldi; render target'lar her frame yeniden çiziliyor. Modelin büyük verisi (OwnerReuploads) dosyadan gelir.
 			CATALYST_INFO("{0}", event.toString());
 			m_model.reupload(Application::get().getGraphicsDevice());
+			if (m_apiSwitch.active)
+				onApiSwitched();
 		}
 	}
 private:
@@ -154,6 +171,75 @@ private:
 		{ "DamagedHelmet", "project://assets/models/DamagedHelmet/DamagedHelmet.glb" },
 	} };
 	static constexpr uint32_t StressGridSize = 100;	// 100 x 100 = 10.000 çizim
+	static constexpr uint32_t ApiSwitchIntervalFrames = 20;	// her geçişten sonra bu kadar frame çizilir
+
+	static GraphicsAPI otherAPI(GraphicsAPI api) { return api == GraphicsAPI::OpenGL ? GraphicsAPI::Vulkan : GraphicsAPI::OpenGL; }
+
+	// --- API değiştirme stres testi: belirli aralıklarla OpenGL <-> Vulkan; sonda hata/uyarı sayısı ve süreler ---
+
+	void startApiSwitchTest(uint32_t switches, bool exitWhenDone) {
+		if (!RHI::Device::isSupported(GraphicsAPI::Vulkan)) {
+			CATALYST_ERROR("API değiştirme testi: Vulkan desteklenmiyor.");
+			return;
+		}
+		m_apiSwitch = {};
+		m_apiSwitch.active = true;
+		m_apiSwitch.remaining = switches;
+		m_apiSwitch.total = switches;
+		m_apiSwitch.exitWhenDone = exitWhenDone;
+		m_apiSwitch.errorsAtStart = Log::getBuffer().getCount(LogLevel::Error) + Log::getBuffer().getCount(LogLevel::Critical);
+		m_apiSwitch.warningsAtStart = Log::getBuffer().getCount(LogLevel::Warn);
+		CATALYST_INFO("API değiştirme testi başladı: {0} geçiş, her {1} frame'de bir", switches, ApiSwitchIntervalFrames);
+	}
+
+	void updateApiSwitchTest(Application& app) {
+		if (!m_apiSwitch.active || m_apiSwitch.waitingForSwitch)
+			return;
+		if (++m_apiSwitch.frames < ApiSwitchIntervalFrames)
+			return;
+		m_apiSwitch.frames = 0;
+		// Bellek her API'de aynı noktada (geçişten ApiSwitchIntervalFrames frame sonra) ölçülür: sızıntı turdan tura büyür.
+		const double privateMB = static_cast<double>(getProcessMemoryUsage().privateBytes) / (1024.0 * 1024.0);
+		(app.getGraphicsAPI() == GraphicsAPI::Vulkan ? m_apiSwitch.vulkanMemoryMB : m_apiSwitch.openGLMemoryMB).push_back(privateMB);
+		if (m_apiSwitch.remaining == 0) {
+			finishApiSwitchTest(app);
+			return;
+		}
+		--m_apiSwitch.remaining;
+		m_apiSwitch.waitingForSwitch = true;
+		m_apiSwitch.switchStart = std::chrono::steady_clock::now();
+		app.requestGraphicsAPI(otherAPI(app.getGraphicsAPI()));
+	}
+
+	void onApiSwitched() {
+		// Geçiş süresine modelin yeniden yüklenmesi de dahil (kullanıcının gördüğü bekleme).
+		const double milliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - m_apiSwitch.switchStart).count();
+		m_apiSwitch.totalMs += milliseconds;
+		m_apiSwitch.maxMs = std::max(m_apiSwitch.maxMs, milliseconds);
+		++m_apiSwitch.done;
+		m_apiSwitch.waitingForSwitch = false;
+	}
+
+	void finishApiSwitchTest(Application& app) {
+		const uint64_t errors = Log::getBuffer().getCount(LogLevel::Error) + Log::getBuffer().getCount(LogLevel::Critical) - m_apiSwitch.errorsAtStart;
+		const uint64_t warnings = Log::getBuffer().getCount(LogLevel::Warn) - m_apiSwitch.warningsAtStart;
+		const double average = m_apiSwitch.done > 0 ? m_apiSwitch.totalMs / m_apiSwitch.done : 0.0;
+		CATALYST_INFO("API değiştirme testi bitti: {0}/{1} geçiş, ortalama {2:.0f} ms, en uzun {3:.0f} ms, {4} hata, {5} uyarı -> {6}",
+			m_apiSwitch.done, m_apiSwitch.total, average, m_apiSwitch.maxMs, errors, warnings,
+			errors == 0 && warnings == 0 && m_apiSwitch.done == m_apiSwitch.total ? "GEÇTİ" : "BAŞARISIZ");
+		const auto memoryList = [](const std::vector<double>& values) {
+			std::string text;
+			for (double value : values)
+				text += std::format("{}{:.0f}", text.empty() ? "" : " ", value);
+			return text;
+		};
+		CATALYST_INFO("Süreç belleği (private MB) - OpenGL turları: {0} | Vulkan turları: {1}", memoryList(m_apiSwitch.openGLMemoryMB),
+			memoryList(m_apiSwitch.vulkanMemoryMB));
+		const bool exit = m_apiSwitch.exitWhenDone;
+		m_apiSwitch = {};
+		if (exit)
+			app.close();
+	}
 
 	void loadModel(size_t index) {
 		RHI::Device& device = Application::get().getGraphicsDevice();
@@ -267,11 +353,15 @@ private:
 			device.setVSync(!device.isVSync());
 			CATALYST_INFO("VSync {0}", device.isVSync() ? "açık" : "kapalı");
 		}
-		// Çalışırken grafik cihazı değişimi: F5 aynı API ile yeniden kurar, F6 Vulkan ister (Faz 4'e kadar desteklenmiyor).
+		// Çalışırken grafik cihazı değişimi: F5 aynı API ile yeniden kurar, F6 OpenGL <-> Vulkan, Shift+F6 stres testi.
 		if (Input::isKeyDown(Key::F5))
 			app.recreateGraphicsDevice();
-		if (Input::isKeyDown(Key::F6))
-			app.requestGraphicsAPI(GraphicsAPI::Vulkan);
+		if (Input::isKeyDown(Key::F6)) {
+			if (Input::isKeyHeld(Key::LeftShift) || Input::isKeyHeld(Key::RightShift))
+				startApiSwitchTest(20, false);
+			else
+				app.requestGraphicsAPI(otherAPI(app.getGraphicsAPI()));
+		}
 		if (!m_camera.isControlling()) {	// WASD/QE kamerayla çakışmasın
 			if (Input::isKeyDown(Key::G))
 				m_showGrid = !m_showGrid;
@@ -317,10 +407,17 @@ private:
 		}
 		if (ImGui::BeginMenu("Grafik")) {
 			Application& app = Application::get();
+			for (GraphicsAPI api : { GraphicsAPI::OpenGL, GraphicsAPI::Vulkan }) {
+				if (ImGui::MenuItem(toString(api), nullptr, app.getGraphicsAPI() == api, RHI::Device::isSupported(api)) && app.getGraphicsAPI() != api)
+					app.requestGraphicsAPI(api);
+			}
+			ImGui::Separator();
 			if (ImGui::MenuItem("Cihazı yeniden oluştur", "F5"))
 				app.recreateGraphicsDevice();
-			if (ImGui::MenuItem("Vulkan'a geç", "F6"))
-				app.requestGraphicsAPI(GraphicsAPI::Vulkan);
+			if (ImGui::MenuItem("Diğer API'ye geç", "F6"))
+				app.requestGraphicsAPI(otherAPI(app.getGraphicsAPI()));
+			if (ImGui::MenuItem("API değiştirme testi (20 geçiş)", "Shift+F6", m_apiSwitch.active))
+				startApiSwitchTest(20, false);
 			ImGui::EndMenu();
 		}
 		ImGui::TextDisabled("  sağ tık + WASD: kamera  |  F1: sahne penceresi / tam ekran  |  F2: arayüzü gizle");
@@ -459,6 +556,18 @@ private:
 	bool m_stressTest = false;
 	double m_stressAccumulatedMs = 0.0;
 	uint32_t m_stressFrames = 0;
+
+	struct ApiSwitchTest {
+		bool active = false;
+		bool exitWhenDone = false;
+		bool waitingForSwitch = false;
+		uint32_t total = 0, remaining = 0, done = 0, frames = 0;
+		uint64_t errorsAtStart = 0, warningsAtStart = 0;
+		double totalMs = 0.0, maxMs = 0.0;
+		std::chrono::steady_clock::time_point switchStart{};
+		std::vector<double> openGLMemoryMB, vulkanMemoryMB;
+	};
+	ApiSwitchTest m_apiSwitch;
 };
 
 int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv) {
@@ -469,7 +578,16 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv) {
 	//specification.commandLineArgs = { argc, argv };
 	// project:// = sandbox klasörü (assets/, Library/ShaderCache, imgui.ini); exe nereden çalıştırılırsa çalıştırılsın.
 	specification.projectDirectory = CATALYST_SANDBOX_PROJECT_DIR;
+	// Komut satırı: --rhi=opengl|vulkan (başlangıç grafik API'si), --render-tests [--update-references],
+	// --api-switch-test=N.
+	specification.commandLineArgs = { argc, argv };
+	bool updateReferences = false;
+	const bool renderTests = RenderTestLayer::isRequested(specification.commandLineArgs, updateReferences);
 	Application app(specification);
-	app.emplaceLayer<SandboxLayer>();
+	if (renderTests)
+		app.emplaceLayer<RenderTestLayer>(updateReferences);
+	else
+		app.emplaceLayer<SandboxLayer>();
 	app.run();
+	return renderTests ? RenderTestLayer::getExitCode() : 0;
 }

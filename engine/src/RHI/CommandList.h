@@ -12,6 +12,7 @@ namespace Catalyst::RHI {
 		uint32_t renderPasses = 0;
 		uint32_t swapchainPasses = 0;	// swapchain'e yapılan pass'ler (0 ise bu frame swapchain'e henüz çizilmedi)
 		uint32_t skippedDraws = 0;	// pipeline'ı ya da hedefi geçersiz olduğu için atlanan çizimler (ör. shader derlenemedi)
+		uint32_t copies = 0;
 	};
 
 	// GPU komutlarının kaydı. Arayüz "kaydet, sonra gönder" semantiğindedir (Vulkan/D3D12); OpenGL backend'i
@@ -47,6 +48,16 @@ namespace Catalyst::RHI {
 
 		virtual void draw(uint32_t vertexCount, uint32_t instanceCount = 1, uint32_t firstVertex = 0, uint32_t firstInstance = 0) = 0;
 		virtual void drawIndexed(uint32_t indexCount, uint32_t instanceCount = 1, uint32_t firstIndex = 0, int32_t vertexOffset = 0, uint32_t firstInstance = 0) = 0;
+
+		// Kopyalar (render pass dışında: beginRendering/endRendering arasında çağrılamaz). Texture verisi buffer'da
+		// sıkı paketlenmiş satırlar halindedir (genişlik * getFormatSize bayt); bölge {0} = mip seviyesinin tamamı.
+		// buffer -> texture kopyası diğer mip seviyelerini yeniden üretmez (Device::updateTexture üretir).
+		// Readback buffer'a kopyalanan veri, o frame GPU'da bittikten sonra Device::readBuffer ile okunur.
+		virtual void copyBuffer(BufferHandle source, uint64_t sourceOffset, BufferHandle destination, uint64_t destinationOffset, uint64_t size) = 0;
+		virtual void copyTextureToBuffer(TextureHandle source, uint32_t mipLevel, const TextureRegion& region, BufferHandle destination,
+			uint64_t destinationOffset = 0) = 0;
+		virtual void copyBufferToTexture(BufferHandle source, uint64_t sourceOffset, TextureHandle destination, uint32_t mipLevel = 0,
+			const TextureRegion& region = {}) = 0;
 
 		// RenderDoc / Nsight / PIX yakalamalarında görünen etiket grupları.
 		virtual void beginLabel(const char* name) = 0;

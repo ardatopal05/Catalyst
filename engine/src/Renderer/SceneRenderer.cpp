@@ -276,7 +276,7 @@ void SceneRenderer::composite(RHI::CommandList& commandList, RHI::TextureHandle 
 	CATALYST_PROFILE_FUNCTION();
 	if (!m_device.getTextureDesc(source))
 		return;
-	RHI::Format format = m_device.getSwapchainFormat();
+	RHI::Format format = RHI::Format::SwapchainColor;	// API değişince pipeline o anki swapchain formatıyla kurulur
 	if (output.isValid()) {
 		const RHI::TextureDesc* desc = m_device.getTextureDesc(output);
 		if (!desc)

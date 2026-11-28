@@ -45,7 +45,7 @@ ImGuiRenderer::ImGuiRenderer(RHI::Device& device) : m_device(device) {
 		.srcColor = RHI::BlendFactor::SrcAlpha, .dstColor = RHI::BlendFactor::OneMinusSrcAlpha,
 		.srcAlpha = RHI::BlendFactor::One, .dstAlpha = RHI::BlendFactor::OneMinusSrcAlpha,
 	};
-	pipeline.colorFormats = { device.getSwapchainFormat() };
+	pipeline.colorFormats = { RHI::Format::SwapchainColor };
 	pipeline.debugName = "ImGui";
 	m_pipeline = device.createGraphicsPipeline(pipeline);
 

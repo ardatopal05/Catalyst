@@ -27,6 +27,7 @@ namespace Catalyst::RHI {
 
 		std::unique_ptr<NativeBuffer> createBuffer(const BufferDesc& desc, std::span<const std::byte> initialData) override;
 		void updateBuffer(NativeBuffer& buffer, uint64_t offset, std::span<const std::byte> data) override;
+		void readBuffer(const NativeBuffer& buffer, uint64_t offset, std::span<std::byte> destination) override;
 		std::unique_ptr<NativeTexture> createTexture(const TextureDesc& desc, std::span<const std::byte> mip0Data) override;
 		void updateTexture(NativeTexture& texture, const TextureDesc& desc, uint32_t mipLevel, const TextureRegion& region,
 			std::span<const std::byte> data) override;

@@ -39,6 +39,8 @@ namespace Catalyst::RHI {
 		bool isValid() const { return m_backend != nullptr; }
 		GraphicsAPI getAPI() const { return m_api; }
 		const DeviceInfo& getInfo() const;
+		// O anki backend'in swapchain formatları (API'ye göre değişir). Pipeline desc'lerinde bunların yerine
+		// Format::SwapchainColor / Format::SwapchainDepth kullan: API değişince pipeline doğru formatla yeniden kurulur.
 		Format getSwapchainFormat() const;
 		Format getSwapchainDepthFormat() const;
 
@@ -52,6 +54,9 @@ namespace Catalyst::RHI {
 		template<typename T>
 			requires std::is_trivially_copyable_v<T>
 		void updateBuffer(BufferHandle buffer, const T& value, uint64_t offset = 0) { updateBuffer(buffer, std::as_bytes(std::span<const T>(&value, 1)), offset); }
+		// Yalnızca MemoryType::Readback buffer'lar: GPU'nun yazdığı veriyi okur (ör. CommandList::copyTextureToBuffer).
+		// Yazan frame GPU'da bitmiş olmalı: en az MaxFramesInFlight frame sonra ya da waitIdle'dan sonra.
+		bool readBuffer(BufferHandle buffer, std::span<std::byte> destination, uint64_t offset = 0);
 		// Silme ertelenir: GPU'nun kaynağı kullanabileceği son frame bitince gerçekten silinir. Handle hemen geçersizleşir.
 		void destroyBuffer(BufferHandle buffer);
 
@@ -122,6 +127,8 @@ namespace Catalyst::RHI {
 		void rebuildPipelinesUsing(ShaderHandle shader);
 		void createPipelineNative(GraphicsPipeline& pipeline);
 		void recreateAllNatives();
+		// Yeni backend'in ilk frame'i: kaynaklar yeniden kurulurken pencerede boş bir yükleme ekranı görünsün.
+		void presentLoadingFrame();
 		void checkShaderHotReload();
 		void deferDestroy(std::unique_ptr<NativeObject> object);
 		void processDeferredDestroys(bool all);

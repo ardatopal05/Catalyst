@@ -63,8 +63,14 @@ namespace Catalyst::RHI {
 		R16G16B16A16_Float,
 		R32_Float, R32G32_Float, R32G32B32_Float, R32G32B32A32_Float,
 		R32_UInt, R32_SInt,
-		D32_Float, D24_UNorm_S8_UInt
+		D32_Float, D24_UNorm_S8_UInt,
+		// Yer tutucular: yalnızca GraphicsPipelineDesc'te. Swapchain'in formatı grafik API'sine göre değişir (ör. GL'de
+		// RGBA8, Vulkan'da çoğunlukla BGRA8); swapchain'e çizen pipeline'lar bunları kullanır, Device pipeline'ı kurarken
+		// (API değişince de yeniden) o anki swapchain formatını koyar. Texture formatı olamazlar.
+		SwapchainColor, SwapchainDepth
 	};
+
+	constexpr bool isSwapchainPlaceholder(Format format) { return format == Format::SwapchainColor || format == Format::SwapchainDepth; }
 
 	// Bir pikselin bayt cinsinden boyutu (sıkıştırılmamış formatlar).
 	constexpr uint32_t getFormatSize(Format format) {
@@ -84,12 +90,16 @@ namespace Catalyst::RHI {
 		case Format::R32G32B32A32_Float:  return 16;
 		case Format::D32_Float:
 		case Format::D24_UNorm_S8_UInt:   return 4;
+		case Format::SwapchainColor:
+		case Format::SwapchainDepth:
 		case Format::Unknown:             break;
 		}
 		return 0;
 	}
 
-	constexpr bool isDepthFormat(Format format) { return format == Format::D32_Float || format == Format::D24_UNorm_S8_UInt; }
+	constexpr bool isDepthFormat(Format format) {
+		return format == Format::D32_Float || format == Format::D24_UNorm_S8_UInt || format == Format::SwapchainDepth;
+	}
 	constexpr bool hasStencil(Format format) { return format == Format::D24_UNorm_S8_UInt; }
 	// sRGB formatları: örneklerken sRGB -> linear çözülür, render target'a yazarken linear -> sRGB kodlanır.
 	constexpr bool isSRGBFormat(Format format) { return format == Format::R8G8B8A8_SRGB || format == Format::B8G8R8A8_SRGB; }
@@ -127,6 +137,10 @@ namespace Catalyst::RHI {
 		RecreatePolicy recreatePolicy = RecreatePolicy::RetainInitialData;
 		std::string debugName;
 	};
+
+	// GPUOnly buffer ve texture güncellemeleri (Device::updateBuffer/updateTexture, oluştururken verilen veri) frame'in
+	// çizimlerinden önce uygulanır: Vulkan/D3D12'de kopyalar render pass içinde yapılamaz, bu yüzden bir frame içinde
+	// yapılan güncellemeyi o frame'in bütün çizimleri görür (aynı frame'de önceki değeri okumak isteyen çizim olmamalı).
 
 	enum class IndexType : uint8_t { U16, U32 };
 
@@ -170,6 +184,17 @@ namespace Catalyst::RHI {
 		uint32_t x = 0, y = 0;
 		uint32_t width = 0, height = 0;
 	};
+
+	// Bölgeyi çözer (0 = seviyenin tamamı) ve sınırları denetler. Mip seviyesi yoksa ya da bölge taşıyorsa false.
+	constexpr bool resolveTextureRegion(const TextureDesc& desc, uint32_t mipLevel, TextureRegion& region) {
+		if (mipLevel >= desc.mipLevels)
+			return false;
+		const uint32_t mipWidth = (desc.width >> mipLevel) > 0 ? (desc.width >> mipLevel) : 1;
+		const uint32_t mipHeight = (desc.height >> mipLevel) > 0 ? (desc.height >> mipLevel) : 1;
+		if (region.width == 0 || region.height == 0)
+			region = { 0, 0, mipWidth, mipHeight };
+		return region.x + region.width <= mipWidth && region.y + region.height <= mipHeight;
+	}
 
 	// --- Sampler ---
 
@@ -250,8 +275,8 @@ namespace Catalyst::RHI {
 		DepthStencilState depthStencil;
 		BlendState blend;
 		// Pipeline'ın kullanılacağı render pass'in hedef formatları (Vulkan dynamic rendering bunları ister).
-		std::vector<Format> colorFormats;		// swapchain için Device::getSwapchainFormat()
-		Format depthFormat = Format::Unknown;	// swapchain için Device::getSwapchainDepthFormat(); Unknown = depth yok
+		std::vector<Format> colorFormats;		// swapchain için Format::SwapchainColor
+		Format depthFormat = Format::Unknown;	// swapchain için Format::SwapchainDepth; Unknown = depth yok
 		std::string debugName;
 	};
 

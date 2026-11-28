@@ -57,6 +57,8 @@
   <ItemDefinitionGroup>
     <ClCompile>
       <PreprocessorDefinitions>CATALYST_ENGINE_ASSET_DIR="$(CatalystEngineAssetDir)";%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <!-- Vulkan backend'i: fonksiyonlar volk ile çalışma zamanında yüklenir; Win32 yüzeyi. volk.c de aynı ayarlarla derlenir. -->
+      <PreprocessorDefinitions>VK_NO_PROTOTYPES;VK_USE_PLATFORM_WIN32_KHR;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <Lib>
       <AdditionalDependencies>glfw3.lib;opengl32.lib;%(AdditionalDependencies)</AdditionalDependencies>
@@ -90,6 +92,7 @@
     <ClInclude Include="src\Events\KeyEvent.h" />
     <ClInclude Include="src\Events\MouseEvent.h" />
     <ClInclude Include="src\Math\Transform.h" />
+    <ClInclude Include="src\Platform\ProcessMemory.h" />
     <ClInclude Include="src\Platform\Window.h" />
     <ClInclude Include="src\Renderer\Camera.h" />
     <ClInclude Include="src\Renderer\DebugDraw.h" />
@@ -103,6 +106,7 @@
     <ClInclude Include="src\Renderer\SceneRenderer.h" />
     <ClInclude Include="src\Renderer\TextureLoader.h" />
     <ClInclude Include="src\RHI\CommandList.h" />
+    <ClInclude Include="src\RHI\CommandValidation.h" />
     <ClInclude Include="src\RHI\GraphicsAPI.h" />
     <ClInclude Include="src\RHI\OpenGL\GLBackend.h" />
     <ClInclude Include="src\RHI\OpenGL\GLCommandList.h" />
@@ -113,6 +117,11 @@
     <ClInclude Include="src\RHI\RHITypes.h" />
     <ClInclude Include="src\RHI\ShaderCompiler.h" />
     <ClInclude Include="src\RHI\VertexLayout.h" />
+    <ClInclude Include="src\RHI\Vulkan\VKBackend.h" />
+    <ClInclude Include="src\RHI\Vulkan\VKCommandList.h" />
+    <ClInclude Include="src\RHI\Vulkan\VKCommon.h" />
+    <ClInclude Include="src\RHI\Vulkan\VKResources.h" />
+    <ClInclude Include="src\RHI\Vulkan\VKSwapchain.h" />
     <ClInclude Include="src\UI\DebugPanels.h" />
     <ClInclude Include="src\UI\ImGuiLayer.h" />
     <ClInclude Include="src\UI\ImGuiRenderer.h" />
@@ -189,6 +198,11 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
     </ClCompile>
+    <ClCompile Include="..\third_party\src\volk\volk.c">
+      <!-- volk (Vulkan fonksiyon yükleyici). -->
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+    </ClCompile>
     <ClCompile Include="src\Core\Application.cpp" />
     <ClCompile Include="src\Core\CrashHandler.cpp" />
     <ClCompile Include="src\Core\FileSystem\FileSystem.cpp" />
@@ -200,6 +214,7 @@
     <ClCompile Include="src\Core\Time.cpp" />
     <ClCompile Include="src\Core\UUID.cpp" />
     <ClCompile Include="src\Math\Transform.cpp" />
+    <ClCompile Include="src\Platform\ProcessMemory.cpp" />
     <ClCompile Include="src\Platform\Window.cpp" />
     <ClCompile Include="src\Renderer\Camera.cpp" />
     <ClCompile Include="src\Renderer\DebugDraw.cpp" />
@@ -212,10 +227,16 @@
     <ClCompile Include="src\Renderer\RenderTarget.cpp" />
     <ClCompile Include="src\Renderer\SceneRenderer.cpp" />
     <ClCompile Include="src\Renderer\TextureLoader.cpp" />
+    <ClCompile Include="src\RHI\CommandValidation.cpp" />
     <ClCompile Include="src\RHI\OpenGL\GLBackend.cpp" />
     <ClCompile Include="src\RHI\OpenGL\GLCommandList.cpp" />
     <ClCompile Include="src\RHI\RHIDevice.cpp" />
     <ClCompile Include="src\RHI\ShaderCompiler.cpp" />
+    <ClCompile Include="src\RHI\Vulkan\VKBackend.cpp" />
+    <ClCompile Include="src\RHI\Vulkan\VKCommandList.cpp" />
+    <ClCompile Include="src\RHI\Vulkan\VKCommon.cpp" />
+    <ClCompile Include="src\RHI\Vulkan\VKMemoryAllocator.cpp" />
+    <ClCompile Include="src\RHI\Vulkan\VKSwapchain.cpp" />
     <ClCompile Include="src\UI\DebugPanels.cpp" />
     <ClCompile Include="src\UI\ImGuiLayer.cpp" />
     <ClCompile Include="src\UI\ImGuiRenderer.cpp" />

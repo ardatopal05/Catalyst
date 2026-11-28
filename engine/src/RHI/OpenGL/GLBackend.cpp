@@ -29,6 +29,10 @@ namespace {
 
 	void APIENTRY onGLDebugMessage(GLenum source, GLenum /*type*/, GLuint id, GLenum severity,
 		GLsizei /*length*/, const GLchar* message, const void* /*userParam*/) {
+		// NVIDIA 131154: "pixel transfer is synchronized with 3D rendering". Çizimden hemen sonra yapılan bir
+		// texture -> buffer kopyası (copyTextureToBuffer, render testleri) çizimin bitmesini beklemek zorunda; hata değil.
+		if (id == 131154)
+			return;
 		switch (severity) {
 		case GL_DEBUG_SEVERITY_HIGH:
 			CATALYST_CORE_ERROR("OpenGL [{0}, id={1}]: {2}", debugSourceName(source), id, message);
@@ -258,7 +262,7 @@ std::unique_ptr<NativeBuffer> GLBackend::createBuffer(const BufferDesc& desc, st
 	glCreateBuffers(1, &buffer->id);
 	GLbitfield flags = GL_DYNAMIC_STORAGE_BIT;	// updateBuffer (glNamedBufferSubData) için
 	if (desc.memory == MemoryType::Readback)
-		flags |= GL_MAP_READ_BIT;
+		flags |= GL_MAP_READ_BIT | GL_CLIENT_STORAGE_BIT;	// CPU'nun okuyacağı bellek: sürücü sistem belleğine koysun
 	glNamedBufferStorage(buffer->id, static_cast<GLsizeiptr>(desc.size), nullptr, flags);
 	if (!initialData.empty())
 		glNamedBufferSubData(buffer->id, 0, static_cast<GLsizeiptr>(initialData.size()), initialData.data());
@@ -268,6 +272,11 @@ std::unique_ptr<NativeBuffer> GLBackend::createBuffer(const BufferDesc& desc, st
 
 void GLBackend::updateBuffer(NativeBuffer& buffer, uint64_t offset, std::span<const std::byte> data) {
 	glNamedBufferSubData(static_cast<GLBuffer&>(buffer).id, static_cast<GLintptr>(offset), static_cast<GLsizeiptr>(data.size()), data.data());
+}
+
+void GLBackend::readBuffer(const NativeBuffer& buffer, uint64_t offset, std::span<std::byte> destination) {
+	glGetNamedBufferSubData(static_cast<const GLBuffer&>(buffer).id, static_cast<GLintptr>(offset), static_cast<GLsizeiptr>(destination.size()),
+		destination.data());
 }
 
 std::unique_ptr<NativeTexture> GLBackend::createTexture(const TextureDesc& desc, std::span<const std::byte> mip0Data) {

@@ -84,6 +84,15 @@ void StatsPanel::draw(RHI::Device& device, bool* open) {
 	const RHI::DeviceInfo& info = device.getInfo();
 	ImGui::Text("%s %s", info.apiName.c_str(), info.apiVersion.c_str());
 	ImGui::TextWrapped("%s (%s)", info.deviceName.c_str(), info.vendor.c_str());
+	// Grafik API'si çalışırken değiştirilebilir (frame sonunda; GPU kaynakları yeni API'de yeniden kurulur).
+	for (GraphicsAPI api : { GraphicsAPI::OpenGL, GraphicsAPI::Vulkan }) {
+		ImGui::BeginDisabled(!RHI::Device::isSupported(api));
+		if (ImGui::RadioButton(toString(api), device.getAPI() == api) && device.getAPI() != api)
+			Application::get().requestGraphicsAPI(api);
+		ImGui::EndDisabled();
+		ImGui::SameLine();
+	}
+	ImGui::NewLine();
 	bool vsync = device.isVSync();
 	if (ImGui::Checkbox("VSync", &vsync))
 		device.setVSync(vsync);

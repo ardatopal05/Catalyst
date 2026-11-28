@@ -25,6 +25,7 @@
 #include "Events/MouseEvent.h"
 
 // Platform
+#include "Platform/ProcessMemory.h"
 #include "Platform/Window.h"
 
 // RHI. Not: oyun kodu Faz 5'ten itibaren RHI'yi görmeyecek (MeshRenderer bileşeni + SceneRenderer);

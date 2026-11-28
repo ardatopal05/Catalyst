@@ -64,6 +64,10 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="main.cpp" />
+    <ClCompile Include="RenderTests.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="RenderTests.h" />
   </ItemGroup>
   <ItemGroup>
     <!-- Catalyst.lib elle linklenmez: proje referansı hem derleme sırasını hem linklemeyi sağlar. -->

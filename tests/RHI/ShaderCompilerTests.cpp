@@ -200,8 +200,30 @@ float4 PSMain(float4 position : SV_Position) : SV_Target {
 		// clip(): GL'de discard (Vulkan 1.3 hedefinde demote olurdu ve SPIRV-Cross GL'e çeviremezdi)
 		CHECK(glsl.find("discard") != std::string::npos);
 
-		// Aynı shader Vulkan hedefi (SPIR-V, Vulkan 1.3) için de derlenir.
-		CHECK(compiler.compile(shader.path, {}, ShaderTarget::SPIRV).success);
+		// Aynı shader Vulkan hedefi (SPIR-V, Vulkan 1.3) için de derlenir: clip() orada HLSL'e uygun demote olur.
+		// Vulkan backend'i descriptor set layout'larını reflection'dan kurar: iki hedefte de aynı olmalı.
+		const ShaderCompileResult vulkan = compiler.compile(shader.path, {}, ShaderTarget::SPIRV);
+		INFO(vulkan.errors);
+		REQUIRE(vulkan.success);
+		const auto hasCapability = [](const std::vector<uint32_t>& spirv, uint32_t capability) {
+			constexpr uint32_t OpCapability = (2u << 16) | 17u;	// kelime sayısı 2, opcode 17
+			for (size_t i = 5; i + 1 < spirv.size(); ++i)
+				if (spirv[i] == OpCapability && spirv[i + 1] == capability)
+					return true;
+			return false;
+		};
+		constexpr uint32_t DemoteToHelperInvocation = 5379;
+		CHECK(hasCapability(vulkan.shader.stages[1].spirv, DemoteToHelperInvocation));
+		CHECK_FALSE(hasCapability(result.shader.stages[1].spirv, DemoteToHelperInvocation));
+		CHECK(vulkan.shader.glslSamplers.empty());
+		CHECK(vulkan.shader.stages[1].glsl.empty());
+		REQUIRE(vulkan.shader.reflection.textures.size() == result.shader.reflection.textures.size());
+		for (size_t i = 0; i < result.shader.reflection.textures.size(); ++i) {
+			CHECK(vulkan.shader.reflection.textures[i].set == result.shader.reflection.textures[i].set);
+			CHECK(vulkan.shader.reflection.textures[i].binding == result.shader.reflection.textures[i].binding);
+		}
+		CHECK(vulkan.shader.reflection.samplers.size() == result.shader.reflection.samplers.size());
+		CHECK(vulkan.shader.reflection.uniformBuffers.size() == result.shader.reflection.uniformBuffers.size());
 	}
 
 	TEST_CASE("GL: bir texture iki farklı sampler'la örneklenemez; register sınırı aşılamaz") {

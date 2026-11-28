@@ -45,11 +45,19 @@ Dikkat:
 | Dear ImGui | 1.93.1 (docking) | Kaynak (çekirdek 5 `.cpp`; resmi backend'ler kullanılmıyor, renderer RHI üzerinde: `engine/src/UI`) | `src/imgui/` (include: `<imgui/imgui.h>`) | https://github.com/ocornut/imgui/releases/tag/v1.93.1-docking — `IMGUI_DISABLE_OBSOLETE_FUNCTIONS` `Catalyst.Common.props`'ta | MIT (`src/imgui/LICENSE.txt`) |
 | cgltf | 1.15 | Header-only (`CGLTF_IMPLEMENTATION`: `Renderer/ModelLoader.cpp`) | `include/cgltf/` | https://github.com/jkuhlmann/cgltf/releases/tag/v1.15 | MIT (`include/cgltf/LICENSE`) |
 | MikkTSpace | `3e895b4` (master) | Kaynak (`mikktspace.c`) | `src/mikktspace/` (include: `<mikktspace/mikktspace.h>`) | https://github.com/mmikk/MikkTSpace | zlib (dosya başlığında) |
+| Vulkan-Headers | `vulkan-sdk-1.4.363.0` | Header-only (yalnızca C başlıkları; `.hpp`/`.cppm` alınmadı) | `include/vulkan/`, `include/vk_video/` | https://github.com/KhronosGroup/Vulkan-Headers/releases/tag/vulkan-sdk-1.4.363.0 | Apache-2.0 veya MIT (`include/vulkan/LICENSE.md`, `Apache-2.0.txt`, `MIT.txt`) |
+| volk | `vulkan-sdk-1.4.363.0` | Kaynak (`volk.c`, engine projesinde) — Vulkan fonksiyonlarını çalışma zamanında yükler; `VK_NO_PROTOTYPES` ve `VK_USE_PLATFORM_WIN32_KHR` engine projesinde tanımlı | `src/volk/` (include: `<volk/volk.h>`) | https://github.com/zeux/volk/releases/tag/vulkan-sdk-1.4.363.0 | MIT (`src/volk/LICENSE.md`) |
+| Vulkan Memory Allocator | 3.5.0 | Header-only (`VMA_IMPLEMENTATION`: `RHI/Vulkan/VKMemoryAllocator.cpp`; ayarlar `RHI/Vulkan/VKCommon.h`'ta) | `include/vma/` | https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator/releases/tag/v3.5.0 | MIT (`include/vma/LICENSE.txt`) |
+| stb_image_write | 1.19 (master `6b5799b`) | Header-only (`STB_IMAGE_WRITE_IMPLEMENTATION`: `sandbox/RenderTests.cpp`) | `include/stb/` | https://github.com/nothings/stb | Public domain / MIT (dosya sonunda) |
+| DirectX 12 başlıkları | `D3D12_SDK_VERSION` 620 | Header-only | `include/d3dx12/` | Bkz. not | Bkz. not |
+
+Vulkan SDK (LunarG) derleme için **gerekmez**: başlıklar yukarıda, yükleyici (`vulkan-1.dll`) GPU sürücüsüyle gelir.
+SDK yalnızca geliştirme makinesinde validation katmanı (`VK_LAYER_KHRONOS_validation`), vkconfig ve vulkaninfo için
+kurulur (Faz 4'te 1.4.363.1 kullanıldı). Kurulu değilse motor uyarı verip validation'sız çalışır.
 
 Örnek modeller `third_party/` altında değil, kullanıldıkları projede durur: `sandbox/assets/models/<Model>/` (lisansı ve
 kaynağı yanındaki `LICENSE.md`/`README.md`'de). Depoya yalnızca serbest lisanslı (CC0/CC-BY) modeller girer;
 örneğin Khronos'un DamagedHelmet'i ticari kullanımı yasaklayan CC-BY-NC içerdiği için `.gitignore`'dadır.
-| DirectX 12 başlıkları | `D3D12_SDK_VERSION` 620 | Header-only | `include/d3dx12/` | Bkz. not | Bkz. not |
 
 ## Yamalar
 

@@ -30,6 +30,11 @@ namespace Catalyst::RHI {
 		void setScissor(const Rect& scissor) override;
 		void draw(uint32_t vertexCount, uint32_t instanceCount, uint32_t firstVertex, uint32_t firstInstance) override;
 		void drawIndexed(uint32_t indexCount, uint32_t instanceCount, uint32_t firstIndex, int32_t vertexOffset, uint32_t firstInstance) override;
+		void copyBuffer(BufferHandle source, uint64_t sourceOffset, BufferHandle destination, uint64_t destinationOffset, uint64_t size) override;
+		void copyTextureToBuffer(TextureHandle source, uint32_t mipLevel, const TextureRegion& region, BufferHandle destination,
+			uint64_t destinationOffset) override;
+		void copyBufferToTexture(BufferHandle source, uint64_t sourceOffset, TextureHandle destination, uint32_t mipLevel,
+			const TextureRegion& region) override;
 		void beginLabel(const char* name) override;
 		void endLabel() override;
 
@@ -40,6 +45,7 @@ namespace Catalyst::RHI {
 		static constexpr uint32_t MaxVertexBuffers = 8;
 
 		bool prepareDraw();
+		bool checkOutsideRendering(const char* command) const;
 		void applyPipelineState(const GLPipeline& pipeline);
 		void applyFrontFace();
 		void setDepthWrite(bool enabled);
