@@ -25,6 +25,12 @@ namespace Catalyst::RHI {
 		// Kaynaklar. Başarısızlıkta nullptr döner ve hatayı log'lar.
 		virtual std::unique_ptr<NativeBuffer> createBuffer(const BufferDesc& desc, std::span<const std::byte> initialData) = 0;
 		virtual void updateBuffer(NativeBuffer& buffer, uint64_t offset, std::span<const std::byte> data) = 0;
+		// desc.mipLevels çözülmüştür (>= 1). mip0Data boş değilse yüklenir ve diğer mip seviyeleri ondan üretilir.
+		virtual std::unique_ptr<NativeTexture> createTexture(const TextureDesc& desc, std::span<const std::byte> mip0Data) = 0;
+		// region çözülmüştür (genişlik/yükseklik > 0, sınırlar içinde); data sıkı paketlenmiş satırlardır.
+		virtual void updateTexture(NativeTexture& texture, const TextureDesc& desc, uint32_t mipLevel, const TextureRegion& region,
+			std::span<const std::byte> data) = 0;
+		virtual std::unique_ptr<NativeSampler> createSampler(const SamplerDesc& desc) = 0;
 		virtual std::unique_ptr<NativeShader> createShader(const ShaderDesc& desc, const CompiledShader& compiled) = 0;
 		virtual std::unique_ptr<NativePipeline> createGraphicsPipeline(const GraphicsPipelineDesc& desc, const NativeShader& shader) = 0;
 		virtual std::unique_ptr<NativeResourceSet> createResourceSet(const ResourceSetDesc& desc) = 0;

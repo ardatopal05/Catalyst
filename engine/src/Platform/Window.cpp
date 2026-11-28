@@ -115,6 +115,11 @@ WindowSpecification Window::captureSpecification() const {
 }
 
 Window::~Window() {
+	for (GLFWcursor*& cursor : m_cursors) {
+		if (cursor)
+			glfwDestroyCursor(cursor);
+		cursor = nullptr;
+	}
 	if (m_window) {
 		glfwDestroyWindow(m_window);
 		m_window = nullptr;
@@ -287,6 +292,43 @@ void Window::setCursorMode(CursorMode mode) {
 	// Kilitliyken ham fare hareketi (işletim sisteminin ivmelendirmesi olmadan) kamera için daha iyi.
 	if (glfwRawMouseMotionSupported())
 		glfwSetInputMode(m_window, GLFW_RAW_MOUSE_MOTION, mode == CursorMode::Locked ? GLFW_TRUE : GLFW_FALSE);
+}
+
+void Window::setCursorShape(CursorShape shape) {
+	if (!m_window || shape == m_cursorShape || shape == CursorShape::Count)
+		return;
+	m_cursorShape = shape;
+	if (shape == CursorShape::Arrow) {
+		glfwSetCursor(m_window, nullptr);	// varsayılan ok
+		return;
+	}
+	GLFWcursor*& cursor = m_cursors[static_cast<size_t>(shape)];
+	if (!cursor) {
+		int glfwShape = GLFW_ARROW_CURSOR;
+		switch (shape) {
+		case CursorShape::TextInput:  glfwShape = GLFW_IBEAM_CURSOR; break;
+		case CursorShape::ResizeAll:  glfwShape = GLFW_RESIZE_ALL_CURSOR; break;
+		case CursorShape::ResizeNS:   glfwShape = GLFW_RESIZE_NS_CURSOR; break;
+		case CursorShape::ResizeEW:   glfwShape = GLFW_RESIZE_EW_CURSOR; break;
+		case CursorShape::ResizeNESW: glfwShape = GLFW_RESIZE_NESW_CURSOR; break;
+		case CursorShape::ResizeNWSE: glfwShape = GLFW_RESIZE_NWSE_CURSOR; break;
+		case CursorShape::Hand:       glfwShape = GLFW_POINTING_HAND_CURSOR; break;
+		case CursorShape::NotAllowed: glfwShape = GLFW_NOT_ALLOWED_CURSOR; break;
+		default: break;
+		}
+		cursor = glfwCreateStandardCursor(glfwShape);
+	}
+	glfwSetCursor(m_window, cursor);
+}
+
+std::string Window::getClipboardText() const {
+	const char* text = m_window ? glfwGetClipboardString(m_window) : nullptr;
+	return text ? std::string(text) : std::string();
+}
+
+void Window::setClipboardText(const std::string& text) {
+	if (m_window)
+		glfwSetClipboardString(m_window, text.c_str());
 }
 
 void* Window::getNativeHandle() const {

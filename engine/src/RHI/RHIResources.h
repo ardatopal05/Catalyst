@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace Catalyst::RHI {
@@ -16,6 +17,8 @@ namespace Catalyst::RHI {
 		virtual ~NativeObject() = default;
 	};
 	struct NativeBuffer : NativeObject {};
+	struct NativeTexture : NativeObject {};
+	struct NativeSampler : NativeObject {};
 	struct NativeShader : NativeObject {};
 	struct NativePipeline : NativeObject {};
 	struct NativeResourceSet : NativeObject {};
@@ -29,11 +32,23 @@ namespace Catalyst::RHI {
 		std::unique_ptr<NativeBuffer> native;
 	};
 
+	struct Texture {
+		TextureDesc desc;						// mipLevels burada çözülmüş halde (0 değil)
+		std::vector<std::byte> retainedData;	// RetainInitialData ise mip 0 (sıkı paketlenmiş satırlar)
+		std::unique_ptr<NativeTexture> native;
+	};
+
+	struct Sampler {
+		SamplerDesc desc;
+		std::unique_ptr<NativeSampler> native;
+	};
+
 	struct Shader {
 		ShaderDesc desc;
 		std::filesystem::path sourcePath;		// çözülmüş gerçek yol (hot reload izler)
 		std::filesystem::file_time_type lastWriteTime{};
 		ShaderReflection reflection;
+		std::string lastError;					// son derleme hatası (debug UI)
 		std::unique_ptr<NativeShader> native;	// derleme başarısızsa nullptr
 	};
 

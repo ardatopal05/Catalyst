@@ -24,6 +24,14 @@ namespace Catalyst::RHI {
 		ShaderStage stages = ShaderStage::None;
 	};
 
+	// Texture (tN) ve sampler (sN) bağlamaları. binding, HLSL'deki register numarasıdır.
+	struct ResourceReflection {
+		std::string name;
+		uint32_t set = 0;
+		uint32_t binding = 0;
+		ShaderStage stages = ShaderStage::None;
+	};
+
 	struct VertexInputReflection {
 		std::string name;
 		uint32_t location = 0;
@@ -34,7 +42,19 @@ namespace Catalyst::RHI {
 	struct ShaderReflection {
 		uint32_t pushConstantSize = 0;
 		std::vector<UniformBufferReflection> uniformBuffers;
+		std::vector<ResourceReflection> textures;
+		std::vector<ResourceReflection> samplers;
 		std::vector<VertexInputReflection> vertexInputs;
+	};
+
+	// OpenGL: HLSL'de ayrı olan texture ve sampler, GLSL'de birleşik `sampler2D` olur. Texture kendi birimine
+	// (GLSLBindings::texture) bağlanır; o birime hangi sampler nesnesinin bağlanacağını bu tablo söyler.
+	// Kısıt: GL'de bir texture bir shader içinde yalnızca tek bir sampler ile örneklenebilir.
+	struct GLSLSamplerBinding {
+		uint32_t textureUnit = 0;
+		bool hasSampler = true;		// false: texture sampler'sız okunuyor (Texture2D.Load)
+		uint32_t samplerSet = 0;
+		uint32_t samplerBinding = 0;
 	};
 
 	struct CompiledShaderStage {
@@ -47,6 +67,7 @@ namespace Catalyst::RHI {
 	struct CompiledShader {
 		std::vector<CompiledShaderStage> stages;
 		ShaderReflection reflection;
+		std::vector<GLSLSamplerBinding> glslSamplers;	// yalnızca ShaderTarget::GLSL
 	};
 
 	struct ShaderCompileResult {
@@ -56,13 +77,24 @@ namespace Catalyst::RHI {
 		uint32_t stagesFromCache = 0;
 	};
 
-	// OpenGL'in tek düz binding uzayına, SPIR-V'nin (set, binding) çiftlerinin eşlenmesi.
+	// SPIR-V'de bir set içindeki bütün kaynaklar tek binding uzayını paylaşır (Vulkan descriptor set layout'u).
+	// HLSL'de ise b0, t0 ve s0 ayrı register'lardır. Çakışmasınlar diye DXC her register tipini kaydırır:
+	// SPIR-V binding = kaydırma + register numarası.
+	namespace SpirvBindingShift {
+		constexpr uint32_t UniformBuffer = 0;
+		constexpr uint32_t Texture = 16;
+		constexpr uint32_t Sampler = 32;
+		static_assert(MaxUniformBuffersPerSet <= Texture && Texture + MaxTexturesPerSet <= Sampler);
+	}
+
+	// OpenGL'in tip başına tek düz binding uzayına, (set, register) çiftlerinin eşlenmesi.
 	namespace GLSLBindings {
 		// Push constant'lar GL'de bir uniform buffer'a dönüşür ve bu binding'i kullanır.
 		constexpr uint32_t PushConstants = 0;
-		constexpr uint32_t MaxSets = 4;
-		constexpr uint32_t MaxBindingsPerSet = 8;
-		constexpr uint32_t uniformBuffer(uint32_t set, uint32_t binding) { return 1 + set * MaxBindingsPerSet + binding; }
+		constexpr uint32_t uniformBuffer(uint32_t set, uint32_t binding) { return 1 + set * MaxUniformBuffersPerSet + binding; }
+		// Texture birimi (glBindTextureUnit). GL 4.6 en az 80 birim garanti eder; biz 64'ünü kullanırız.
+		constexpr uint32_t texture(uint32_t set, uint32_t binding) { return set * MaxTexturesPerSet + binding; }
+		constexpr uint32_t MaxTextureUnits = MaxResourceSets * MaxTexturesPerSet;
 	}
 
 	// HLSL -> (DXC) -> SPIR-V -> (SPIRV-Cross) -> hedef. DXC çalışma zamanında yüklenir (dxcompiler.dll);

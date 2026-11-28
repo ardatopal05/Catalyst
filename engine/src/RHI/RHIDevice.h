@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <memory>
 #include <span>
+#include <type_traits>
 #include <vector>
 
 namespace Catalyst { class Window; }
@@ -46,16 +47,36 @@ namespace Catalyst::RHI {
 		template<typename T>
 		BufferHandle createBuffer(const BufferDesc& desc, std::span<const T> initialData) { return createBuffer(desc, std::as_bytes(initialData)); }
 		void updateBuffer(BufferHandle buffer, std::span<const std::byte> data, uint64_t offset = 0);
+		// Tek bir değer (ör. bir uniform struct'ı). Konteynerler (std::vector) buraya düşmez: trivially copyable değiller,
+		// span sürümü seçilir. (Kısıt olmasaydı vektörün içeriği yerine vektör nesnesinin kendisi yazılırdı.)
 		template<typename T>
+			requires std::is_trivially_copyable_v<T>
 		void updateBuffer(BufferHandle buffer, const T& value, uint64_t offset = 0) { updateBuffer(buffer, std::as_bytes(std::span<const T>(&value, 1)), offset); }
 		// Silme ertelenir: GPU'nun kaynağı kullanabileceği son frame bitince gerçekten silinir. Handle hemen geçersizleşir.
 		void destroyBuffer(BufferHandle buffer);
+
+		// --- Texture ---
+		// mip0Data: ana seviyenin pikselleri, satırlar sıkı paketlenmiş (genişlik * getFormatSize bayt). Boş olabilir
+		// (render target'lar). desc.mipLevels 0 ya da > 1 ise diğer seviyeler mip 0'dan GPU'da üretilir.
+		TextureHandle createTexture(const TextureDesc& desc, std::span<const std::byte> mip0Data = {});
+		// Bir bölgeyi yeniden yazar. Mip 0 güncellenirse ve texture'ın başka seviyeleri varsa onlar yeniden üretilir.
+		void updateTexture(TextureHandle texture, std::span<const std::byte> data, const TextureRegion& region = {}, uint32_t mipLevel = 0);
+		void destroyTexture(TextureHandle texture);
+		// Geçersiz handle için nullptr. mipLevels çözülmüş haldedir.
+		const TextureDesc* getTextureDesc(TextureHandle texture) const;
+
+		// --- Sampler ---
+		SamplerHandle createSampler(const SamplerDesc& desc);
+		void destroySampler(SamplerHandle sampler);
 
 		// --- Shader ---
 		// Derleme başarısız olsa da geçerli bir handle döner; dosya düzeltilince hot reload ile çalışır hale gelir.
 		ShaderHandle createShader(const ShaderDesc& desc);
 		void destroyShader(ShaderHandle shader);
 		const ShaderReflection* getShaderReflection(ShaderHandle shader) const;
+		// Dosyayı hemen yeniden derler ve shader'ı kullanan pipeline'ları yeniden kurar (hot reload'un elle tetiklenmesi).
+		bool reloadShader(ShaderHandle shader);
+		std::vector<ShaderStatus> getShaderStatuses() const;
 
 		// --- Pipeline ---
 		PipelineHandle createGraphicsPipeline(const GraphicsPipelineDesc& desc);
@@ -72,6 +93,9 @@ namespace Catalyst::RHI {
 		// Yalnızca beginFrame/endFrame arasında geçerli.
 		CommandList& getCommandList();
 		uint64_t getFrameNumber() const { return m_frameNumber; }
+		// Frame yuvası [0, MaxFramesInFlight): frame başına çoğaltılan kaynaklar (ör. her frame yazılan Upload
+		// buffer'ları) bununla seçilir; aynı yuva ancak GPU o yuvanın önceki frame'ini bitirince yeniden kullanılır.
+		uint32_t getFrameIndex() const { return static_cast<uint32_t>(m_frameNumber % MaxFramesInFlight); }
 		// Son tamamlanan frame'in çizim istatistikleri (draw call, üçgen sayısı).
 		const CommandListStats& getLastFrameStats() const { return m_lastFrameStats; }
 
@@ -88,11 +112,14 @@ namespace Catalyst::RHI {
 
 		// --- Backend'ler için (iç kullanım): handle -> kayıt ---
 		Buffer* getBuffer(BufferHandle handle) const { return m_buffers.resolve(handle); }
+		Texture* getTexture(TextureHandle handle) const { return m_textures.resolve(handle); }
+		Sampler* getSampler(SamplerHandle handle) const { return m_samplers.resolve(handle); }
 		GraphicsPipeline* getPipeline(PipelineHandle handle) const { return m_pipelines.resolve(handle); }
 		ResourceSet* getResourceSet(ResourceSetHandle handle) const { return m_resourceSets.resolve(handle); }
 		ShaderCompiler& getShaderCompiler() { return m_shaderCompiler; }
 	private:
 		bool compileShader(Shader& shader);
+		void rebuildPipelinesUsing(ShaderHandle shader);
 		void createPipelineNative(GraphicsPipeline& pipeline);
 		void recreateAllNatives();
 		void checkShaderHotReload();
@@ -104,6 +131,8 @@ namespace Catalyst::RHI {
 		ShaderCompiler m_shaderCompiler;
 
 		ResourcePool<Buffer> m_buffers;
+		ResourcePool<Texture> m_textures;
+		ResourcePool<Sampler> m_samplers;
 		ResourcePool<Shader> m_shaders;
 		ResourcePool<GraphicsPipeline> m_pipelines;
 		ResourcePool<ResourceSet> m_resourceSets;

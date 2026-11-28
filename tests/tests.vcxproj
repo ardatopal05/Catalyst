@@ -49,9 +49,15 @@
     <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
     <Import Project="$(MSBuildThisFileDirectory)..\build\Catalyst.Common.props" />
   </ImportGroup>
-  <PropertyGroup Label="UserMacros" />
+  <PropertyGroup Label="UserMacros">
+    <!-- Depo kökü: testler depodaki örnek asset'leri (ör. sandbox/assets/models) okur. Düz bölü: C string literal'i. -->
+    <CatalystTestRepoDir>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..').Replace('\', '/'))</CatalystTestRepoDir>
+  </PropertyGroup>
   <!-- Testlere özel ayarlar. Ortak ayarlar build/Catalyst.Common.props'ta. -->
   <ItemDefinitionGroup>
+    <ClCompile>
+      <PreprocessorDefinitions>CATALYST_TEST_REPO_DIR="$(CatalystTestRepoDir)";%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
     </Link>
@@ -63,9 +69,17 @@
     <ClCompile Include="Core\HandleTests.cpp" />
     <ClCompile Include="Core\InputStateTests.cpp" />
     <ClCompile Include="Core\LayerStackTests.cpp" />
+    <ClCompile Include="Core\LogBufferTests.cpp" />
     <ClCompile Include="Core\ResourcePoolTests.cpp" />
     <ClCompile Include="Core\UUIDTests.cpp" />
     <ClCompile Include="Events\EventTests.cpp" />
+    <ClCompile Include="Math\TransformTests.cpp" />
+    <ClCompile Include="Renderer\CameraTests.cpp" />
+    <ClCompile Include="Renderer\DebugDrawTests.cpp" />
+    <ClCompile Include="Renderer\ImageTests.cpp" />
+    <ClCompile Include="Renderer\MeshTests.cpp" />
+    <ClCompile Include="Renderer\ModelLoaderTests.cpp" />
+    <ClCompile Include="RHI\RHITypesTests.cpp" />
     <ClCompile Include="RHI\ShaderCompilerTests.cpp" />
     <ClCompile Include="RHI\ShaderMatrixLayoutTests.cpp" />
     <ClCompile Include="RHI\VertexLayoutTests.cpp" />

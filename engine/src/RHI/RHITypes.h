@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 // RHI (Render Hardware Interface): Vulkan/D3D12 modeline göre tasarlanmış, API'den bağımsız GPU arayüzü.
@@ -15,15 +16,17 @@
 // backend nesnesi yıkılıp desc'inden yeniden kurulur.
 namespace Catalyst::RHI {
 
-	// Handle etiketleri. Gerçek kayıtlar RHIDevice.cpp'de tanımlıdır; kullanıcı yalnızca handle görür.
+	// Handle etiketleri. Gerçek kayıtlar RHIResources.h'ta tanımlıdır; kullanıcı yalnızca handle görür.
 	struct Buffer;
 	struct Texture;
+	struct Sampler;
 	struct Shader;
 	struct GraphicsPipeline;
 	struct ResourceSet;
 
 	using BufferHandle = Handle<Buffer>;
-	using TextureHandle = Handle<Texture>;	// Faz 3; şimdilik geçersiz handle = swapchain'in arka tamponu
+	using TextureHandle = Handle<Texture>;
+	using SamplerHandle = Handle<Sampler>;
 	using ShaderHandle = Handle<Shader>;
 	using PipelineHandle = Handle<GraphicsPipeline>;
 	using ResourceSetHandle = Handle<ResourceSet>;
@@ -32,15 +35,64 @@ namespace Catalyst::RHI {
 	constexpr uint32_t MaxFramesInFlight = 2;
 	// Push constant'ların garanti edilen en büyük boyutu (Vulkan'ın garanti ettiği alt sınır).
 	constexpr uint32_t MaxPushConstantSize = 128;
+	constexpr uint32_t MaxColorAttachments = 8;
+
+	// Kaynak bağlama sınırları. HLSL'de `register(bN, spaceS)`: S < MaxResourceSets, N < tipin sınırı.
+	constexpr uint32_t MaxResourceSets = 4;
+	constexpr uint32_t MaxUniformBuffersPerSet = 8;
+	constexpr uint32_t MaxTexturesPerSet = 16;
+	constexpr uint32_t MaxSamplersPerSet = 16;
+
+	// Bit bayrağı enum'ları için |, &, |= ve hasFlag.
+#define CATALYST_RHI_FLAG_OPERATORS(Enum)                                                                                   \
+	constexpr Enum operator|(Enum a, Enum b) {                                                                              \
+		return static_cast<Enum>(static_cast<std::underlying_type_t<Enum>>(a) | static_cast<std::underlying_type_t<Enum>>(b)); \
+	}                                                                                                                       \
+	constexpr Enum operator&(Enum a, Enum b) {                                                                              \
+		return static_cast<Enum>(static_cast<std::underlying_type_t<Enum>>(a) & static_cast<std::underlying_type_t<Enum>>(b)); \
+	}                                                                                                                       \
+	constexpr Enum& operator|=(Enum& a, Enum b) { return a = a | b; }                                                       \
+	constexpr bool hasFlag(Enum value, Enum flag) { return (static_cast<std::underlying_type_t<Enum>>(value & flag)) != 0; }
+
+	// --- Format ---
 
 	enum class Format : uint8_t {
 		Unknown = 0,
+		R8_UNorm, R8G8_UNorm,
 		R8G8B8A8_UNorm, R8G8B8A8_SRGB, B8G8R8A8_UNorm, B8G8R8A8_SRGB,
 		R16G16B16A16_Float,
 		R32_Float, R32G32_Float, R32G32B32_Float, R32G32B32A32_Float,
 		R32_UInt, R32_SInt,
 		D32_Float, D24_UNorm_S8_UInt
 	};
+
+	// Bir pikselin bayt cinsinden boyutu (sıkıştırılmamış formatlar).
+	constexpr uint32_t getFormatSize(Format format) {
+		switch (format) {
+		case Format::R8_UNorm:            return 1;
+		case Format::R8G8_UNorm:          return 2;
+		case Format::R8G8B8A8_UNorm:
+		case Format::R8G8B8A8_SRGB:
+		case Format::B8G8R8A8_UNorm:
+		case Format::B8G8R8A8_SRGB:       return 4;
+		case Format::R16G16B16A16_Float:  return 8;
+		case Format::R32_Float:
+		case Format::R32_UInt:
+		case Format::R32_SInt:            return 4;
+		case Format::R32G32_Float:        return 8;
+		case Format::R32G32B32_Float:     return 12;
+		case Format::R32G32B32A32_Float:  return 16;
+		case Format::D32_Float:
+		case Format::D24_UNorm_S8_UInt:   return 4;
+		case Format::Unknown:             break;
+		}
+		return 0;
+	}
+
+	constexpr bool isDepthFormat(Format format) { return format == Format::D32_Float || format == Format::D24_UNorm_S8_UInt; }
+	constexpr bool hasStencil(Format format) { return format == Format::D24_UNorm_S8_UInt; }
+	// sRGB formatları: örneklerken sRGB -> linear çözülür, render target'a yazarken linear -> sRGB kodlanır.
+	constexpr bool isSRGBFormat(Format format) { return format == Format::R8G8B8A8_SRGB || format == Format::B8G8R8A8_SRGB; }
 
 	// --- Buffer ---
 
@@ -53,19 +105,19 @@ namespace Catalyst::RHI {
 		CopySrc  = CATALYST_BIT(4),
 		CopyDst  = CATALYST_BIT(5),
 	};
-	constexpr BufferUsage operator|(BufferUsage a, BufferUsage b) { return static_cast<BufferUsage>(static_cast<uint32_t>(a) | static_cast<uint32_t>(b)); }
-	constexpr bool hasFlag(BufferUsage value, BufferUsage flag) { return (static_cast<uint32_t>(value) & static_cast<uint32_t>(flag)) != 0; }
+	CATALYST_RHI_FLAG_OPERATORS(BufferUsage)
 
 	enum class MemoryType : uint8_t {
 		GPUOnly,	// statik veri: oluştururken (initialData) bir kez yazılır
-		Upload,		// CPU sık yazar (ör. her frame kamera verisi); backend frames-in-flight için çoğaltabilir
+		Upload,		// CPU sık yazar (ör. her frame kamera verisi). Yazılan bölge GPU'da hâlâ okunuyor olabilir:
+					// frame başına değişen veride frame yuvası (Device::getFrameIndex) başına ayrı buffer kullan.
 		Readback	// GPU yazar, CPU okur (Faz 7: mouse picking)
 	};
 
-	// Cihaz yeniden oluşturulduğunda buffer'ın içeriği nereden gelir?
+	// Cihaz yeniden oluşturulduğunda kaynağın içeriği nereden gelir?
 	enum class RecreatePolicy : uint8_t {
-		RetainInitialData,	// initialData'nın CPU kopyası tutulur ve yeniden yüklenir (motorun ürettiği küçük veriler)
-		OwnerReuploads		// kopya tutulmaz; sahibi DeviceRecreated olayında veriyi yeniden yazar (asset'ler, dinamik veri)
+		RetainInitialData,	// initialData'nın (ve sonraki update'lerin) CPU kopyası tutulur ve yeniden yüklenir
+		OwnerReuploads		// kopya tutulmaz; sahibi GraphicsDeviceRecreated olayında veriyi yeniden yazar (dinamik veri)
 	};
 
 	struct BufferDesc {
@@ -78,6 +130,66 @@ namespace Catalyst::RHI {
 
 	enum class IndexType : uint8_t { U16, U32 };
 
+	// --- Texture ---
+
+	enum class TextureUsage : uint32_t {
+		None                   = 0,
+		Sampled                = CATALYST_BIT(0),	// shader'da okunur (Texture2D)
+		ColorAttachment        = CATALYST_BIT(1),	// render target
+		DepthStencilAttachment = CATALYST_BIT(2),
+	};
+	CATALYST_RHI_FLAG_OPERATORS(TextureUsage)
+
+	// Mip zincirinin tam uzunluğu: en büyük kenar 1 piksele inene kadar.
+	constexpr uint32_t calculateMipLevels(uint32_t width, uint32_t height) {
+		uint32_t size = width > height ? width : height;
+		uint32_t levels = 1;
+		while (size > 1) {
+			size >>= 1;
+			++levels;
+		}
+		return levels;
+	}
+
+	// Şimdilik yalnızca 2D texture. Küp haritalar ve diziler ilk kullanıcılarıyla (Faz 10: skybox, gölge kaskatları) gelir.
+	struct TextureDesc {
+		uint32_t width = 1;
+		uint32_t height = 1;
+		// 1: yalnızca ana seviye. 0: tam zincir (calculateMipLevels). Başlangıç verisi mip 0'dır; diğer seviyeler
+		// ondan GPU'da üretilir.
+		uint32_t mipLevels = 1;
+		Format format = Format::R8G8B8A8_UNorm;
+		TextureUsage usage = TextureUsage::Sampled;
+		// Render target'larda içerik her frame yeniden çizildiği için bir şey tutulmaz (veri verilmez).
+		RecreatePolicy recreatePolicy = RecreatePolicy::RetainInitialData;
+		std::string debugName;
+	};
+
+	// Texture'ın bir mip seviyesindeki dikdörtgen bölge (sol üst köşeden). Genişlik/yükseklik 0 = seviyenin tamamı.
+	struct TextureRegion {
+		uint32_t x = 0, y = 0;
+		uint32_t width = 0, height = 0;
+	};
+
+	// --- Sampler ---
+
+	enum class Filter : uint8_t { Nearest, Linear };
+	enum class AddressMode : uint8_t { Repeat, MirroredRepeat, ClampToEdge, ClampToBorder };
+
+	struct SamplerDesc {
+		Filter minFilter = Filter::Linear;
+		Filter magFilter = Filter::Linear;
+		Filter mipFilter = Filter::Linear;
+		AddressMode addressU = AddressMode::Repeat;
+		AddressMode addressV = AddressMode::Repeat;
+		AddressMode addressW = AddressMode::Repeat;
+		float maxAnisotropy = 1.0f;		// > 1: anizotropik filtreleme (cihazın sınırına kırpılır)
+		float mipLodBias = 0.0f;
+		float minLod = 0.0f;
+		float maxLod = 1000.0f;
+		std::string debugName;
+	};
+
 	// --- Shader ---
 
 	enum class ShaderStage : uint32_t {
@@ -85,11 +197,12 @@ namespace Catalyst::RHI {
 		Vertex   = CATALYST_BIT(0),
 		Fragment = CATALYST_BIT(1),
 	};
+	CATALYST_RHI_FLAG_OPERATORS(ShaderStage)
 
 	// Tek bir HLSL dosyasındaki vertex + fragment (pixel) shader. Kaynak dosya değişince otomatik yeniden derlenir
 	// ve onu kullanan pipeline'lar yeniden oluşturulur (hot reload).
 	struct ShaderDesc {
-		std::string path;				// sanal yol olabilir: "engine://shaders/Default.hlsl"
+		std::string path;				// sanal yol olabilir: "engine://shaders/Lit.hlsl"
 		std::string vertexEntry = "VSMain";
 		std::string fragmentEntry = "PSMain";
 		std::string debugName;
@@ -136,24 +249,38 @@ namespace Catalyst::RHI {
 		RasterizerState rasterizer;
 		DepthStencilState depthStencil;
 		BlendState blend;
+		// Pipeline'ın kullanılacağı render pass'in hedef formatları (Vulkan dynamic rendering bunları ister).
 		std::vector<Format> colorFormats;		// swapchain için Device::getSwapchainFormat()
-		Format depthFormat = Format::Unknown;	// swapchain için Device::getSwapchainDepthFormat()
+		Format depthFormat = Format::Unknown;	// swapchain için Device::getSwapchainDepthFormat(); Unknown = depth yok
 		std::string debugName;
 	};
 
 	// --- Resource set (Vulkan descriptor set / D3D12 descriptor table karşılığı) ---
+	// `binding` HLSL'deki register numarasıdır; set ise space: `register(b0, space1)`, `register(t2, space1)`.
 
-	// HLSL'de `register(bN, spaceS)`: set = S, binding = N.
 	struct BufferBinding {
-		uint32_t binding = 0;
+		uint32_t binding = 0;	// bN
 		BufferHandle buffer;
 		uint64_t offset = 0;
 		uint64_t size = 0;	// 0 = buffer'ın tamamı
 	};
 
+	struct TextureBinding {
+		uint32_t binding = 0;	// tN
+		TextureHandle texture;
+	};
+
+	struct SamplerBinding {
+		uint32_t binding = 0;	// sN
+		SamplerHandle sampler;
+	};
+
+	// Bağlanan kaynaklar desc'te handle olarak durur: içerikleri değişebilir ama başka bir texture'a geçmek için
+	// yeni bir ResourceSet oluşturulur (Vulkan'da descriptor set yazımı pahalıdır, frame içinde değiştirilmez).
 	struct ResourceSetDesc {
 		std::vector<BufferBinding> buffers;
-		// Faz 3: texture'lar ve sampler'lar
+		std::vector<TextureBinding> textures;
+		std::vector<SamplerBinding> samplers;
 		std::string debugName;
 	};
 
@@ -165,7 +292,7 @@ namespace Catalyst::RHI {
 	struct ClearColor { float r = 0.0f, g = 0.0f, b = 0.0f, a = 1.0f; };
 
 	struct ColorAttachment {
-		TextureHandle texture;	// geçersiz = swapchain'in arka tamponu (Faz 3'te render target'lar)
+		TextureHandle texture;	// geçersiz = swapchain'in arka tamponu
 		LoadOp loadOp = LoadOp::Clear;
 		StoreOp storeOp = StoreOp::Store;
 		ClearColor clearColor;
@@ -179,6 +306,8 @@ namespace Catalyst::RHI {
 	};
 
 	// Vulkan 1.3 "dynamic rendering" modeli: ayrı RenderPass/Framebuffer nesnesi yok.
+	// Ya swapchain'e ya da texture'lara çizilir; ikisi bir pass'te karıştırılamaz. Bütün hedefler aynı boyutta olmalı.
+	// Koordinatlar her hedefte sol üstten: render target'ın 0. satırı görüntünün üstüdür ve örneklerken v = 0'a düşer.
 	struct RenderingInfo {
 		std::vector<ColorAttachment> colorAttachments;
 		bool hasDepth = false;
@@ -197,5 +326,14 @@ namespace Catalyst::RHI {
 		std::string apiVersion;
 		std::string deviceName;
 		std::string vendor;
+	};
+
+	// Shader'ın derlenme durumu (debug UI'daki shader listesi için).
+	struct ShaderStatus {
+		ShaderHandle handle;
+		std::string name;		// debugName, yoksa yol
+		std::string path;
+		bool compiled = false;
+		std::string lastError;	// son derleme hatası (başarılıysa boş)
 	};
 }

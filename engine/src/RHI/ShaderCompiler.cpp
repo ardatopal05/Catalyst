@@ -22,7 +22,7 @@ using Microsoft::WRL::ComPtr;
 
 namespace {
 	// Derleyici ya da ayarlar değişince önbellek geçersiz olsun diye anahtara katılır.
-	constexpr std::string_view CacheVersionTag = "dxc-1.9.2609|spirv-cross-vulkan-sdk-1.4.363.0|catalyst-1";
+	constexpr std::string_view CacheVersionTag = "dxc-1.9.2609|spirv-cross-vulkan-sdk-1.4.363.0|catalyst-2";
 
 	uint64_t fnv1a(std::string_view data, uint64_t hash = 14695981039346656037ull) {
 		for (unsigned char c : data) {
@@ -70,12 +70,44 @@ namespace {
 		file.write(reinterpret_cast<const char*>(words.data()), static_cast<std::streamsize>(words.size() * sizeof(uint32_t)));
 	}
 
+	// SPIR-V hedef ortamı. OpenGL'e gidecek SPIR-V, Vulkan 1.2 ortamına derlenir: Vulkan 1.3'te HLSL'in discard/clip'i
+	// OpDemoteToHelperInvocation olur ve SPIRV-Cross bunu GL GLSL'e çeviremez; 1.2'de OpKill olur, bu da GLSL'in
+	// `discard`'ıyla aynıdır. Vulkan backend'i (Faz 4) 1.3 ile HLSL'e uygun demote semantiğini alır.
+	const wchar_t* targetEnvironment(ShaderTarget target) {
+		return target == ShaderTarget::GLSL ? L"-fspv-target-env=vulkan1.2" : L"-fspv-target-env=vulkan1.3";
+	}
+
 	const char* stageProfile(ShaderStage stage) {
 		switch (stage) {
 		case ShaderStage::Vertex:   return "vs_6_0";
 		case ShaderStage::Fragment: return "ps_6_0";
 		default:                    return "";
 		}
+	}
+
+	void mergeResource(std::vector<ResourceReflection>& resources, ResourceReflection resource) {
+		for (auto& existing : resources) {
+			if (existing.set == resource.set && existing.binding == resource.binding) {
+				existing.stages = existing.stages | resource.stages;
+				return;
+			}
+		}
+		resources.push_back(std::move(resource));
+	}
+
+	// Aynı birim iki aşamada da kullanılabilir; ama farklı sampler'larla kullanılamaz (GL kısıtı).
+	bool mergeGLSLSampler(std::vector<GLSLSamplerBinding>& bindings, const GLSLSamplerBinding& binding) {
+		for (const auto& existing : bindings) {
+			if (existing.textureUnit != binding.textureUnit)
+				continue;
+			if (existing.hasSampler == binding.hasSampler && existing.samplerSet == binding.samplerSet && existing.samplerBinding == binding.samplerBinding)
+				return true;
+			if (!existing.hasSampler || !binding.hasSampler)
+				return true;	// biri sampler'sız (Load) okuyor: sampler'lı olan geçerli
+			return false;
+		}
+		bindings.push_back(binding);
+		return true;
 	}
 
 	void mergeUniformBuffer(ShaderReflection& reflection, UniformBufferReflection ubo) {
@@ -126,12 +158,14 @@ struct ShaderCompiler::Impl {
 
 	// HLSL -> SPIR-V. Başarısızsa errors doldurulur.
 	std::optional<std::vector<uint32_t>> compileToSpirv(const std::string& source, const std::filesystem::path& sourcePath,
-		const std::string& entryPoint, ShaderStage stage, std::string& errors) {
+		const std::string& entryPoint, ShaderStage stage, ShaderTarget target, std::string& errors) {
 		CATALYST_PROFILE_SCOPE("DXC::Compile");
 		const std::wstring path = sourcePath.wstring();
 		const std::wstring entry = widen(entryPoint);
 		const std::wstring profile = widen(stageProfile(stage));
 		const std::wstring includeDir = sourcePath.parent_path().wstring();
+		const std::wstring textureShift = std::to_wstring(SpirvBindingShift::Texture);
+		const std::wstring samplerShift = std::to_wstring(SpirvBindingShift::Sampler);
 
 		std::vector<LPCWSTR> arguments = {
 			path.c_str(),
@@ -139,8 +173,11 @@ struct ShaderCompiler::Impl {
 			L"-T", profile.c_str(),
 			L"-HV", L"2021",
 			L"-spirv",
-			L"-fspv-target-env=vulkan1.3",
+			targetEnvironment(target),
 			L"-fvk-use-dx-layout",		// cbuffer düzeni D3D12 ile aynı: C++ struct'ları her backend'de aynı
+			// b/t/s register'ları SPIR-V'de aynı set içinde çakışmasın (bkz. SpirvBindingShift)
+			L"-fvk-t-shift", textureShift.c_str(), L"all",
+			L"-fvk-s-shift", samplerShift.c_str(), L"all",
 			L"-I", includeDir.c_str(),
 #ifdef CATALYST_DEBUG
 			L"-Od",
@@ -226,6 +263,7 @@ ShaderCompileResult ShaderCompiler::compile(const std::filesystem::path& sourceP
 			key = fnv1a("debug", key);
 #endif
 			key = fnv1a(CacheVersionTag, key);
+			key = fnv1a(target == ShaderTarget::GLSL ? "env-vulkan1.2" : "env-vulkan1.3", key);
 			cacheFile = m_cacheDirectory / std::format("{:016x}.spv", key);
 		}
 
@@ -236,7 +274,7 @@ ShaderCompileResult ShaderCompiler::compile(const std::filesystem::path& sourceP
 			++result.stagesFromCache;
 		}
 		else {
-			spirv = m_impl->compileToSpirv(*source, sourcePath, *entryPoint, stage, result.errors);
+			spirv = m_impl->compileToSpirv(*source, sourcePath, *entryPoint, stage, target, result.errors);
 			if (!spirv)
 				return result;
 			if (!cacheFile.empty())
@@ -252,24 +290,50 @@ ShaderCompileResult ShaderCompiler::compile(const std::filesystem::path& sourceP
 			const spirv_cross::ShaderResources resources = glsl.get_shader_resources(activeVariables);
 			glsl.set_enabled_interface_variables(std::move(activeVariables));
 
-			for (const auto& ubo : resources.uniform_buffers) {
-				const uint32_t set = glsl.get_decoration(ubo.id, spv::DecorationDescriptorSet);
-				const uint32_t binding = glsl.get_decoration(ubo.id, spv::DecorationBinding);
-				if (set >= GLSLBindings::MaxSets || binding >= GLSLBindings::MaxBindingsPerSet) {
-					result.errors += std::format("'{}': uniform buffer set/binding sınırların dışında (space{}, b{}; en fazla space{}, b{}).\n",
-						ubo.name, set, binding, GLSLBindings::MaxSets - 1, GLSLBindings::MaxBindingsPerSet - 1);
-					return result;
+			// SPIR-V (set, binding) -> HLSL (space, register). Sınır dışındaysa hata yazar ve false döner.
+			const auto resolveRegister = [&](const spirv_cross::Resource& resource, uint32_t shift, uint32_t limit, char registerType,
+				uint32_t& set, uint32_t& reg) {
+				set = glsl.get_decoration(resource.id, spv::DecorationDescriptorSet);
+				const uint32_t binding = glsl.get_decoration(resource.id, spv::DecorationBinding);
+				reg = binding - shift;
+				if (set >= MaxResourceSets || binding < shift || reg >= limit) {
+					result.errors += std::format("'{}': register sınırların dışında (space{}, {}{}; en fazla space{}, {}{}).\n",
+						glsl.get_name(resource.id), set, registerType, binding < shift ? binding : reg, MaxResourceSets - 1, registerType, limit - 1);
+					return false;
 				}
-				// HLSL'deki isim: değişkenin adı ("Camera"); yoksa blok tipinin adı ("type.Camera").
-				const std::string& variableName = glsl.get_name(ubo.id);
+				return true;
+			};
+			// HLSL'deki isim: değişkenin adı ("Camera"); yoksa blok tipinin adı ("type.Camera").
+			const auto hlslName = [&](const spirv_cross::Resource& resource) {
+				const std::string& variableName = glsl.get_name(resource.id);
+				return variableName.empty() ? resource.name : variableName;
+			};
+
+			for (const auto& ubo : resources.uniform_buffers) {
+				uint32_t set = 0, binding = 0;
+				if (!resolveRegister(ubo, SpirvBindingShift::UniformBuffer, MaxUniformBuffersPerSet, 'b', set, binding))
+					return result;
 				mergeUniformBuffer(result.shader.reflection, {
-					variableName.empty() ? ubo.name : variableName, set, binding,
+					hlslName(ubo), set, binding,
 					static_cast<uint32_t>(glsl.get_declared_struct_size(glsl.get_type(ubo.base_type_id))), stage });
 
 				if (target == ShaderTarget::GLSL) {
 					glsl.unset_decoration(ubo.id, spv::DecorationDescriptorSet);
 					glsl.set_decoration(ubo.id, spv::DecorationBinding, GLSLBindings::uniformBuffer(set, binding));
 				}
+			}
+
+			for (const auto& image : resources.separate_images) {
+				uint32_t set = 0, binding = 0;
+				if (!resolveRegister(image, SpirvBindingShift::Texture, MaxTexturesPerSet, 't', set, binding))
+					return result;
+				mergeResource(result.shader.reflection.textures, { hlslName(image), set, binding, stage });
+			}
+			for (const auto& sampler : resources.separate_samplers) {
+				uint32_t set = 0, binding = 0;
+				if (!resolveRegister(sampler, SpirvBindingShift::Sampler, MaxSamplersPerSet, 's', set, binding))
+					return result;
+				mergeResource(result.shader.reflection.samplers, { hlslName(sampler), set, binding, stage });
 			}
 
 			for (const auto& pushConstants : resources.push_constant_buffers) {
@@ -298,6 +362,32 @@ ShaderCompileResult ShaderCompiler::compile(const std::filesystem::path& sourceP
 			}
 
 			if (target == ShaderTarget::GLSL) {
+				// GLSL'de ayrı texture/sampler yok: kullanılan her (texture, sampler) çifti birleşik bir sampler2D olur
+				// ve texture'ın birimine bağlanır. Sampler'sız okunan texture'lar (Load) için sahte bir sampler kullanılır.
+				const spirv_cross::VariableID dummySampler = glsl.build_dummy_sampler_for_combined_images();
+				glsl.build_combined_image_samplers();
+				for (const spirv_cross::CombinedImageSampler& combined : glsl.get_combined_image_samplers()) {
+					const uint32_t imageSet = glsl.get_decoration(combined.image_id, spv::DecorationDescriptorSet);
+					const uint32_t imageRegister = glsl.get_decoration(combined.image_id, spv::DecorationBinding) - SpirvBindingShift::Texture;
+					GLSLSamplerBinding binding;
+					binding.textureUnit = GLSLBindings::texture(imageSet, imageRegister);
+					binding.hasSampler = combined.sampler_id != dummySampler;
+					if (binding.hasSampler) {
+						binding.samplerSet = glsl.get_decoration(combined.sampler_id, spv::DecorationDescriptorSet);
+						binding.samplerBinding = glsl.get_decoration(combined.sampler_id, spv::DecorationBinding) - SpirvBindingShift::Sampler;
+					}
+					if (!mergeGLSLSampler(result.shader.glslSamplers, binding)) {
+						result.errors += std::format("'{}' texture'ı birden fazla sampler ile örnekleniyor; OpenGL backend'i bunu desteklemiyor.\n",
+							glsl.get_name(combined.image_id));
+						return result;
+					}
+					// Okunabilir GLSL ("_52" yerine "u_Texture_u_Sampler"): GL hata mesajları ve RenderDoc için.
+					glsl.set_name(combined.combined_id, binding.hasSampler
+						? glsl.get_name(combined.image_id) + "_" + glsl.get_name(combined.sampler_id) : glsl.get_name(combined.image_id));
+					glsl.unset_decoration(combined.combined_id, spv::DecorationDescriptorSet);
+					glsl.set_decoration(combined.combined_id, spv::DecorationBinding, binding.textureUnit);
+				}
+
 				spirv_cross::CompilerGLSL::Options options = glsl.get_common_options();
 				options.version = 460;
 				options.es = false;

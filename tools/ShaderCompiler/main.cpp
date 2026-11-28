@@ -95,8 +95,18 @@ int main(int argc, char** argv) {
 			std::printf("  uniform buffer '%s': space%u, b%u, %u bayt, aşamalar: %s%s\n", ubo.name.c_str(), ubo.set, ubo.binding, ubo.size,
 				(static_cast<uint32_t>(ubo.stages) & static_cast<uint32_t>(ShaderStage::Vertex)) ? "VS " : "",
 				(static_cast<uint32_t>(ubo.stages) & static_cast<uint32_t>(ShaderStage::Fragment)) ? "PS" : "");
+		for (const ResourceReflection& texture : reflection.textures)
+			std::printf("  texture '%s': space%u, t%u\n", texture.name.c_str(), texture.set, texture.binding);
+		for (const ResourceReflection& sampler : reflection.samplers)
+			std::printf("  sampler '%s': space%u, s%u\n", sampler.name.c_str(), sampler.set, sampler.binding);
 		for (const VertexInputReflection& vertexInput : reflection.vertexInputs)
 			std::printf("  vertex girdisi %u: %s\n", vertexInput.location, vertexInput.name.c_str());
+		for (const GLSLSamplerBinding& binding : result.shader.glslSamplers) {
+			if (binding.hasSampler)
+				std::printf("  GL birim %u <- sampler space%u, s%u\n", binding.textureUnit, binding.samplerSet, binding.samplerBinding);
+			else
+				std::printf("  GL birim %u (sampler'sız okuma)\n", binding.textureUnit);
+		}
 	}
 
 	if (!outputDirectory.empty()) {

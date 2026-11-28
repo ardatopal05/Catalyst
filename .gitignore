@@ -444,6 +444,8 @@ FodyWeavers.xsd
 imgui.ini
 # Proje import / shader cache'i (silinirse yeniden üretilir)
 Library/
+# Lisansı ticari kullanıma izin vermeyen (CC-BY-NC) test modelleri yalnızca yerelde durur
+/sandbox/assets/models/DamagedHelmet/
 # Çökme dökümleri (Core/CrashHandler)
 Crashes/
 *.dmp

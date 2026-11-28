@@ -49,19 +49,21 @@
     <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
     <Import Project="$(MSBuildThisFileDirectory)..\build\Catalyst.Common.props" />
   </ImportGroup>
-  <PropertyGroup Label="UserMacros" />
+  <PropertyGroup Label="UserMacros">
+    <!-- project:// kökü (C string literal'i olarak gömüleceği için düz bölü). -->
+    <CatalystSandboxProjectDir>$(MSBuildThisFileDirectory.Replace('\', '/').TrimEnd('/'))</CatalystSandboxProjectDir>
+  </PropertyGroup>
   <!-- Sandbox'a özel ayarlar. Ortak ayarlar build/Catalyst.Common.props'ta. -->
   <ItemDefinitionGroup>
+    <ClCompile>
+      <PreprocessorDefinitions>CATALYST_SANDBOX_PROJECT_DIR="$(CatalystSandboxProjectDir)";%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="main.cpp" />
-  </ItemGroup>
-  <ItemGroup>
-    <None Include="assets\shaders\Triangle.vert" />
-    <None Include="assets\shaders\Triangle.frag" />
   </ItemGroup>
   <ItemGroup>
     <!-- Catalyst.lib elle linklenmez: proje referansı hem derleme sırasını hem linklemeyi sağlar. -->

@@ -1,0 +1,50 @@
+#include <doctest/doctest.h>
+#include "RHI/RHITypes.h"
+#include "UI/ImGuiTextures.h"
+
+using namespace Catalyst;
+using namespace Catalyst::RHI;
+
+TEST_SUITE("RHITypes") {
+	TEST_CASE("mip zinciri uzunluğu") {
+		CHECK(calculateMipLevels(1, 1) == 1);
+		CHECK(calculateMipLevels(2, 1) == 2);
+		CHECK(calculateMipLevels(256, 256) == 9);
+		CHECK(calculateMipLevels(2048, 512) == 12);
+		CHECK(calculateMipLevels(300, 7) == 9);	// 300 -> 150 -> 75 -> 37 -> 18 -> 9 -> 4 -> 2 -> 1
+	}
+
+	TEST_CASE("format bilgileri") {
+		CHECK(getFormatSize(Format::R8G8B8A8_SRGB) == 4);
+		CHECK(getFormatSize(Format::R16G16B16A16_Float) == 8);
+		CHECK(getFormatSize(Format::R32G32B32A32_Float) == 16);
+		CHECK(getFormatSize(Format::Unknown) == 0);
+		CHECK(isDepthFormat(Format::D32_Float));
+		CHECK_FALSE(isDepthFormat(Format::R32_Float));
+		CHECK(hasStencil(Format::D24_UNorm_S8_UInt));
+		CHECK_FALSE(hasStencil(Format::D32_Float));
+		CHECK(isSRGBFormat(Format::B8G8R8A8_SRGB));
+		CHECK_FALSE(isSRGBFormat(Format::R8G8B8A8_UNorm));
+	}
+
+	TEST_CASE("bayrak operatörleri") {
+		const TextureUsage usage = TextureUsage::Sampled | TextureUsage::ColorAttachment;
+		CHECK(hasFlag(usage, TextureUsage::Sampled));
+		CHECK(hasFlag(usage, TextureUsage::ColorAttachment));
+		CHECK_FALSE(hasFlag(usage, TextureUsage::DepthStencilAttachment));
+		ShaderStage stages = ShaderStage::Vertex;
+		stages |= ShaderStage::Fragment;
+		CHECK(hasFlag(stages, ShaderStage::Fragment));
+		CHECK((BufferUsage::Vertex | BufferUsage::Index) != BufferUsage::None);
+	}
+
+	TEST_CASE("ImTextureID <-> TextureHandle (0 geçersiz kalır)") {
+		const TextureHandle first{ 0, 0 };	// ilk texture: index 0, generation 0 -> yine de 0 olmamalı
+		CHECK(UI::toImTextureID(first) != ImTextureID_Invalid);
+		CHECK(UI::fromImTextureID(UI::toImTextureID(first)) == first);
+		const TextureHandle reused{ 41, 7 };
+		CHECK(UI::fromImTextureID(UI::toImTextureID(reused)) == reused);
+		CHECK(UI::toImTextureID(TextureHandle{}) == ImTextureID_Invalid);
+		CHECK_FALSE(UI::fromImTextureID(ImTextureID_Invalid).isValid());
+	}
+}

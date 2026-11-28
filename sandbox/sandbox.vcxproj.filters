@@ -19,8 +19,4 @@
       <Filter>Kaynak Dosyalar</Filter>
     </ClCompile>
   </ItemGroup>
-  <ItemGroup>
-    <None Include="assets\shaders\Triangle.vert" />
-    <None Include="assets\shaders\Triangle.frag" />
-  </ItemGroup>
 </Project>

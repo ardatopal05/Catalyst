@@ -4,6 +4,8 @@
 
 #include <array>
 #include <memory>
+#include <span>
+#include <vector>
 
 struct GLFWwindow;
 
@@ -25,6 +27,10 @@ namespace Catalyst::RHI {
 
 		std::unique_ptr<NativeBuffer> createBuffer(const BufferDesc& desc, std::span<const std::byte> initialData) override;
 		void updateBuffer(NativeBuffer& buffer, uint64_t offset, std::span<const std::byte> data) override;
+		std::unique_ptr<NativeTexture> createTexture(const TextureDesc& desc, std::span<const std::byte> mip0Data) override;
+		void updateTexture(NativeTexture& texture, const TextureDesc& desc, uint32_t mipLevel, const TextureRegion& region,
+			std::span<const std::byte> data) override;
+		std::unique_ptr<NativeSampler> createSampler(const SamplerDesc& desc) override;
 		std::unique_ptr<NativeShader> createShader(const ShaderDesc& desc, const CompiledShader& compiled) override;
 		std::unique_ptr<NativePipeline> createGraphicsPipeline(const GraphicsPipelineDesc& desc, const NativeShader& shader) override;
 		std::unique_ptr<NativeResourceSet> createResourceSet(const ResourceSetDesc& desc) override;
@@ -46,7 +52,24 @@ namespace Catalyst::RHI {
 			void* cpu = nullptr;
 		};
 		UniformAllocation allocateUniform(uint32_t size);
+
+		// Render target'lar için FBO (Vulkan'da framebuffer nesnesi yok; GL'de attachment kümesi başına bir FBO önbelleklenir).
+		// Başarısızsa 0 döner (hata log'lanır).
+		GLuint getFramebuffer(std::span<const GLuint> colorTextures, GLuint depthTexture, bool depthHasStencil);
+
+		// GLTexture / GLSampler yıkıcıları çağırır.
+		void onTextureDestroyed(GLuint id);
+		void onSamplerDestroyed(GLuint id);
 	private:
+		struct FramebufferEntry {
+			std::array<GLuint, MaxColorAttachments> colors{};
+			uint32_t colorCount = 0;
+			GLuint depth = 0;
+			GLuint fbo = 0;
+		};
+		std::vector<FramebufferEntry> m_framebuffers;
+		float m_maxAnisotropy = 1.0f;
+
 		Device& m_device;
 		GLFWwindow* m_window = nullptr;
 		bool m_valid = false;

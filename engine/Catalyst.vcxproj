@@ -79,6 +79,7 @@
     <ClInclude Include="src\Core\LayerStack.h" />
     <ClInclude Include="src\Core\Log\EngineLog.h" />
     <ClInclude Include="src\Core\Log\Log.h" />
+    <ClInclude Include="src\Core\Log\LogBuffer.h" />
     <ClInclude Include="src\Core\Profiler.h" />
     <ClInclude Include="src\Core\ResourcePool.h" />
     <ClInclude Include="src\Core\Time.h" />
@@ -88,8 +89,19 @@
     <ClInclude Include="src\Events\Event.h" />
     <ClInclude Include="src\Events\KeyEvent.h" />
     <ClInclude Include="src\Events\MouseEvent.h" />
+    <ClInclude Include="src\Math\Transform.h" />
     <ClInclude Include="src\Platform\Window.h" />
+    <ClInclude Include="src\Renderer\Camera.h" />
+    <ClInclude Include="src\Renderer\DebugDraw.h" />
+    <ClInclude Include="src\Renderer\FlyCamera.h" />
+    <ClInclude Include="src\Renderer\Image.h" />
+    <ClInclude Include="src\Renderer\Material.h" />
     <ClInclude Include="src\Renderer\Mesh.h" />
+    <ClInclude Include="src\Renderer\Model.h" />
+    <ClInclude Include="src\Renderer\ModelLoader.h" />
+    <ClInclude Include="src\Renderer\RenderTarget.h" />
+    <ClInclude Include="src\Renderer\SceneRenderer.h" />
+    <ClInclude Include="src\Renderer\TextureLoader.h" />
     <ClInclude Include="src\RHI\CommandList.h" />
     <ClInclude Include="src\RHI\GraphicsAPI.h" />
     <ClInclude Include="src\RHI\OpenGL\GLBackend.h" />
@@ -101,6 +113,10 @@
     <ClInclude Include="src\RHI\RHITypes.h" />
     <ClInclude Include="src\RHI\ShaderCompiler.h" />
     <ClInclude Include="src\RHI\VertexLayout.h" />
+    <ClInclude Include="src\UI\DebugPanels.h" />
+    <ClInclude Include="src\UI\ImGuiLayer.h" />
+    <ClInclude Include="src\UI\ImGuiRenderer.h" />
+    <ClInclude Include="src\UI\ImGuiTextures.h" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="..\third_party\src\glad\glad.c">
@@ -143,6 +159,36 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
     </ClCompile>
+    <ClCompile Include="..\third_party\src\imgui\imgui.cpp">
+      <!-- Dear ImGui (docking). -->
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\imgui\imgui_demo.cpp">
+      <!-- Dear ImGui (docking). -->
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\imgui\imgui_draw.cpp">
+      <!-- Dear ImGui (docking). -->
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\imgui\imgui_tables.cpp">
+      <!-- Dear ImGui (docking). -->
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\imgui\imgui_widgets.cpp">
+      <!-- Dear ImGui (docking). -->
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\mikktspace\mikktspace.c">
+      <!-- MikkTSpace (tangent üretimi). -->
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+    </ClCompile>
     <ClCompile Include="src\Core\Application.cpp" />
     <ClCompile Include="src\Core\CrashHandler.cpp" />
     <ClCompile Include="src\Core\FileSystem\FileSystem.cpp" />
@@ -150,17 +196,35 @@
     <ClCompile Include="src\Core\Input\InputState.cpp" />
     <ClCompile Include="src\Core\LayerStack.cpp" />
     <ClCompile Include="src\Core\Log\Log.cpp" />
+    <ClCompile Include="src\Core\Log\LogBuffer.cpp" />
     <ClCompile Include="src\Core\Time.cpp" />
     <ClCompile Include="src\Core\UUID.cpp" />
+    <ClCompile Include="src\Math\Transform.cpp" />
     <ClCompile Include="src\Platform\Window.cpp" />
+    <ClCompile Include="src\Renderer\Camera.cpp" />
+    <ClCompile Include="src\Renderer\DebugDraw.cpp" />
+    <ClCompile Include="src\Renderer\FlyCamera.cpp" />
+    <ClCompile Include="src\Renderer\Image.cpp" />
+    <ClCompile Include="src\Renderer\Material.cpp" />
     <ClCompile Include="src\Renderer\Mesh.cpp" />
+    <ClCompile Include="src\Renderer\Model.cpp" />
+    <ClCompile Include="src\Renderer\ModelLoader.cpp" />
+    <ClCompile Include="src\Renderer\RenderTarget.cpp" />
+    <ClCompile Include="src\Renderer\SceneRenderer.cpp" />
+    <ClCompile Include="src\Renderer\TextureLoader.cpp" />
     <ClCompile Include="src\RHI\OpenGL\GLBackend.cpp" />
     <ClCompile Include="src\RHI\OpenGL\GLCommandList.cpp" />
     <ClCompile Include="src\RHI\RHIDevice.cpp" />
     <ClCompile Include="src\RHI\ShaderCompiler.cpp" />
+    <ClCompile Include="src\UI\DebugPanels.cpp" />
+    <ClCompile Include="src\UI\ImGuiLayer.cpp" />
+    <ClCompile Include="src\UI\ImGuiRenderer.cpp" />
   </ItemGroup>
   <ItemGroup>
-    <None Include="assets\shaders\Default.hlsl" />
+    <None Include="assets\shaders\Composite.hlsl" />
+    <None Include="assets\shaders\DebugLines.hlsl" />
+    <None Include="assets\shaders\ImGui.hlsl" />
+    <None Include="assets\shaders\Lit.hlsl" />
     <None Include="..\build\Catalyst.Common.props" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

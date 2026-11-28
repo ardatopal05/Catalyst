@@ -16,6 +16,7 @@ namespace Catalyst {
 	class FramebufferResizeEvent;
 	class WindowMinimizeEvent;
 	class WindowLostFocusEvent;
+	class ImGuiLayer;
 	namespace RHI { class Device; }
 
 	struct ApplicationCommandLineArgs {
@@ -41,8 +42,12 @@ namespace Catalyst {
 		// Başlangıç grafik API'si. Komut satırındaki --rhi=opengl|vulkan|d3d12 bunu geçersiz kılar.
 		// Çalışırken Application::requestGraphicsAPI ile değiştirilebilir.
 		GraphicsAPI graphicsAPI = GraphicsAPI::OpenGL;
-		// Boş değilse uygulama başlarken çalışma dizini buraya alınır (log dosyası ve project:// buna göre).
+		// Boş değilse uygulama başlarken çalışma dizini buraya alınır (log dosyası buna göre).
 		std::filesystem::path workingDirectory;
+		// project:// kökü (asset'ler, Library/ShaderCache, imgui.ini). Boşsa çalışma dizini. Faz 7'de proje sistemi.
+		std::filesystem::path projectDirectory;
+		// Dear ImGui (debug UI, ileride editör). Kapalıysa ImGui çağrıları yapılmamalı.
+		bool enableImGui = true;
 		std::filesystem::path logFile = "Catalyst.log";
 		ApplicationCommandLineArgs commandLineArgs;
 	};
@@ -51,7 +56,10 @@ namespace Catalyst {
 	// Layer'ları ekler ve run() çağırır.
 	//
 	// Başlatma sırası (ve kapanışta tersi):
-	//   çalışma dizini -> Log -> FileSystem -> Window -> RHI Device -> (Faz 3: ImGui) -> Layer'lar
+	//   çalışma dizini -> Log -> FileSystem -> Window -> RHI Device -> ImGui -> Layer'lar
+	//
+	// Bir frame: olaylar -> Device::beginFrame -> ImGui frame'i başlar -> Layer::onUpdate -> Layer::onImGuiRender
+	//   -> ImGui swapchain'e çizilir -> Device::endFrame (present) -> (istenmişse) grafik API değişimi
 	class CATALYST_API Application {
 	public:
 		explicit Application(const ApplicationSpecification& specification);
@@ -86,6 +94,8 @@ namespace Catalyst {
 		// Pencere grafik API'si değişince yeniden oluşturulur: referansını frame'ler arasında saklama.
 		Window& getWindow() { return *m_window; }
 		RHI::Device& getGraphicsDevice() { return *m_device; }
+		// enableImGui kapalıysa nullptr.
+		ImGuiLayer* getImGuiLayer() { return m_imguiLayer; }
 		const ApplicationSpecification& getSpecification() const { return m_specification; }
 		bool isRunning() const { return m_running; }
 
@@ -107,6 +117,7 @@ namespace Catalyst {
 		std::unique_ptr<Window> m_window;
 		std::unique_ptr<RHI::Device> m_device;
 		LayerStack m_layerStack;
+		ImGuiLayer* m_imguiLayer = nullptr;	// layer yığınında (overlay)
 
 		std::optional<GraphicsAPI> m_pendingGraphicsAPI;
 		bool m_running = false;

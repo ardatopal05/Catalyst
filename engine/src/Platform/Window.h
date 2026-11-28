@@ -3,12 +3,14 @@
 #include "Core/Time.h"
 #include "Events/Event.h"
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <optional>
 #include <string>
 
 struct GLFWwindow;
+struct GLFWcursor;
 
 namespace Catalyst {
 
@@ -16,6 +18,12 @@ namespace Catalyst {
 		Normal,	// görünür, serbest
 		Hidden,	// pencere üzerindeyken gizli, serbest
 		Locked	// gizli ve pencereye kilitli; sınırsız hareket (FPS kamerası)
+	};
+
+	// İşletim sisteminin standart imleç şekilleri (ImGui ve editör kullanır).
+	enum class CursorShape : uint8_t {
+		Arrow, TextInput, ResizeAll, ResizeNS, ResizeEW, ResizeNESW, ResizeNWSE, Hand, NotAllowed,
+		Count
 	};
 
 	struct WindowSpecification {
@@ -80,6 +88,11 @@ namespace Catalyst {
 
 		CursorMode getCursorMode() const { return m_cursorMode; }
 		void setCursorMode(CursorMode mode);
+		void setCursorShape(CursorShape shape);
+
+		// Pano (UTF-8).
+		std::string getClipboardText() const;
+		void setClipboardText(const std::string& text);
 
 		// İşletim sisteminin pencere tanıtıcısı (Windows: HWND). Vulkan/D3D12 swapchain'i bunu kullanır.
 		void* getNativeHandle() const;
@@ -92,6 +105,8 @@ namespace Catalyst {
 
 		GLFWwindow* m_window = nullptr;
 		CursorMode m_cursorMode = CursorMode::Normal;
+		CursorShape m_cursorShape = CursorShape::Arrow;
+		std::array<GLFWcursor*, static_cast<size_t>(CursorShape::Count)> m_cursors{};	// ilk kullanımda oluşturulur
 
 		bool m_showFrameStats = true;
 		bool m_hasFrameStats = false;	// ilk örnek gelene kadar başlıkta istatistik yok

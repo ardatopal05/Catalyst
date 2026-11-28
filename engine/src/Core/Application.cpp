@@ -8,7 +8,9 @@
 #include "Core/Time.h"
 #include "Events/ApplicationEvent.h"
 #include "Platform/Window.h"
+#include "Renderer/DebugDraw.h"
 #include "RHI/RHIDevice.h"
+#include "UI/ImGuiLayer.h"
 
 #include <chrono>
 #include <string_view>
@@ -89,7 +91,7 @@ bool Application::init() {
 	CATALYST_CORE_INFO("'{0}' başlatılıyor (grafik API: {1})", m_specification.name, toString(m_specification.graphicsAPI));
 
 	// 3) Sanal dosya sistemi
-	FileSystem::init();
+	FileSystem::init(m_specification.projectDirectory);
 
 	// 4) Pencere (API'ye özel pencere ayarlarını RHI verir)
 	WindowSpecification windowSpecification;
@@ -116,7 +118,9 @@ bool Application::init() {
 	m_device->resizeSwapchain(m_window->getFramebufferWidth(), m_window->getFramebufferHeight());
 	updateWindowGraphicsInfo();
 
-	// 6) ImGui (Faz 3)
+	// 6) ImGui (en üstte overlay: olayları ilk o görür)
+	if (m_specification.enableImGui)
+		m_imguiLayer = static_cast<ImGuiLayer*>(pushOverlay(std::make_unique<ImGuiLayer>()));
 
 	Time::reset();
 	return true;
@@ -138,6 +142,7 @@ void Application::shutdown() {
 			std::unique_ptr<Layer> layer = m_layerStack.popTop();
 			layer->onDetach();
 		}
+		m_imguiLayer = nullptr;
 		m_device.reset();
 		m_window.reset();
 		FileSystem::shutdown();
@@ -215,6 +220,9 @@ void Application::run() {
 		}
 
 		m_device->beginFrame();
+		// ImGui frame'i layer güncellemelerinden önce başlar: layer'lar onUpdate'te de ImGui'yi (ör. WantCaptureMouse) kullanabilir.
+		if (m_imguiLayer)
+			m_imguiLayer->begin(timestep.getSeconds());
 
 		// 3) Layer'ların güncellemesi (şimdilik çizim de burada). Index ile dönülür: bir layer bu sırada
 		// başka bir layer ekleyebilir.
@@ -226,15 +234,19 @@ void Application::run() {
 
 		// 4) Sahne render'ı (Faz 5: SceneRenderer)
 
-		// 5) Debug UI (Faz 3: ImGui begin/end bunun etrafında)
+		// 5) Debug UI: layer'ların ImGui pencereleri, sonra ImGui'nin swapchain'e çizimi
 		{
 			CATALYST_PROFILE_SCOPE("Layers::onImGuiRender");
 			for (size_t i = 0; i < m_layerStack.size(); ++i)
 				m_layerStack[i]->onImGuiRender();
 		}
+		if (m_imguiLayer)
+			m_imguiLayer->end(m_device->getCommandList());
 
 		// 6) Gönder + present
 		m_device->endFrame();
+		// Bu frame'in debug çizgileri çizildi (ya da çizecek kimse yoktu): birikmesinler.
+		DebugDraw::clear();
 		CATALYST_PROFILE_FRAME();
 
 		// 7) Frame sınırında: istenmişse grafik API'si değişimi / cihazın yeniden oluşturulması

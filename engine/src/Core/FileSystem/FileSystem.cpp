@@ -38,9 +38,16 @@ namespace {
 	}
 }
 
-void FileSystem::init() {
+void FileSystem::init(const std::filesystem::path& projectRoot) {
 	mount(EngineScheme, findEngineAssetRoot());
 	// TODO(Faz 7): proje sistemi geldiğinde project:// açılan projenin klasörüne bağlanacak.
+	std::error_code ec;
+	if (!projectRoot.empty() && std::filesystem::is_directory(projectRoot, ec)) {
+		mount(ProjectScheme, projectRoot);
+		return;
+	}
+	if (!projectRoot.empty())
+		CATALYST_CORE_WARN("FileSystem: proje klasörü '{0}' bulunamadı; project:// çalışma dizinine bağlanıyor.", projectRoot.string());
 	mount(ProjectScheme, std::filesystem::current_path());
 }
 

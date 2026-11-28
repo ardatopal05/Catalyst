@@ -2,24 +2,90 @@
 #include "Core/Base.h"
 #include "RHI/RHITypes.h"
 
+#include <glm/glm.hpp>
+
+#include <cfloat>
+#include <string>
+#include <vector>
+
 namespace Catalyst {
 	namespace RHI { class Device; }
 
-	// GPU'daki bir mesh: vertex + index buffer handle'ları. Geçici bir yapı: Faz 3'te glTF mesh'leri ve
-	// submesh'ler, Faz 6'da mesh asset'leri (built-in primitive'ler sabit UUID'li asset'ler olarak) gelecek.
-	// Buffer'lar RecreatePolicy::RetainInitialData ile oluşturulur: cihaz yeniden kurulunca kendiliğinden geri gelir.
+	// Standart vertex formatı (roadmap 3.4). UV'ler glTF/D3D düzeninde: v = 0 görüntünün üstü.
+	// tangent.w, bitangent'ın yönüdür: B = cross(N, T.xyz) * T.w (glTF ile aynı).
+	struct Vertex {
+		glm::vec3 position{ 0.0f };
+		glm::vec3 normal{ 0.0f, 1.0f, 0.0f };
+		glm::vec2 uv{ 0.0f };
+		glm::vec4 tangent{ 1.0f, 0.0f, 0.0f, 1.0f };
+	};
+	static_assert(sizeof(Vertex) == 48);
+
+	// Mesh'in tek materyalle çizilen parçası (glTF'te bir "primitive").
+	struct Submesh {
+		uint32_t firstIndex = 0;
+		uint32_t indexCount = 0;
+		uint32_t materialIndex = 0;	// modelin materyal listesindeki yuva
+	};
+
+	struct CATALYST_API AABB {
+		glm::vec3 min{ FLT_MAX };
+		glm::vec3 max{ -FLT_MAX };
+
+		bool isValid() const { return min.x <= max.x && min.y <= max.y && min.z <= max.z; }
+		void expand(const glm::vec3& point) { min = glm::min(min, point); max = glm::max(max, point); }
+		void expand(const AABB& other) { if (other.isValid()) { expand(other.min); expand(other.max); } }
+		glm::vec3 getCenter() const { return (min + max) * 0.5f; }
+		glm::vec3 getExtents() const { return (max - min) * 0.5f; }
+		// Dönüştürülmüş kutuyu saran eksen hizalı kutu.
+		AABB transformed(const glm::mat4& matrix) const;
+	};
+
+	// CPU'daki mesh verisi (yükleyiciler ve primitive üreticileri bunu döner; GPU'ya Mesh::create ile çıkar).
+	struct CATALYST_API MeshData {
+		std::vector<Vertex> vertices;
+		std::vector<uint32_t> indices;	// üçgen listesi, saat yönünün tersi ön yüz
+		std::vector<Submesh> submeshes;
+		AABB bounds;
+
+		void computeBounds();
+		// Tangent'ları MikkTSpace ile üretir (glTF'in tangent'sız modeller için önerdiği yöntem). Normal ve UV gerekir.
+		bool generateTangents();
+		// Düz (flat) normaller: köşeler üçgen başına ayrılır (glTF: normali olmayan modeller).
+		void generateFlatNormals();
+	};
+
+	// Built-in primitive'ler (editörde "Create -> 3D Object" menüsü; Faz 6'da sabit UUID'li built-in asset'ler).
+	// Hepsi orijinde, Y yukarı, dışa bakan normaller, tangent'lı.
+	namespace Primitives {
+		CATALYST_API MeshData triangle();									// XY düzleminde, +Z'ye bakar
+		CATALYST_API MeshData quad();										// XY düzleminde 1x1, +Z'ye bakar
+		CATALYST_API MeshData cube();										// 1x1x1
+		CATALYST_API MeshData plane(float size = 10.0f, uint32_t subdivisions = 1, float uvTiling = 1.0f);	// XZ, +Y'ye bakar
+		CATALYST_API MeshData sphere(float radius = 0.5f, uint32_t segments = 32, uint32_t rings = 16);
+		CATALYST_API MeshData capsule(float radius = 0.5f, float height = 2.0f, uint32_t segments = 32, uint32_t hemisphereRings = 8);	// Y ekseni boyunca
+	}
+
+	// GPU'daki mesh: tek vertex/index buffer + submesh listesi. Faz 6'da mesh asset'leri.
+	// recreatePolicy: primitive'ler gibi küçük mesh'ler RetainInitialData (cihaz yeniden kurulunca kendiliğinden gelir);
+	// dosyadan gelen büyük mesh'ler OwnerReuploads (sahibi yeniden yükler, bkz. Model::reupload).
 	struct CATALYST_API Mesh {
 		RHI::BufferHandle vertexBuffer;
 		RHI::BufferHandle indexBuffer;
+		uint32_t vertexCount = 0;
 		uint32_t indexCount = 0;
 		RHI::IndexType indexType = RHI::IndexType::U32;
+		std::vector<Submesh> submeshes;
+		AABB bounds;
 
-		// Built-in primitive'lerin vertex düzeni: yalnızca pozisyon.
-		static const RHI::VertexLayout& getPositionLayout();
+		bool isValid() const { return vertexBuffer.isValid() && indexBuffer.isValid(); }
 
-		// XY düzleminde, merkezi orijinde, 1x1 birimlik (saat yönünün tersine sarılmış).
-		static Mesh createTriangle(RHI::Device& device);
-		static Mesh createQuad(RHI::Device& device);
+		// Standart vertex formatının düzeni (POSITION, NORMAL, TEXCOORD0, TANGENT).
+		static const RHI::VertexLayout& getVertexLayout();
+		static Mesh create(RHI::Device& device, const MeshData& data, const std::string& name,
+			RHI::RecreatePolicy recreatePolicy = RHI::RecreatePolicy::RetainInitialData);
+		// Aynı boyuttaki veriyi yeniden yükler (OwnerReuploads). Boyut farklıysa false.
+		bool upload(RHI::Device& device, const MeshData& data) const;
 
 		void destroy(RHI::Device& device);
 	};

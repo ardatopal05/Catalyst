@@ -42,6 +42,13 @@ Dikkat:
 | DXC | 1.9.2609 (2026-09-29) | Çalışma zamanı DLL'i (x64), `LoadLibrary` ile | `include/dxc/` (`dxcapi.h`, `d3d12shader.h`, `dxcerrors.h`), `bin/dxcompiler.dll`, `bin/dxil.dll` | https://github.com/microsoft/DirectXShaderCompiler/releases/tag/v1.9.2609 (`dxc_2026_09_29.zip`). Windows SDK'daki DXC'de SPIR-V üretimi yok; GitHub sürümü şart | LLVM/NCSA (`include/dxc/LICENSE.TXT`, `ThirdPartyNotices.txt`) |
 | SPIRV-Cross | `vulkan-sdk-1.4.363.0` | Kaynak (yalnızca GLSL + reflection için gereken 6 `.cpp`) | `src/spirv_cross/` (include: `<spirv_cross/spirv_glsl.hpp>`) | https://github.com/KhronosGroup/SPIRV-Cross/releases/tag/vulkan-sdk-1.4.363.0 — **yamalı**, bkz. "Yamalar" | Apache-2.0 (`src/spirv_cross/LICENSE`) |
 | FastNoiseLite | 1.1.1 | Header-only | `include/FastNoiseLite/` | https://github.com/Auburn/FastNoiseLite | MIT (dosya başlığında) |
+| Dear ImGui | 1.93.1 (docking) | Kaynak (çekirdek 5 `.cpp`; resmi backend'ler kullanılmıyor, renderer RHI üzerinde: `engine/src/UI`) | `src/imgui/` (include: `<imgui/imgui.h>`) | https://github.com/ocornut/imgui/releases/tag/v1.93.1-docking — `IMGUI_DISABLE_OBSOLETE_FUNCTIONS` `Catalyst.Common.props`'ta | MIT (`src/imgui/LICENSE.txt`) |
+| cgltf | 1.15 | Header-only (`CGLTF_IMPLEMENTATION`: `Renderer/ModelLoader.cpp`) | `include/cgltf/` | https://github.com/jkuhlmann/cgltf/releases/tag/v1.15 | MIT (`include/cgltf/LICENSE`) |
+| MikkTSpace | `3e895b4` (master) | Kaynak (`mikktspace.c`) | `src/mikktspace/` (include: `<mikktspace/mikktspace.h>`) | https://github.com/mmikk/MikkTSpace | zlib (dosya başlığında) |
+
+Örnek modeller `third_party/` altında değil, kullanıldıkları projede durur: `sandbox/assets/models/<Model>/` (lisansı ve
+kaynağı yanındaki `LICENSE.md`/`README.md`'de). Depoya yalnızca serbest lisanslı (CC0/CC-BY) modeller girer;
+örneğin Khronos'un DamagedHelmet'i ticari kullanımı yasaklayan CC-BY-NC içerdiği için `.gitignore`'dadır.
 | DirectX 12 başlıkları | `D3D12_SDK_VERSION` 620 | Header-only | `include/d3dx12/` | Bkz. not | Bkz. not |
 
 ## Yamalar

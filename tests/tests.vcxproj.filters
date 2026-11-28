@@ -1,14 +1,20 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
     <Filter Include="Core">
-      <UniqueIdentifier>{5b0d2a41-9c2e-4f4b-8f0e-3d4f6a7b1c01}</UniqueIdentifier>
+      <UniqueIdentifier>{20a83999-15ac-5e15-8eba-eb85216f27d5}</UniqueIdentifier>
     </Filter>
     <Filter Include="Events">
-      <UniqueIdentifier>{5b0d2a41-9c2e-4f4b-8f0e-3d4f6a7b1c03}</UniqueIdentifier>
+      <UniqueIdentifier>{9142b063-a0d9-5899-8c0b-78383c5eae52}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Math">
+      <UniqueIdentifier>{eeb21244-5515-528d-8f64-d70a881bb7ff}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Renderer">
+      <UniqueIdentifier>{cbe0866f-e4c8-5696-9764-2d8ed246f911}</UniqueIdentifier>
     </Filter>
     <Filter Include="RHI">
-      <UniqueIdentifier>{5b0d2a41-9c2e-4f4b-8f0e-3d4f6a7b1c02}</UniqueIdentifier>
+      <UniqueIdentifier>{0b0c7845-c125-53fc-a83a-6e9622ba2f0b}</UniqueIdentifier>
     </Filter>
   </ItemGroup>
   <ItemGroup>
@@ -28,6 +34,9 @@
     <ClCompile Include="Core\LayerStackTests.cpp">
       <Filter>Core</Filter>
     </ClCompile>
+    <ClCompile Include="Core\LogBufferTests.cpp">
+      <Filter>Core</Filter>
+    </ClCompile>
     <ClCompile Include="Core\ResourcePoolTests.cpp">
       <Filter>Core</Filter>
     </ClCompile>
@@ -36,6 +45,27 @@
     </ClCompile>
     <ClCompile Include="Events\EventTests.cpp">
       <Filter>Events</Filter>
+    </ClCompile>
+    <ClCompile Include="Math\TransformTests.cpp">
+      <Filter>Math</Filter>
+    </ClCompile>
+    <ClCompile Include="Renderer\CameraTests.cpp">
+      <Filter>Renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="Renderer\DebugDrawTests.cpp">
+      <Filter>Renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="Renderer\ImageTests.cpp">
+      <Filter>Renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="Renderer\MeshTests.cpp">
+      <Filter>Renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="Renderer\ModelLoaderTests.cpp">
+      <Filter>Renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="RHI\RHITypesTests.cpp">
+      <Filter>RHI</Filter>
     </ClCompile>
     <ClCompile Include="RHI\ShaderCompilerTests.cpp">
       <Filter>RHI</Filter>

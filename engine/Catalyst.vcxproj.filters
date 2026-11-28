@@ -31,6 +31,9 @@
     <Filter Include="src\Events">
       <UniqueIdentifier>{8a437e4b-5f96-5f4f-9d6c-409cd7150304}</UniqueIdentifier>
     </Filter>
+    <Filter Include="src\Math">
+      <UniqueIdentifier>{82103300-1140-5e19-a034-a16b76f1af5b}</UniqueIdentifier>
+    </Filter>
     <Filter Include="src\Platform">
       <UniqueIdentifier>{2d5a72d7-3c8e-51e7-9f29-227d73108fc8}</UniqueIdentifier>
     </Filter>
@@ -42,6 +45,9 @@
     </Filter>
     <Filter Include="src\RHI\OpenGL">
       <UniqueIdentifier>{b0787c71-96d3-56f6-980a-0677c6071bfe}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\UI">
+      <UniqueIdentifier>{23141728-2cae-5383-b0e6-a70cb45593bd}</UniqueIdentifier>
     </Filter>
     <Filter Include="third_party">
       <UniqueIdentifier>{35d59556-d8e5-5e1e-9534-933f7ed58790}</UniqueIdentifier>
@@ -96,6 +102,9 @@
     <ClInclude Include="src\Core\Log\Log.h">
       <Filter>src\Core\Log</Filter>
     </ClInclude>
+    <ClInclude Include="src\Core\Log\LogBuffer.h">
+      <Filter>src\Core\Log</Filter>
+    </ClInclude>
     <ClInclude Include="src\Core\Profiler.h">
       <Filter>src\Core</Filter>
     </ClInclude>
@@ -123,10 +132,43 @@
     <ClInclude Include="src\Events\MouseEvent.h">
       <Filter>src\Events</Filter>
     </ClInclude>
+    <ClInclude Include="src\Math\Transform.h">
+      <Filter>src\Math</Filter>
+    </ClInclude>
     <ClInclude Include="src\Platform\Window.h">
       <Filter>src\Platform</Filter>
     </ClInclude>
+    <ClInclude Include="src\Renderer\Camera.h">
+      <Filter>src\Renderer</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Renderer\DebugDraw.h">
+      <Filter>src\Renderer</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Renderer\FlyCamera.h">
+      <Filter>src\Renderer</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Renderer\Image.h">
+      <Filter>src\Renderer</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Renderer\Material.h">
+      <Filter>src\Renderer</Filter>
+    </ClInclude>
     <ClInclude Include="src\Renderer\Mesh.h">
+      <Filter>src\Renderer</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Renderer\Model.h">
+      <Filter>src\Renderer</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Renderer\ModelLoader.h">
+      <Filter>src\Renderer</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Renderer\RenderTarget.h">
+      <Filter>src\Renderer</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Renderer\SceneRenderer.h">
+      <Filter>src\Renderer</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Renderer\TextureLoader.h">
       <Filter>src\Renderer</Filter>
     </ClInclude>
     <ClInclude Include="src\RHI\CommandList.h">
@@ -162,6 +204,18 @@
     <ClInclude Include="src\RHI\VertexLayout.h">
       <Filter>src\RHI</Filter>
     </ClInclude>
+    <ClInclude Include="src\UI\DebugPanels.h">
+      <Filter>src\UI</Filter>
+    </ClInclude>
+    <ClInclude Include="src\UI\ImGuiLayer.h">
+      <Filter>src\UI</Filter>
+    </ClInclude>
+    <ClInclude Include="src\UI\ImGuiRenderer.h">
+      <Filter>src\UI</Filter>
+    </ClInclude>
+    <ClInclude Include="src\UI\ImGuiTextures.h">
+      <Filter>src\UI</Filter>
+    </ClInclude>
     <ClCompile Include="src\Core\Application.cpp">
       <Filter>src\Core</Filter>
     </ClCompile>
@@ -183,16 +237,52 @@
     <ClCompile Include="src\Core\Log\Log.cpp">
       <Filter>src\Core\Log</Filter>
     </ClCompile>
+    <ClCompile Include="src\Core\Log\LogBuffer.cpp">
+      <Filter>src\Core\Log</Filter>
+    </ClCompile>
     <ClCompile Include="src\Core\Time.cpp">
       <Filter>src\Core</Filter>
     </ClCompile>
     <ClCompile Include="src\Core\UUID.cpp">
       <Filter>src\Core</Filter>
     </ClCompile>
+    <ClCompile Include="src\Math\Transform.cpp">
+      <Filter>src\Math</Filter>
+    </ClCompile>
     <ClCompile Include="src\Platform\Window.cpp">
       <Filter>src\Platform</Filter>
     </ClCompile>
+    <ClCompile Include="src\Renderer\Camera.cpp">
+      <Filter>src\Renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Renderer\DebugDraw.cpp">
+      <Filter>src\Renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Renderer\FlyCamera.cpp">
+      <Filter>src\Renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Renderer\Image.cpp">
+      <Filter>src\Renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Renderer\Material.cpp">
+      <Filter>src\Renderer</Filter>
+    </ClCompile>
     <ClCompile Include="src\Renderer\Mesh.cpp">
+      <Filter>src\Renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Renderer\Model.cpp">
+      <Filter>src\Renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Renderer\ModelLoader.cpp">
+      <Filter>src\Renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Renderer\RenderTarget.cpp">
+      <Filter>src\Renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Renderer\SceneRenderer.cpp">
+      <Filter>src\Renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Renderer\TextureLoader.cpp">
       <Filter>src\Renderer</Filter>
     </ClCompile>
     <ClCompile Include="src\RHI\OpenGL\GLBackend.cpp">
@@ -207,7 +297,25 @@
     <ClCompile Include="src\RHI\ShaderCompiler.cpp">
       <Filter>src\RHI</Filter>
     </ClCompile>
-    <None Include="assets\shaders\Default.hlsl">
+    <ClCompile Include="src\UI\DebugPanels.cpp">
+      <Filter>src\UI</Filter>
+    </ClCompile>
+    <ClCompile Include="src\UI\ImGuiLayer.cpp">
+      <Filter>src\UI</Filter>
+    </ClCompile>
+    <ClCompile Include="src\UI\ImGuiRenderer.cpp">
+      <Filter>src\UI</Filter>
+    </ClCompile>
+    <None Include="assets\shaders\Composite.hlsl">
+      <Filter>assets\shaders</Filter>
+    </None>
+    <None Include="assets\shaders\DebugLines.hlsl">
+      <Filter>assets\shaders</Filter>
+    </None>
+    <None Include="assets\shaders\ImGui.hlsl">
+      <Filter>assets\shaders</Filter>
+    </None>
+    <None Include="assets\shaders\Lit.hlsl">
       <Filter>assets\shaders</Filter>
     </None>
     <ClCompile Include="..\third_party\src\glad\glad.c">
@@ -232,6 +340,24 @@
       <Filter>third_party</Filter>
     </ClCompile>
     <ClCompile Include="..\third_party\src\spirv_cross\spirv_parser.cpp">
+      <Filter>third_party</Filter>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\imgui\imgui.cpp">
+      <Filter>third_party</Filter>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\imgui\imgui_demo.cpp">
+      <Filter>third_party</Filter>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\imgui\imgui_draw.cpp">
+      <Filter>third_party</Filter>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\imgui\imgui_tables.cpp">
+      <Filter>third_party</Filter>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\imgui\imgui_widgets.cpp">
+      <Filter>third_party</Filter>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\mikktspace\mikktspace.c">
       <Filter>third_party</Filter>
     </ClCompile>
     <None Include="..\build\Catalyst.Common.props">

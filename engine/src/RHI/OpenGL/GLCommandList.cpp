@@ -68,6 +68,11 @@ namespace {
 		const Buffer* buffer = device.getBuffer(handle);
 		return (buffer && buffer->native) ? static_cast<const GLBuffer&>(*buffer->native).id : 0;
 	}
+
+	const GLTexture* nativeTexture(const Device& device, TextureHandle handle) {
+		const Texture* texture = device.getTexture(handle);
+		return (texture && texture->native) ? static_cast<const GLTexture*>(texture->native.get()) : nullptr;
+	}
 }
 
 GLCommandList::GLCommandList(Device& device, GLBackend& backend) : m_device(device), m_backend(backend) {}
@@ -78,45 +83,123 @@ void GLCommandList::beginFrame() {
 }
 
 void GLCommandList::beginRendering(const RenderingInfo& info) {
-	for (const ColorAttachment& attachment : info.colorAttachments) {
-		if (attachment.texture.isValid()) {
-			CATALYST_CORE_ERROR("beginRendering: render target'lar Faz 3'te gelecek; şimdilik yalnızca swapchain'e çizilebilir.");
-			return;
-		}
+	m_inRendering = true;
+	m_skipPass = true;
+	++m_stats.renderPasses;
+
+	if (info.colorAttachments.size() > MaxColorAttachments) {
+		CATALYST_CORE_ERROR("beginRendering: en fazla {0} color attachment olabilir.", MaxColorAttachments);
+		return;
+	}
+	size_t textureTargets = 0;
+	for (const ColorAttachment& attachment : info.colorAttachments)
+		textureTargets += attachment.texture.isValid() ? 1 : 0;
+	const bool depthIsTexture = info.hasDepth && info.depthAttachment.texture.isValid();
+	const bool toSwapchain = textureTargets == 0 && !depthIsTexture;
+	if (!toSwapchain && (textureTargets != info.colorAttachments.size() || (info.hasDepth && !depthIsTexture))) {
+		CATALYST_CORE_ERROR("beginRendering: swapchain ve texture hedefleri aynı pass'te kullanılamaz.");
+		return;
 	}
 
-	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
-	m_targetHeight = m_backend.getSwapchainHeight();
-	const uint32_t width = m_backend.getSwapchainWidth();
+	uint32_t width = 0, height = 0;
+	GLuint framebuffer = 0;
+	m_depthHasStencil = false;
+	if (toSwapchain) {
+		width = m_backend.getSwapchainWidth();
+		height = m_backend.getSwapchainHeight();
+		m_depthHasStencil = hasStencil(m_backend.getSwapchainDepthFormat());
+		++m_stats.swapchainPasses;
+	}
+	else {
+		std::array<GLuint, MaxColorAttachments> colors{};
+		const auto resolveTarget = [&](TextureHandle handle, GLuint& id) {
+			const GLTexture* texture = nativeTexture(m_device, handle);
+			const TextureDesc* desc = m_device.getTextureDesc(handle);
+			if (!texture || !desc)
+				return false;
+			if (width == 0) {
+				width = desc->width;
+				height = desc->height;
+			}
+			else if (desc->width != width || desc->height != height) {
+				CATALYST_CORE_ERROR("beginRendering: hedeflerin boyutları farklı ('{0}' {1}x{2}, beklenen {3}x{4}).",
+					desc->debugName, desc->width, desc->height, width, height);
+				return false;
+			}
+			id = texture->id;
+			return true;
+		};
+		for (size_t i = 0; i < info.colorAttachments.size(); ++i) {
+			if (!resolveTarget(info.colorAttachments[i].texture, colors[i]))
+				return;
+		}
+		GLuint depth = 0;
+		if (depthIsTexture) {
+			if (!resolveTarget(info.depthAttachment.texture, depth))
+				return;
+			m_depthHasStencil = hasStencil(m_device.getTextureDesc(info.depthAttachment.texture)->format);
+		}
+		framebuffer = m_backend.getFramebuffer(std::span(colors.data(), info.colorAttachments.size()), depth, m_depthHasStencil);
+		if (!framebuffer)
+			return;
+	}
+
+	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
+	m_framebuffer = framebuffer;
+	m_flipY = toSwapchain;
+	m_targetHeight = height;
+	m_colorAttachmentCount = static_cast<uint32_t>(info.colorAttachments.size());
+	m_skipPass = false;
+
+	// Orijin (roadmap 2.6): render target'larda sol üst (glClipControl GL_UPPER_LEFT) -> 0. satır görüntünün üstü,
+	// Vulkan/D3D12 ile aynı; texture olarak örneklenince v = 0 üst kenar olur. Swapchain'de GL'in varsayılan
+	// framebuffer'ı sol alttan sunulduğu için GL_LOWER_LEFT kalır ve viewport/scissor y'si çevrilir.
+	const bool upperLeft = !toSwapchain;
+	if (upperLeft != m_state.upperLeftOrigin) {
+		glClipControl(upperLeft ? GL_UPPER_LEFT : GL_LOWER_LEFT, GL_ZERO_TO_ONE);
+		m_state.upperLeftOrigin = upperLeft;
+	}
+	// sRGB render target'lara yazarken linear -> sRGB kodlaması (Vulkan'da her zaman açık). Swapchain UNorm olduğu için
+	// orada kapalı: bazı sürücüler varsayılan framebuffer'ı da sRGB sayıp kodlar.
+	if (upperLeft != m_state.framebufferSRGB) {
+		setCapability(GL_FRAMEBUFFER_SRGB, upperLeft);
+		m_state.framebufferSRGB = upperLeft;
+	}
 
 	// Clear scissor'dan etkilenir: önce hedefin tamamına ayarla.
-	setViewport({ 0.0f, 0.0f, static_cast<float>(width), static_cast<float>(m_targetHeight), 0.0f, 1.0f });
-	setScissor({ 0, 0, width, m_targetHeight });
+	setViewport({ 0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height), 0.0f, 1.0f });
+	setScissor({ 0, 0, width, height });
 
-	if (!info.colorAttachments.empty() && info.colorAttachments[0].loadOp == LoadOp::Clear) {
-		const ClearColor& c = info.colorAttachments[0].clearColor;
-		const GLfloat color[4] = { c.r, c.g, c.b, c.a };
-		glClearNamedFramebufferfv(0, GL_COLOR, 0, color);
+	for (uint32_t i = 0; i < info.colorAttachments.size(); ++i) {
+		const ColorAttachment& attachment = info.colorAttachments[i];
+		if (attachment.loadOp != LoadOp::Clear)
+			continue;
+		const GLfloat color[4] = { attachment.clearColor.r, attachment.clearColor.g, attachment.clearColor.b, attachment.clearColor.a };
+		glClearNamedFramebufferfv(framebuffer, GL_COLOR, static_cast<GLint>(i), color);
 	}
-	m_depthAttachmentDiscard = false;
+	m_discardDepth = false;
 	if (info.hasDepth) {
 		if (info.depthAttachment.loadOp == LoadOp::Clear) {
 			setDepthWrite(true);	// GL'de clear, depth yazma maskesine uyar
-			const GLfloat depth = info.depthAttachment.clearDepth;
-			glClearNamedFramebufferfv(0, GL_DEPTH, 0, &depth);
+			if (m_depthHasStencil)
+				glClearNamedFramebufferfi(framebuffer, GL_DEPTH_STENCIL, 0, info.depthAttachment.clearDepth, 0);
+			else
+				glClearNamedFramebufferfv(framebuffer, GL_DEPTH, 0, &info.depthAttachment.clearDepth);
 		}
-		m_depthAttachmentDiscard = info.depthAttachment.storeOp == StoreOp::DontCare;
+		m_discardDepth = info.depthAttachment.storeOp == StoreOp::DontCare;
 	}
-	m_inRendering = true;
 }
 
 void GLCommandList::endRendering() {
 	// StoreOp::DontCare: sürücüye içeriğin artık gerekmediğini söyle (tile-based GPU'larda bant genişliği kazancı).
-	if (m_depthAttachmentDiscard) {
-		const GLenum attachment = GL_DEPTH;
-		glInvalidateNamedFramebufferData(0, 1, &attachment);
+	if (m_discardDepth && !m_skipPass) {
+		GLenum attachment = GL_DEPTH;
+		if (m_framebuffer != 0)
+			attachment = m_depthHasStencil ? GL_DEPTH_STENCIL_ATTACHMENT : GL_DEPTH_ATTACHMENT;
+		glInvalidateNamedFramebufferData(m_framebuffer, 1, &attachment);
 	}
 	m_inRendering = false;
+	m_skipPass = false;
 }
 
 void GLCommandList::setPipeline(PipelineHandle handle) {
@@ -130,6 +213,7 @@ void GLCommandList::setPipeline(PipelineHandle handle) {
 		return;	// çizimler atlanacak (shader henüz derlenemedi)
 
 	m_pipelinePushConstantSize = pipeline->pushConstantSize;
+	m_samplersDirty = !native->samplers.empty();
 	++m_stats.pipelineChanges;
 
 	if (native->program != m_boundProgram) {
@@ -155,7 +239,7 @@ void GLCommandList::applyPipelineState(const GLPipeline& pipeline) {
 	const GLenum cullFace = toGL(pipeline.rasterizer.cullMode);
 	if (cullEnabled && (force || cullFace != m_state.cullFace)) { glCullFace(cullFace); m_state.cullFace = cullFace; }
 	const GLenum frontFace = pipeline.rasterizer.frontFace == FrontFace::CounterClockwise ? GL_CCW : GL_CW;
-	if (force || frontFace != m_state.frontFace) { glFrontFace(frontFace); m_state.frontFace = frontFace; }
+	if (force || frontFace != m_state.frontFace) { m_state.frontFace = frontFace; applyFrontFace(); }
 	const GLenum polygonMode = pipeline.rasterizer.polygonMode == PolygonMode::Line ? GL_LINE : GL_FILL;
 	if (force || polygonMode != m_state.polygonMode) { glPolygonMode(GL_FRONT_AND_BACK, polygonMode); m_state.polygonMode = polygonMode; }
 
@@ -179,6 +263,13 @@ void GLCommandList::applyPipelineState(const GLPipeline& pipeline) {
 			m_state.blendOpRGB = opRGB; m_state.blendOpAlpha = opA;
 		}
 	}
+}
+
+void GLCommandList::applyFrontFace() {
+	// RHI'de yön, son görüntüde (NDC'de y yukarı) görülen sarılma yönüdür. GL, glClipControl(GL_UPPER_LEFT) ile y'yi
+	// çevirse de yüz yönünü buna göre telafi eder (denendi: render target'larda ters çevirmek küpleri içten gösterdi);
+	// bu yüzden iki orijinde de aynı değer kullanılır. Vulkan'da negatif viewport yüksekliği aynı sonucu verir (Faz 4).
+	glFrontFace(m_state.frontFace);
 }
 
 void GLCommandList::setDepthWrite(bool enabled) {
@@ -216,6 +307,22 @@ void GLCommandList::bindResourceSet(uint32_t set, ResourceSetHandle handle) {
 		CATALYST_CORE_WARN("bindResourceSet: geçersiz ResourceSetHandle.");
 		return;
 	}
+	if (set >= MaxResourceSets) {
+		CATALYST_CORE_ERROR("bindResourceSet: set {0} >= {1}", set, MaxResourceSets);
+		return;
+	}
+	m_boundSets[set] = handle;
+	m_samplersDirty = true;
+
+	for (const TextureBinding& binding : resourceSet->desc.textures) {
+		const GLTexture* texture = nativeTexture(m_device, binding.texture);
+		const GLuint id = texture ? texture->id : 0;
+		const uint32_t unit = GLSLBindings::texture(set, binding.binding);
+		if (unit < m_boundTextures.size() && m_boundTextures[unit] != id) {
+			glBindTextureUnit(unit, id);
+			m_boundTextures[unit] = id;
+		}
+	}
 	for (const BufferBinding& binding : resourceSet->desc.buffers) {
 		const Buffer* buffer = m_device.getBuffer(binding.buffer);
 		if (!buffer || !buffer->native)
@@ -241,19 +348,53 @@ void GLCommandList::pushConstantData(const void* data, uint32_t size, uint32_t o
 }
 
 void GLCommandList::setViewport(const Viewport& viewport) {
-	// RHI: sol üst köşe orijin. GL: sol alt.
-	const float y = static_cast<float>(m_targetHeight) - (viewport.y + viewport.height);
+	// RHI: sol üst köşe orijin. Render target'larda GL_UPPER_LEFT ile aynı; swapchain'de GL sol alttan sayar.
+	const float y = m_flipY ? static_cast<float>(m_targetHeight) - (viewport.y + viewport.height) : viewport.y;
 	glViewportIndexedf(0, viewport.x, y, viewport.width, viewport.height);
 	glDepthRangeIndexed(0, viewport.minDepth, viewport.maxDepth);
 }
 
 void GLCommandList::setScissor(const Rect& scissor) {
-	const GLint y = static_cast<GLint>(m_targetHeight) - (scissor.y + static_cast<GLint>(scissor.height));
+	const GLint y = m_flipY ? static_cast<GLint>(m_targetHeight) - (scissor.y + static_cast<GLint>(scissor.height)) : scissor.y;
 	glScissorIndexed(0, scissor.x, y, static_cast<GLsizei>(scissor.width), static_cast<GLsizei>(scissor.height));
 }
 
+void GLCommandList::bindSamplers() {
+	// HLSL'deki ayrı sampler'lar GL'de texture'ın birimine bağlanır (bkz. GLSLSamplerBinding).
+	for (const GLSLSamplerBinding& binding : m_pipeline->samplers) {
+		GLuint id = 0;
+		if (binding.hasSampler && binding.samplerSet < MaxResourceSets) {
+			if (const ResourceSet* resourceSet = m_device.getResourceSet(m_boundSets[binding.samplerSet])) {
+				for (const SamplerBinding& samplerBinding : resourceSet->desc.samplers) {
+					if (samplerBinding.binding != binding.samplerBinding)
+						continue;
+					const Sampler* sampler = m_device.getSampler(samplerBinding.sampler);
+					if (sampler && sampler->native)
+						id = static_cast<const GLSampler&>(*sampler->native).id;
+					break;
+				}
+			}
+		}
+		if (binding.textureUnit < m_boundSamplers.size() && m_boundSamplers[binding.textureUnit] != id) {
+			glBindSampler(binding.textureUnit, id);
+			m_boundSamplers[binding.textureUnit] = id;
+		}
+	}
+	m_samplersDirty = false;
+}
+
+void GLCommandList::onTextureDestroyed(GLuint id) {
+	for (GLuint& bound : m_boundTextures)
+		if (bound == id) bound = 0;
+}
+
+void GLCommandList::onSamplerDestroyed(GLuint id) {
+	for (GLuint& bound : m_boundSamplers)
+		if (bound == id) bound = 0;
+}
+
 bool GLCommandList::prepareDraw() {
-	if (!m_pipeline) {
+	if (!m_pipeline || m_skipPass) {
 		++m_stats.skippedDraws;
 		return false;
 	}
@@ -274,6 +415,9 @@ bool GLCommandList::prepareDraw() {
 		glVertexArrayElementBuffer(m_pipeline->vao, nativeBufferId(m_device, m_indexBuffer));
 		m_indexBufferDirty = false;
 	}
+
+	if (m_samplersDirty)
+		bindSamplers();
 
 	// Push constant'lar: frame'in upload ring'ine kopyalanır ve ayrılmış uniform binding'ine bağlanır.
 	if (m_pushConstantsDirty) {

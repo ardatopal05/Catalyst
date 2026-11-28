@@ -9,7 +9,9 @@ namespace Catalyst::RHI {
 		uint32_t drawCalls = 0;
 		uint32_t triangles = 0;
 		uint32_t pipelineChanges = 0;
-		uint32_t skippedDraws = 0;	// pipeline'ı geçersiz olduğu için atlanan çizimler (ör. shader derlenemedi)
+		uint32_t renderPasses = 0;
+		uint32_t swapchainPasses = 0;	// swapchain'e yapılan pass'ler (0 ise bu frame swapchain'e henüz çizilmedi)
+		uint32_t skippedDraws = 0;	// pipeline'ı ya da hedefi geçersiz olduğu için atlanan çizimler (ör. shader derlenemedi)
 	};
 
 	// GPU komutlarının kaydı. Arayüz "kaydet, sonra gönder" semantiğindedir (Vulkan/D3D12); OpenGL backend'i

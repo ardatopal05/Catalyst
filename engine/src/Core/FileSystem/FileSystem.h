@@ -16,7 +16,8 @@ namespace Catalyst {
 	class CATALYST_API FileSystem {
 	public:
 		// engine:// ve project:// köklerini çözer ve bağlar. Application başlatırken çağırır.
-		static void init();
+		// projectRoot boşsa (ya da yoksa) project:// çalışma dizinine bağlanır.
+		static void init(const std::filesystem::path& projectRoot = {});
 		static void shutdown();
 
 		// scheme -> kök klasör eşlemesi ekler ya da değiştirir (scheme "://" olmadan: "engine").

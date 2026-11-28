@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <format>
 
 using namespace Catalyst;
 using namespace Catalyst::RHI;
@@ -58,6 +59,8 @@ Device::~Device() {
 	m_resourceSets.clear();
 	m_pipelines.clear();
 	m_shaders.clear();
+	m_samplers.clear();
+	m_textures.clear();
 	m_buffers.clear();
 }
 
@@ -122,6 +125,114 @@ void Device::destroyBuffer(BufferHandle handle) {
 		deferDestroy(std::move(buffer->native));
 }
 
+// --- Texture ---
+
+TextureHandle Device::createTexture(const TextureDesc& inputDesc, std::span<const std::byte> mip0Data) {
+	const std::string& name = inputDesc.debugName;
+	if (inputDesc.width == 0 || inputDesc.height == 0 || inputDesc.format == Format::Unknown || inputDesc.usage == TextureUsage::None) {
+		CATALYST_CORE_ERROR("createTexture('{0}'): boyut, format ve kullanım (usage) belirtilmeli ({1}x{2}).", name, inputDesc.width, inputDesc.height);
+		return {};
+	}
+	if (isDepthFormat(inputDesc.format) && hasFlag(inputDesc.usage, TextureUsage::ColorAttachment)) {
+		CATALYST_CORE_ERROR("createTexture('{0}'): depth formatındaki texture color attachment olamaz.", name);
+		return {};
+	}
+	if (hasFlag(inputDesc.usage, TextureUsage::DepthStencilAttachment) && !isDepthFormat(inputDesc.format)) {
+		CATALYST_CORE_ERROR("createTexture('{0}'): depth attachment için depth formatı gerekli.", name);
+		return {};
+	}
+
+	TextureDesc desc = inputDesc;
+	const uint32_t fullChain = calculateMipLevels(desc.width, desc.height);
+	if (desc.mipLevels == 0) {
+		desc.mipLevels = fullChain;
+	}
+	else if (desc.mipLevels > fullChain) {
+		CATALYST_CORE_WARN("createTexture('{0}'): {1} mip seviyesi istendi, en fazla {2} olabilir.", name, desc.mipLevels, fullChain);
+		desc.mipLevels = fullChain;
+	}
+
+	const uint64_t expectedSize = static_cast<uint64_t>(desc.width) * desc.height * getFormatSize(desc.format);
+	if (!mip0Data.empty() && mip0Data.size() != expectedSize) {
+		CATALYST_CORE_ERROR("createTexture('{0}'): veri {1} bayt, {2}x{3} için {4} bayt olmalı.", name, mip0Data.size(), desc.width, desc.height, expectedSize);
+		return {};
+	}
+
+	auto texture = std::make_unique<Texture>();
+	texture->desc = desc;
+	if (desc.recreatePolicy == RecreatePolicy::RetainInitialData && !mip0Data.empty())
+		texture->retainedData.assign(mip0Data.begin(), mip0Data.end());
+	if (m_backend)
+		texture->native = m_backend->createTexture(desc, mip0Data);
+	return m_textures.add(std::move(texture));
+}
+
+void Device::updateTexture(TextureHandle handle, std::span<const std::byte> data, const TextureRegion& inputRegion, uint32_t mipLevel) {
+	Texture* texture = m_textures.resolve(handle);
+	if (!texture) {
+		CATALYST_CORE_WARN("updateTexture: geçersiz TextureHandle.");
+		return;
+	}
+	const TextureDesc& desc = texture->desc;
+	if (mipLevel >= desc.mipLevels) {
+		CATALYST_CORE_ERROR("updateTexture('{0}'): mip {1} yok ({2} seviye).", desc.debugName, mipLevel, desc.mipLevels);
+		return;
+	}
+	const uint32_t mipWidth = std::max(desc.width >> mipLevel, 1u);
+	const uint32_t mipHeight = std::max(desc.height >> mipLevel, 1u);
+	TextureRegion region = inputRegion;
+	if (region.width == 0 || region.height == 0)
+		region = { 0, 0, mipWidth, mipHeight };
+	if (region.x + region.width > mipWidth || region.y + region.height > mipHeight) {
+		CATALYST_CORE_ERROR("updateTexture('{0}'): bölge ({1},{2} {3}x{4}) mip boyutunu ({5}x{6}) aşıyor.", desc.debugName,
+			region.x, region.y, region.width, region.height, mipWidth, mipHeight);
+		return;
+	}
+	const size_t pixelSize = getFormatSize(desc.format);
+	const size_t rowSize = static_cast<size_t>(region.width) * pixelSize;
+	if (data.size() != rowSize * region.height) {
+		CATALYST_CORE_ERROR("updateTexture('{0}'): veri {1} bayt, bölge için {2} bayt olmalı.", desc.debugName, data.size(), rowSize * region.height);
+		return;
+	}
+
+	// Tutulan kopya (mip 0) güncel kalmalı: cihaz yeniden kurulunca son hali yüklensin.
+	if (mipLevel == 0 && desc.recreatePolicy == RecreatePolicy::RetainInitialData) {
+		const size_t fullRow = static_cast<size_t>(desc.width) * pixelSize;
+		texture->retainedData.resize(fullRow * desc.height);
+		for (uint32_t row = 0; row < region.height; ++row)
+			std::memcpy(texture->retainedData.data() + (region.y + row) * fullRow + region.x * pixelSize, data.data() + row * rowSize, rowSize);
+	}
+	if (texture->native)
+		m_backend->updateTexture(*texture->native, desc, mipLevel, region, data);
+}
+
+void Device::destroyTexture(TextureHandle handle) {
+	std::unique_ptr<Texture> texture = m_textures.take(handle);
+	if (texture && texture->native)
+		deferDestroy(std::move(texture->native));
+}
+
+const TextureDesc* Device::getTextureDesc(TextureHandle handle) const {
+	const Texture* texture = m_textures.resolve(handle);
+	return texture ? &texture->desc : nullptr;
+}
+
+// --- Sampler ---
+
+SamplerHandle Device::createSampler(const SamplerDesc& desc) {
+	auto sampler = std::make_unique<Sampler>();
+	sampler->desc = desc;
+	if (m_backend)
+		sampler->native = m_backend->createSampler(desc);
+	return m_samplers.add(std::move(sampler));
+}
+
+void Device::destroySampler(SamplerHandle handle) {
+	std::unique_ptr<Sampler> sampler = m_samplers.take(handle);
+	if (sampler && sampler->native)
+		deferDestroy(std::move(sampler->native));
+}
+
 // --- Shader ---
 
 ShaderHandle Device::createShader(const ShaderDesc& desc) {
@@ -152,12 +263,16 @@ bool Device::compileShader(Shader& shader) {
 	ShaderCompileResult result = m_shaderCompiler.compile(shader.sourcePath, shader.desc, m_backend->getShaderTarget());
 	if (!result.success) {
 		CATALYST_CORE_ERROR("Shader derlenemedi ({0}):\n{1}", name, result.errors);
+		shader.lastError = std::move(result.errors);
 		return false;
 	}
 
 	std::unique_ptr<NativeShader> native = m_backend->createShader(shader.desc, result.shader);
-	if (!native)
-		return false;	// backend hatayı log'ladı
+	if (!native) {
+		shader.lastError = std::format("{} backend'i shader'ı kabul etmedi (ayrıntılar log'da).", toString(m_api));
+		return false;
+	}
+	shader.lastError.clear();
 
 	if (shader.native)
 		deferDestroy(std::move(shader.native));
@@ -226,8 +341,28 @@ void Device::createPipelineNative(GraphicsPipeline& pipeline) {
 
 ResourceSetHandle Device::createResourceSet(const ResourceSetDesc& desc) {
 	for (const BufferBinding& binding : desc.buffers) {
-		if (!m_buffers.isValid(binding.buffer))
-			CATALYST_CORE_ERROR("ResourceSet '{0}': binding {1} geçersiz bir buffer'a işaret ediyor.", desc.debugName, binding.binding);
+		const Buffer* buffer = m_buffers.resolve(binding.buffer);
+		if (!buffer)
+			CATALYST_CORE_ERROR("ResourceSet '{0}': b{1} geçersiz bir buffer'a işaret ediyor.", desc.debugName, binding.binding);
+		else if (!hasFlag(buffer->desc.usage, BufferUsage::Uniform))
+			CATALYST_CORE_ERROR("ResourceSet '{0}': b{1} ('{2}') Uniform kullanımıyla oluşturulmamış.", desc.debugName, binding.binding, buffer->desc.debugName);
+		if (binding.binding >= MaxUniformBuffersPerSet)
+			CATALYST_CORE_ERROR("ResourceSet '{0}': b{1} sınırın dışında (en fazla b{2}).", desc.debugName, binding.binding, MaxUniformBuffersPerSet - 1);
+	}
+	for (const TextureBinding& binding : desc.textures) {
+		const Texture* texture = m_textures.resolve(binding.texture);
+		if (!texture)
+			CATALYST_CORE_ERROR("ResourceSet '{0}': t{1} geçersiz bir texture'a işaret ediyor.", desc.debugName, binding.binding);
+		else if (!hasFlag(texture->desc.usage, TextureUsage::Sampled))
+			CATALYST_CORE_ERROR("ResourceSet '{0}': t{1} ('{2}') Sampled kullanımıyla oluşturulmamış.", desc.debugName, binding.binding, texture->desc.debugName);
+		if (binding.binding >= MaxTexturesPerSet)
+			CATALYST_CORE_ERROR("ResourceSet '{0}': t{1} sınırın dışında (en fazla t{2}).", desc.debugName, binding.binding, MaxTexturesPerSet - 1);
+	}
+	for (const SamplerBinding& binding : desc.samplers) {
+		if (!m_samplers.isValid(binding.sampler))
+			CATALYST_CORE_ERROR("ResourceSet '{0}': s{1} geçersiz bir sampler'a işaret ediyor.", desc.debugName, binding.binding);
+		if (binding.binding >= MaxSamplersPerSet)
+			CATALYST_CORE_ERROR("ResourceSet '{0}': s{1} sınırın dışında (en fazla s{2}).", desc.debugName, binding.binding, MaxSamplersPerSet - 1);
 	}
 	auto resourceSet = std::make_unique<ResourceSet>();
 	resourceSet->desc = desc;
@@ -317,12 +452,39 @@ void Device::checkShaderHotReload() {
 		}
 	});
 
-	for (ShaderHandle shader : reloaded) {
-		m_pipelines.forEach([&](PipelineHandle, GraphicsPipeline& pipeline) {
-			if (pipeline.desc.shader == shader)
-				createPipelineNative(pipeline);
-		});
+	for (ShaderHandle shader : reloaded)
+		rebuildPipelinesUsing(shader);
+}
+
+void Device::rebuildPipelinesUsing(ShaderHandle shader) {
+	m_pipelines.forEach([&](PipelineHandle, GraphicsPipeline& pipeline) {
+		if (pipeline.desc.shader == shader)
+			createPipelineNative(pipeline);
+	});
+}
+
+bool Device::reloadShader(ShaderHandle handle) {
+	Shader* shader = m_shaders.resolve(handle);
+	if (!shader || !m_backend)
+		return false;
+	shader->lastWriteTime = lastWriteTimeOrMin(shader->sourcePath);
+	const std::string& name = displayName(shader->desc.debugName, shader->desc.path);
+	if (!compileShader(*shader)) {
+		CATALYST_CORE_ERROR("Shader yeniden derlenemedi, önceki sürüm kullanılmaya devam ediyor: {0}", name);
+		return false;
 	}
+	rebuildPipelinesUsing(handle);
+	CATALYST_CORE_INFO("Shader yeniden yüklendi: {0}", name);
+	return true;
+}
+
+std::vector<ShaderStatus> Device::getShaderStatuses() const {
+	std::vector<ShaderStatus> statuses;
+	statuses.reserve(m_shaders.size());
+	m_shaders.forEach([&](ShaderHandle handle, const Shader& shader) {
+		statuses.push_back({ handle, displayName(shader.desc.debugName, shader.desc.path), shader.desc.path, shader.native != nullptr, shader.lastError });
+	});
+	return statuses;
 }
 
 // --- Ertelenmiş silme ---
@@ -349,10 +511,12 @@ void Device::releaseBackend() {
 	m_backend->waitIdle();
 	processDeferredDestroys(true);
 
-	// Bağımlılık sırasıyla (kullananlar önce): resource set -> pipeline -> shader -> buffer.
+	// Bağımlılık sırasıyla (kullananlar önce): resource set -> pipeline -> shader -> sampler/texture/buffer.
 	m_resourceSets.forEach([](ResourceSetHandle, ResourceSet& resourceSet) { resourceSet.native.reset(); });
 	m_pipelines.forEach([](PipelineHandle, GraphicsPipeline& pipeline) { pipeline.native.reset(); });
 	m_shaders.forEach([](ShaderHandle, Shader& shader) { shader.native.reset(); });
+	m_samplers.forEach([](SamplerHandle, Sampler& sampler) { sampler.native.reset(); });
+	m_textures.forEach([](TextureHandle, Texture& texture) { texture.native.reset(); });
 	m_buffers.forEach([](BufferHandle, Buffer& buffer) { buffer.native.reset(); });
 
 	m_backend.reset();
@@ -388,12 +552,20 @@ bool Device::attachBackend(GraphicsAPI api, Window& window) {
 
 void Device::recreateAllNatives() {
 	CATALYST_PROFILE_FUNCTION();
-	size_t buffers = 0, shaders = 0, pipelines = 0, resourceSets = 0;
+	size_t buffers = 0, textures = 0, samplers = 0, shaders = 0, pipelines = 0, resourceSets = 0;
 
-	// Bağımlılık sırasıyla (kullanılanlar önce): buffer -> shader -> pipeline -> resource set.
+	// Bağımlılık sırasıyla (kullanılanlar önce): buffer/texture/sampler -> shader -> pipeline -> resource set.
 	m_buffers.forEach([&](BufferHandle, Buffer& buffer) {
 		buffer.native = m_backend->createBuffer(buffer.desc, buffer.retainedData);
 		++buffers;
+	});
+	m_textures.forEach([&](TextureHandle, Texture& texture) {
+		texture.native = m_backend->createTexture(texture.desc, texture.retainedData);
+		++textures;
+	});
+	m_samplers.forEach([&](SamplerHandle, Sampler& sampler) {
+		sampler.native = m_backend->createSampler(sampler.desc);
+		++samplers;
 	});
 	m_shaders.forEach([&](ShaderHandle, Shader& shader) {
 		compileShader(shader);
@@ -408,7 +580,7 @@ void Device::recreateAllNatives() {
 		++resourceSets;
 	});
 
-	if (buffers + shaders + pipelines + resourceSets > 0)
-		CATALYST_CORE_INFO("RHI: kaynaklar yeniden oluşturuldu ({0} buffer, {1} shader, {2} pipeline, {3} resource set)",
-			buffers, shaders, pipelines, resourceSets);
+	if (buffers + textures + samplers + shaders + pipelines + resourceSets > 0)
+		CATALYST_CORE_INFO("RHI: kaynaklar yeniden oluşturuldu ({0} buffer, {1} texture, {2} sampler, {3} shader, {4} pipeline, {5} resource set)",
+			buffers, textures, samplers, shaders, pipelines, resourceSets);
 }

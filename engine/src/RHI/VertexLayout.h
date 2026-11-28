@@ -6,7 +6,8 @@
 
 namespace Catalyst::RHI {
 	enum class ShaderDataType : uint8_t {
-		None = 0, Float, Float2, Float3, Float4, Mat3, Mat4, Int, Int2, Int3, Int4, UInt, UInt2, UInt3, UInt4
+		None = 0, Float, Float2, Float3, Float4, Mat3, Mat4, Int, Int2, Int3, Int4, UInt, UInt2, UInt3, UInt4,
+		UByte4Norm	// 4 x 8 bit işaretsiz, shader'da [0, 1] aralığında float4 (ör. RGBA8 vertex rengi)
 	};
 
 	constexpr uint32_t ShaderDataTypeSize(ShaderDataType type) {
@@ -21,6 +22,7 @@ namespace Catalyst::RHI {
 		case ShaderDataType::Int2:   case ShaderDataType::UInt2: return 4 * 2;
 		case ShaderDataType::Int3:   case ShaderDataType::UInt3: return 4 * 3;
 		case ShaderDataType::Int4:   case ShaderDataType::UInt4: return 4 * 4;
+		case ShaderDataType::UByte4Norm: return 4;
 		case ShaderDataType::None:   break;
 		}
 		return 0;
@@ -32,7 +34,7 @@ namespace Catalyst::RHI {
 		case ShaderDataType::Float: case ShaderDataType::Int: case ShaderDataType::UInt:    return 1;
 		case ShaderDataType::Float2: case ShaderDataType::Int2: case ShaderDataType::UInt2: return 2;
 		case ShaderDataType::Float3: case ShaderDataType::Int3: case ShaderDataType::UInt3: return 3;
-		case ShaderDataType::Float4: case ShaderDataType::Int4: case ShaderDataType::UInt4: return 4;
+		case ShaderDataType::Float4: case ShaderDataType::Int4: case ShaderDataType::UInt4: case ShaderDataType::UByte4Norm: return 4;
 		case ShaderDataType::Mat3: return 3;
 		case ShaderDataType::Mat4: return 4;
 		case ShaderDataType::None: break;

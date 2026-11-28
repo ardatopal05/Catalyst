@@ -52,6 +52,8 @@
       <AdditionalOptions>/utf-8 /Zc:preprocessor /Zc:__cplusplus %(AdditionalOptions)</AdditionalOptions>
       <!-- Koordinat konvansiyonu (roadmap 2.6): sağ el, derinlik 0..1. Bütün backend'ler aynı projeksiyon matrisini kullanır. -->
       <PreprocessorDefinitions>GLM_FORCE_DEPTH_ZERO_TO_ONE;GLM_FORCE_RIGHT_HANDED;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <!-- ImGui: eskimiş API'ler derlenmez (her projede aynı olmalı: ImGui yapıları başlıktaki tanımlara göre değişir). -->
+      <PreprocessorDefinitions>IMGUI_DISABLE_OBSOLETE_FUNCTIONS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <Link>
       <GenerateDebugInformation>true</GenerateDebugInformation>

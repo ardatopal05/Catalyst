@@ -1,5 +1,6 @@
 #pragma once
 #include "Core/Base.h"
+#include "Core/Log/LogBuffer.h"
 
 #include <spdlog/spdlog.h>
 #include <filesystem>
@@ -14,13 +15,17 @@ namespace Catalyst {
 		static void shutdown();
 		static bool isInitialized() { return s_coreLogger != nullptr; }
 
-		// Her iki logger'a yeni bir hedef ekler (ör. Faz 7'de editörün Console paneli).
+		// Her iki logger'a yeni bir hedef ekler.
 		static void addSink(const spdlog::sink_ptr& sink);
+
+		// Son mesajların bellekteki kopyası (debug UI'daki log konsolu bunu okur).
+		static LogBuffer& getBuffer() { return s_buffer; }
 
 		static std::shared_ptr<spdlog::logger>& getCoreLogger() { return s_coreLogger; }
 		static std::shared_ptr<spdlog::logger>& getClientLogger() { return s_clientLogger; }
 	private:
 		static std::shared_ptr<spdlog::logger> s_coreLogger, s_clientLogger;
+		static LogBuffer s_buffer;
 	};
 }
 
