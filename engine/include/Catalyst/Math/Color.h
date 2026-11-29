@@ -8,13 +8,26 @@
 namespace Catalyst {
 	// RGBA renk, bileşenler 0..1. Renk seçicilerde görünen (sRGB) değerdir; motor aydınlatma için kendisi çevirir,
 	// kullanıcının renk uzaylarıyla uğraşması gerekmez. a: opaklık (1 tamamen opak).
-	struct CATALYST_API Color {
+	struct Color {
+		// Sınıfın tamamı dışa açılmaz (başlıktaki inline/constexpr üyeler her modülde derlenir); yalnızca motorda
+		// tanımlı fonksiyonlar CATALYST_API ile.
 		float r = 1.0f, g = 1.0f, b = 1.0f, a = 1.0f;
 
 		constexpr Color() = default;
 		constexpr Color(float redValue, float greenValue, float blueValue, float alphaValue = 1.0f) : r(redValue), g(greenValue), b(blueValue), a(alphaValue) {}
 
-		static const Color white, black, gray, red, green, blue, yellow, cyan, magenta, orange, clear;
+		// Hazır renkler (DLL'den dışa açılan sınıfta her biri ayrı bildirilmeli).
+		static const Color white;
+		static const Color black;
+		static const Color gray;
+		static const Color red;
+		static const Color green;
+		static const Color blue;
+		static const Color yellow;
+		static const Color cyan;
+		static const Color magenta;
+		static const Color orange;
+		static const Color clear;
 
 		// 0xRRGGBB (ör. Color::fromHex(0xFF8800)); alfa 1.
 		static constexpr Color fromHex(uint32_t rgb) {
@@ -26,7 +39,7 @@ namespace Catalyst {
 			return { redValue / 255.0f, greenValue / 255.0f, blueValue / 255.0f, alphaValue / 255.0f };
 		}
 		// Ton (derece, 0..360), doygunluk ve parlaklık (0..1).
-		static Color fromHSV(float hueDegrees, float saturation, float value, float alpha = 1.0f);
+		CATALYST_API static Color fromHSV(float hueDegrees, float saturation, float value, float alpha = 1.0f);
 		static constexpr Color lerp(const Color& from, const Color& to, float t) {
 			const float s = Mathf::clamp01(t);
 			return { from.r + (to.r - from.r) * s, from.g + (to.g - from.g) * s, from.b + (to.b - from.b) * s, from.a + (to.a - from.a) * s };
@@ -35,7 +48,7 @@ namespace Catalyst {
 		// Aynı rengin farklı opaklıkta hali.
 		constexpr Color withAlpha(float alpha) const { return { r, g, b, alpha }; }
 		// Işığın gerçek fiziksel değeri (linear renk uzayı). Motorun iç hesapları için; kullanıcı genelde gerekmez.
-		Color toLinear() const;
+		CATALYST_API Color toLinear() const;
 
 		constexpr Color operator*(const Color& other) const { return { r * other.r, g * other.g, b * other.b, a * other.a }; }
 		constexpr Color operator*(float value) const { return { r * value, g * value, b * value, a * value }; }

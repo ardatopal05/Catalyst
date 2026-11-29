@@ -67,6 +67,7 @@
   <ItemGroup>
     <ClCompile Include="..\editor\src\Commands\CommandHistory.cpp" />
     <ClCompile Include="..\editor\src\Commands\SceneCommands.cpp" />
+    <ClCompile Include="Core\DllBoundaryTests.cpp" />
     <ClCompile Include="Editor\EditorCommandTests.cpp" />
     <ClCompile Include="main.cpp" />
     <ClCompile Include="Asset\AssetRegistryTests.cpp" />

@@ -24,7 +24,8 @@ namespace Catalyst {
 		static std::shared_ptr<spdlog::logger>& getCoreLogger() { return s_coreLogger; }
 		static std::shared_ptr<spdlog::logger>& getClientLogger() { return s_clientLogger; }
 	private:
-		static std::shared_ptr<spdlog::logger> s_coreLogger, s_clientLogger;
+		static std::shared_ptr<spdlog::logger> s_coreLogger;
+		static std::shared_ptr<spdlog::logger> s_clientLogger;
 		static LogBuffer s_buffer;
 	};
 }

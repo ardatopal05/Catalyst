@@ -78,8 +78,8 @@ namespace Catalyst::Reflection {
 	struct EnumInfo {
 		std::string name;
 		std::vector<EnumValue> values;
-		const EnumValue* find(int64_t value) const;
-		const EnumValue* find(std::string_view name) const;
+		CATALYST_API const EnumValue* find(int64_t value) const;
+		CATALYST_API const EnumValue* find(std::string_view name) const;
 	};
 
 	enum class TypeKind : uint8_t { Component, Behaviour, Struct };
@@ -89,7 +89,7 @@ namespace Catalyst::Reflection {
 		TypeKind kind = TypeKind::Struct;
 		uint32_t version = 1;	// şema sürümü: alanlar değişince artar, eski dosyalar yükseltilir (roadmap 6.2)
 		std::vector<FieldInfo> fields;
-		const FieldInfo* findField(std::string_view name) const;
+		CATALYST_API const FieldInfo* findField(std::string_view name) const;
 	};
 
 	// Aynı isimle yeniden kaydetmek öncekinin yerini alır (Faz 8: hot reload).

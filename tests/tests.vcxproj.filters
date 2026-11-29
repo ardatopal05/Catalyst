@@ -154,5 +154,8 @@
     <ClCompile Include="..\editor\src\Commands\SceneCommands.cpp">
       <Filter>..\editor\src\Commands</Filter>
     </ClCompile>
+    <ClCompile Include="Core\DllBoundaryTests.cpp">
+      <Filter>Core</Filter>
+    </ClCompile>
   </ItemGroup>
 </Project>

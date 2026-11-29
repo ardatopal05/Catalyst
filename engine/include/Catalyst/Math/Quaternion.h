@@ -7,7 +7,9 @@ namespace Catalyst {
 	// Dönüş. Doğrudan bileşenleriyle uğraşmak gerekmez: Quaternion::euler, angleAxis, lookRotation ile oluşturulur,
 	// `a * b` ile birleştirilir (önce b, sonra a uygulanır), `rotation * vector` ile bir vektörü döndürür.
 	// Açılar derecedir.
-	struct CATALYST_API Quaternion {
+	struct Quaternion {
+		// Sınıfın tamamı dışa açılmaz (başlıktaki inline/constexpr üyeler her modülde derlenir); yalnızca motorda
+		// tanımlı fonksiyonlar CATALYST_API ile.
 		float x = 0.0f, y = 0.0f, z = 0.0f, w = 1.0f;
 
 		constexpr Quaternion() = default;
@@ -16,26 +18,26 @@ namespace Catalyst {
 		static const Quaternion identity;	// dönüş yok
 
 		// axis etrafında degrees kadar (sağ el kuralı: eksen size bakarken saat yönünün tersi).
-		static Quaternion angleAxis(float degrees, const Vector3& axis);
+		CATALYST_API static Quaternion angleAxis(float degrees, const Vector3& axis);
 		// Euler açıları (derece): x eğim (pitch), y sapma (yaw), z yuvarlanma (roll). Uygulama sırası z, x, y (Unity ile aynı).
-		static Quaternion euler(float xDegrees, float yDegrees, float zDegrees);
+		CATALYST_API static Quaternion euler(float xDegrees, float yDegrees, float zDegrees);
 		static Quaternion euler(const Vector3& degrees) { return euler(degrees.x, degrees.y, degrees.z); }
 		// İleri yönü (-Z) forward'a bakan dönüş; up mümkün olduğunca yukarıda kalır.
-		static Quaternion lookRotation(const Vector3& forward, const Vector3& up = Vector3::up);
+		CATALYST_API static Quaternion lookRotation(const Vector3& forward, const Vector3& up = Vector3::up);
 		// from yönünü to yönüne çeviren en kısa dönüş.
-		static Quaternion fromToRotation(const Vector3& from, const Vector3& to);
+		CATALYST_API static Quaternion fromToRotation(const Vector3& from, const Vector3& to);
 		// Küresel ara değer (t 0..1'e sıkıştırılır).
-		static Quaternion slerp(const Quaternion& a, const Quaternion& b, float t);
+		CATALYST_API static Quaternion slerp(const Quaternion& a, const Quaternion& b, float t);
 		// from'u to'ya en fazla maxDegrees kadar döndürür (sabit açısal hızla dönmek için).
-		static Quaternion rotateTowards(const Quaternion& from, const Quaternion& to, float maxDegrees);
-		static Quaternion inverse(const Quaternion& rotation);
+		CATALYST_API static Quaternion rotateTowards(const Quaternion& from, const Quaternion& to, float maxDegrees);
+		CATALYST_API static Quaternion inverse(const Quaternion& rotation);
 		// İki dönüş arasındaki açı (derece).
-		static float angle(const Quaternion& a, const Quaternion& b);
+		CATALYST_API static float angle(const Quaternion& a, const Quaternion& b);
 		static constexpr float dot(const Quaternion& a, const Quaternion& b) { return a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w; }
 
 		// Euler açıları (derece, her biri -180..180); euler()'in tersi.
-		Vector3 getEulerAngles() const;
-		Quaternion normalized() const;
+		CATALYST_API Vector3 getEulerAngles() const;
+		CATALYST_API Quaternion normalized() const;
 
 		// Önce other, sonra bu dönüş.
 		constexpr Quaternion operator*(const Quaternion& other) const {

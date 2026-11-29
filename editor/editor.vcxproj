@@ -89,12 +89,6 @@
     <ClCompile Include="src\Panels\ViewportPanels.cpp" />
     <ClCompile Include="src\ThumbnailRenderer.cpp" />
     <ClCompile Include="src\UI\EditorUI.cpp" />
-    <ClCompile Include="..\third_party\src\imguizmo\ImGuizmo.cpp">
-      <!-- Üçüncü parti: kendi "imgui.h" include'u için ImGui klasörü; uyarıları kapalı. -->
-      <AdditionalIncludeDirectories>$(CatalystThirdPartyDir)src\imgui;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-      <WarningLevel>TurnOffAllWarnings</WarningLevel>
-      <TreatWarningAsError>false</TreatWarningAsError>
-    </ClCompile>
     <ClCompile Include="TemporaryScripts\Scripts.cpp">
       <!-- Oyun kodunun ortamı (roadmap ilke 12): include yolunda yalnızca motorun kullanıcı başlıkları. -->
       <AdditionalIncludeDirectories>$(CatalystRoot)engine\include</AdditionalIncludeDirectories>

@@ -26,6 +26,9 @@
     <!-- Tracy (Debug + Release; Dist'te kapalı). Bu define'lar Tracy başlığını include eden BÜTÜN projelerde aynı olmalı.
          ON_DEMAND: veri yalnızca profiler bağlıyken toplanır. ONLY_LOCALHOST: yalnızca 127.0.0.1'i dinler (firewall uyarısı yok). -->
     <CatalystProfilerDefines>TRACY_ENABLE;TRACY_ON_DEMAND;TRACY_ONLY_LOCALHOST</CatalystProfilerDefines>
+    <!-- Tracy istemcisi motor DLL'inde: motor dışa açar, diğerleri içeri alır. -->
+    <CatalystProfilerDefines Condition="'$(MSBuildProjectName)'=='Catalyst'">$(CatalystProfilerDefines);TRACY_EXPORTS</CatalystProfilerDefines>
+    <CatalystProfilerDefines Condition="'$(MSBuildProjectName)'!='Catalyst'">$(CatalystProfilerDefines);TRACY_IMPORTS</CatalystProfilerDefines>
   </PropertyGroup>
 
   <PropertyGroup Label="CatalystDirectories">
@@ -54,8 +57,12 @@
       <PreprocessorDefinitions>GLM_FORCE_DEPTH_ZERO_TO_ONE;GLM_FORCE_RIGHT_HANDED;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <!-- ImGui: eskimiş API'ler derlenmez (her projede aynı olmalı: ImGui yapıları başlıktaki tanımlara göre değişir). -->
       <PreprocessorDefinitions>IMGUI_DISABLE_OBSOLETE_FUNCTIONS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <!-- yaml-cpp motorun içine kaynak olarak derlenir (statik): başlıkları dllimport/dllexport kullanmasın. -->
-      <PreprocessorDefinitions>YAML_CPP_STATIC_DEFINE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <!-- Motor DLL'i (roadmap 8.1): ImGui, yaml-cpp ve Tracy motorun içine derlenir ve oradan dışa açılır. Motorun
+           dışındaki projeler bunları içeri alır (motor projesi kendi export tanımlarını yapar). Bütün modüller aynı
+           derleyici, aynı ayarlar ve aynı dinamik CRT ile derlenir: STL tipleri DLL sınırını ancak böyle güvenle geçer. -->
+      <PreprocessorDefinitions Condition="'$(MSBuildProjectName)'!='Catalyst'">IMGUI_API=__declspec(dllimport);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <!-- C4251/C4275: dışa açılan sınıfın STL üyeleri / taban sınıfı. Aynı derleyici + aynı CRT kuralıyla güvenli. -->
+      <DisableSpecificWarnings>4251;4275;%(DisableSpecificWarnings)</DisableSpecificWarnings>
     </ClCompile>
     <Link>
       <GenerateDebugInformation>true</GenerateDebugInformation>
@@ -105,10 +112,12 @@
     </Link>
   </ItemDefinitionGroup>
 
-  <!-- Çalışma zamanı DLL'leri (third_party/bin: DXC) her uygulamanın çıktı klasörüne kopyalanır. -->
+  <!-- Çalışma zamanı DLL'leri (third_party/bin: DXC) ve motorun kendisi (Catalyst.dll + .pdb) her uygulamanın çıktı
+       klasörüne kopyalanır. -->
   <Target Name="CatalystCopyRuntimeDlls" AfterTargets="Build" Condition="'$(ConfigurationType)'=='Application'">
     <ItemGroup>
       <CatalystRuntimeDll Include="$(CatalystThirdPartyDir)bin\*.dll" />
+      <CatalystRuntimeDll Include="$(CatalystRoot)bin\$(Configuration)\Catalyst\Catalyst.dll;$(CatalystRoot)bin\$(Configuration)\Catalyst\Catalyst.pdb" Condition="Exists('$(CatalystRoot)bin\$(Configuration)\Catalyst\Catalyst.dll')" />
     </ItemGroup>
     <Copy SourceFiles="@(CatalystRuntimeDll)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
   </Target>

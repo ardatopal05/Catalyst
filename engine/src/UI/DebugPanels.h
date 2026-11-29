@@ -34,6 +34,11 @@ namespace Catalyst {
 		// Son log mesajları: seviye ve metin filtresi, otomatik kaydırma, temizle/kopyala.
 		class CATALYST_API LogConsolePanel {
 		public:
+			// Kopyalanamaz: DLL'den dışa açılan sınıfta derleyici kopyalamayı da üretir ve ImGuiTextFilter'ın kopyası ImGui'nin
+			// tamamlanmamış bir tipini gerektirir.
+			LogConsolePanel() = default;
+			LogConsolePanel(const LogConsolePanel&) = delete;
+			LogConsolePanel& operator=(const LogConsolePanel&) = delete;
 			void draw(bool* open = nullptr);
 		private:
 			std::vector<LogEntry> m_entries;

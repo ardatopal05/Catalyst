@@ -13,7 +13,7 @@ namespace Catalyst {
 
 	// Bir sahnenin, bir kameradan, bir hedefe çizimi (roadmap 5.5). Aynı frame'de birden fazla görünüm çizilebilir:
 	// sandbox'ta (ileride editörde) Scene view ve Game view; Faz 7'de materyal önizlemeleri.
-	struct RenderView {
+	struct CATALYST_API RenderView {
 		const RenderTarget* target = nullptr;	// SceneRenderer::ColorFormat + DepthFormat
 		glm::mat4 view{ 1.0f };
 		glm::mat4 projection{ 1.0f };

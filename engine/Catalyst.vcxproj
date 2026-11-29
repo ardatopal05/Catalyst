@@ -23,19 +23,19 @@
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
-    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <ConfigurationType>DynamicLibrary</ConfigurationType>
     <UseDebugLibraries>true</UseDebugLibraries>
     <PlatformToolset>v143</PlatformToolset>
     <CharacterSet>Unicode</CharacterSet>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
-    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <ConfigurationType>DynamicLibrary</ConfigurationType>
     <UseDebugLibraries>false</UseDebugLibraries>
     <PlatformToolset>v143</PlatformToolset>
     <CharacterSet>Unicode</CharacterSet>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Dist|x64'" Label="Configuration">
-    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <ConfigurationType>DynamicLibrary</ConfigurationType>
     <UseDebugLibraries>false</UseDebugLibraries>
     <PlatformToolset>v143</PlatformToolset>
     <CharacterSet>Unicode</CharacterSet>
@@ -59,10 +59,13 @@
       <PreprocessorDefinitions>CATALYST_ENGINE_ASSET_DIR="$(CatalystEngineAssetDir)";%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <!-- Vulkan backend'i: fonksiyonlar volk ile çalışma zamanında yüklenir; Win32 yüzeyi. volk.c de aynı ayarlarla derlenir. -->
       <PreprocessorDefinitions>VK_NO_PROTOTYPES;VK_USE_PLATFORM_WIN32_KHR;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <!-- Motor bir DLL (roadmap 8.1): CATALYST_API, ImGui, yaml-cpp ve Tracy buradan dışa açılır; kullananlar içeri alır
+           (build/Catalyst.Common.props). -->
+      <PreprocessorDefinitions>CATALYST_BUILD_DLL;IMGUI_API=__declspec(dllexport);yaml_cpp_EXPORTS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <Lib>
+    <Link>
       <AdditionalDependencies>glfw3.lib;opengl32.lib;%(AdditionalDependencies)</AdditionalDependencies>
-    </Lib>
+    </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClInclude Include="include\Catalyst.h" />
@@ -203,6 +206,11 @@
       <!-- SPIRV-Cross (SPIR-V -> GLSL, reflection). -->
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\imguizmo\ImGuizmo.cpp">
+      <!-- ImGuizmo (editörün gizmo'ları): ImGui ile aynı DLL'de, aynı IMGUI_API ile dışa açılır. Kendi "imgui.h" include'u için ImGui klasörü. -->
+      <AdditionalIncludeDirectories>$(CatalystThirdPartyDir)src\imgui;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
     </ClCompile>
     <ClCompile Include="..\third_party\src\imgui\imgui.cpp">
       <!-- Dear ImGui (docking). -->
