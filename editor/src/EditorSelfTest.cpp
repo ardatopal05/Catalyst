@@ -159,6 +159,130 @@ void EditorSelfTest::update() {
 			return;
 		m_step = 100;
 		return;
+	// --- Bitti kriteri, ilk çalıştırma (şablondan yeni proje) ---
+	case 200: {
+		if (m_frames < 30)
+			return;
+		m_context.assets->waitForLoads();
+		UUID model = UUID::invalid();
+		for (const AssetMetadata* metadata : m_context.assets->getAssets()) {
+			if (metadata->type == AssetType::Model && metadata->hasFile() && !metadata->missing)
+				model = metadata->id;
+		}
+		// Model editör açıkken Assets'e kopyalanır (Explorer'dan sürükler gibi): dosya izleyicisinin görmesi beklenir.
+		if (!model.isValid() && m_frames < 900)
+			return;
+		check(m_context.editScene->getName() == "Main" && m_context.editScene->findByName("Ana Kamera"), "proje şablonun başlangıç sahnesiyle açılır");
+		check(model.isValid(), "Assets'e kopyalanan glTF modeli projede görünür (dosya izleyicisi)");
+		if (!model.isValid()) {
+			m_step = 100;
+			return;
+		}
+		// "Sahneye sürükle": görünümün ortasına bırakılır (sürükle-bırakın kullandığı yol).
+		const ImVec2 size = m_sceneView.getViewSize();
+		const Entity root = m_sceneView.dropAsset(m_context, model, ImVec2(size.x * 0.5f, size.y * 0.6f));
+		check(root && root.getChildCount() > 0, "model sahneye bırakılınca entity'leriyle eklenir");
+		if (!root) {
+			m_step = 100;
+			return;
+		}
+		m_root = root.getID();
+
+		// Işık ve kamera
+		const size_t count = m_context.editScene->getEntityCount();
+		const Entity lamp = Actions::createEntity(m_context, Actions::CreateKind::PointLight);
+		const Entity camera = Actions::createEntity(m_context, Actions::CreateKind::Camera);
+		check(lamp && camera && m_context.editScene->getEntityCount() == count + 2, "ışık ve kamera eklenir");
+
+		// Yerleştir (gizmo bırakılınca oluşan komut)
+		const ComponentRef transform{ "Transform" };
+		const std::string before = captureComponent(root, transform);
+		root.getTransform().position = { 1.5f, 0.0f, -1.0f };
+		root.getTransform().scale = Vector3(1.2f);
+		m_context.execute(std::make_unique<TransformsCommand>(std::vector<TransformsCommand::Change>{ { m_root, before, captureComponent(root, transform) } }));
+		check(root.getTransform().position == Vector3(1.5f, 0.0f, -1.0f), "model yerleştirilir");
+
+		// Inspector'dan değer değiştir, Ctrl+Z ile geri al
+		const ComponentRef light{ "Light" };
+		const std::string lightBefore = captureComponent(lamp, light);
+		lamp.getComponent<Light>()->intensity = 5.0f;
+		m_context.execute(std::make_unique<ComponentDataCommand>("Light", lamp.getID(), light, lightBefore, captureComponent(lamp, light)));
+		const bool changed = lamp.getComponent<Light>()->intensity == 5.0f;
+		m_context.history.undo(m_context);
+		check(changed && lamp.getComponent<Light>()->intensity == 1.0f, "Inspector'daki değişiklik Ctrl+Z ile geri alınır");
+
+		// Örnek Behaviour
+		m_context.execute(std::make_unique<AddComponentCommand>(m_root, "Rotator", true));
+		check(SceneHost::getBehaviourCount(root) == 1, "Rotator eklenir");
+
+		const bool saved = m_hooks.save && m_hooks.save();
+		check(saved && !m_context.history.isDirty(), "sahne kaydedilir");
+		m_step = 100;
+		return;
+	}
+	// --- Bitti kriteri, ikinci çalıştırma (editör kapatılıp açıldı) ---
+	case 300: {
+		if (m_frames < 30)
+			return;
+		m_context.assets->waitForLoads();
+		auto* assets = dynamic_cast<EditorAssetManager*>(m_context.assets);
+		const AssetMetadata* metadata = m_context.assets->getMetadata(m_context.sceneAsset);
+		std::string onDisk;
+		if (assets && metadata) {
+			if (const std::optional<std::string> text = FileSystem::readText(assets->getRegistry().getAbsolutePath(*metadata).string()))
+				onDisk = *text;
+		}
+		m_sceneText = SceneSerializer::serialize(*m_context.editScene);
+		// Dosyaya yazılırken sona bir satır sonu eklenir (Yaml::writeFile).
+		if (!m_sceneText.ends_with(char(10)))
+			m_sceneText.push_back(char(10));
+		if (m_sceneText != onDisk) {
+			// İlk farklı satır (teşhis için)
+			size_t line = 1, i = 0;
+			while (i < m_sceneText.size() && i < onDisk.size() && m_sceneText[i] == onDisk[i]) {
+				if (m_sceneText[i] == '\n')
+					++line;
+				++i;
+			}
+			const auto lineAt = [](const std::string& text, size_t at) {
+				const size_t begin = text.rfind('\n', at == 0 ? 0 : at - 1);
+				const size_t start = begin == std::string::npos ? 0 : begin + 1;
+				return text.substr(start, text.find('\n', start) - start);
+			};
+			CATALYST_WARN("SELFTEST: {0} / {1} bayt; {2}. satırda fark: '{3}' <> diskte '{4}'", m_sceneText.size(), onDisk.size(), line,
+				lineAt(m_sceneText, i), lineAt(onDisk, i));
+		}
+		check(!onDisk.empty() && m_sceneText == onDisk, "editör kapatılıp açılınca aynı sahne (diskteki dosyayla bayt bayt)");
+		Entity root;
+		for (const Entity entity : m_context.editScene->getRootEntities()) {
+			if (SceneHost::getBehaviourCount(entity) > 0)
+				root = entity;
+		}
+		check(root.isValid(), "Rotator'lı model sahnede");
+		if (!root || !m_hooks.play) {
+			m_step = 100;
+			return;
+		}
+		m_root = root.getID();
+		m_rotationBefore = root.getTransform().rotation;
+		m_hooks.play();
+		m_stepFrames = 0;
+		m_step = 301;
+		return;
+	}
+	case 301: {
+		if (++m_stepFrames < 30)
+			return;
+		const Entity running = m_context.runtimeScene ? m_context.runtimeScene->findByID(m_root) : Entity();
+		check(running && running.getTransform().rotation != m_rotationBefore, "Play'de Rotator çalışır (model döner)");
+		m_hooks.stop();
+		std::string afterStop = SceneSerializer::serialize(*m_context.editScene);
+		if (!afterStop.ends_with(char(10)))
+			afterStop.push_back(char(10));
+		check(!m_context.isPlaying() && afterStop == m_sceneText, "Stop'ta sahne Play öncesi halinde");
+		m_step = 100;
+		return;
+	}
 	default:
 		CATALYST_INFO("SELFTEST bitti: {0} geçti, {1} başarısız", m_passes, m_failures);
 		m_finished = true;

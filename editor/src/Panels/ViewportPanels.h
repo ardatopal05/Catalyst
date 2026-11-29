@@ -36,6 +36,9 @@ namespace Catalyst::Editor {
 		// Dünyadaki bir noktanın görünümdeki pikseli (son çizimin kamerasıyla); görünmüyorsa boş.
 		std::optional<ImVec2> worldToPixel(const Vector3& world) const;
 		ImVec2 getViewSize() const { return m_size; }
+		// Bir asset'i görünümdeki bir piksele bırakır (sürükle-bırak): model/mesh zemine yerleşir (oluşan entity döner),
+		// materyal o pikseldeki nesneye atanır, sahne açılır.
+		Entity dropAsset(EditorContext& context, UUID asset, const ImVec2& pixel);
 	private:
 		struct PickRequest {
 			uint32_t x = 0, y = 0;

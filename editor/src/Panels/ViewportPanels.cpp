@@ -356,17 +356,25 @@ void SceneViewPanel::handleDrop(EditorContext& context, const ImVec2& imageMin) 
 	if (!ImGui::BeginDragDropTarget())
 		return;
 	const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(Gui::AssetPayload);
-	if (payload && payload->DataSize >= static_cast<int>(sizeof(uint64_t)) && context.assets) {
+	if (payload && payload->DataSize >= static_cast<int>(sizeof(uint64_t))) {
 		uint64_t raw = 0;
 		std::memcpy(&raw, payload->Data, sizeof(raw));
-		const AssetMetadata* metadata = context.assets->getMetadata(UUID(raw));
-		const ImVec2 pixel(ImGui::GetMousePos().x - imageMin.x, ImGui::GetMousePos().y - imageMin.y);
+		dropAsset(context, UUID(raw), ImVec2(ImGui::GetMousePos().x - imageMin.x, ImGui::GetMousePos().y - imageMin.y));
+	}
+	ImGui::EndDragDropTarget();
+}
+
+Entity SceneViewPanel::dropAsset(EditorContext& context, UUID asset, const ImVec2& pixel) {
+	Entity created;
+	const AssetMetadata* metadata = context.assets ? context.assets->getMetadata(asset) : nullptr;
+	{
 		if (metadata && context.isEditing()) {
 			switch (metadata->type) {
 			case AssetType::Model:
 				if (const Entity root = instantiateModel(*context.assets, *context.editScene, metadata->id)) {
 					root.getTransform().position = groundPoint(pixel);
 					context.execute(EntityPresenceCommand::created("Model ekle: " + metadata->name, { root }));
+					created = root;
 				}
 				break;
 			case AssetType::Mesh: {
@@ -374,6 +382,7 @@ void SceneViewPanel::handleDrop(EditorContext& context, const ImVec2& imageMin) 
 				entity.addComponent<MeshRenderer>().mesh = Mesh(metadata->id);
 				entity.getTransform().position = groundPoint(pixel);
 				context.execute(EntityPresenceCommand::created("Mesh ekle: " + metadata->name, { entity }));
+				created = entity;
 				break;
 			}
 			case AssetType::Material:
@@ -393,7 +402,7 @@ void SceneViewPanel::handleDrop(EditorContext& context, const ImVec2& imageMin) 
 			}
 		}
 	}
-	ImGui::EndDragDropTarget();
+	return created;
 }
 
 void SceneViewPanel::drawToolbar(EditorContext& context) {

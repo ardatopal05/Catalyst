@@ -1,0 +1,52 @@
+# Catalyst sahnesi
+formatVersion: 1
+name: "Main"
+environment:
+  ambientColor: [0.42, 0.46, 0.52, 1]
+  ambientIntensity: 0.35
+entities:
+  - id: "5E0C0A10A0000001"
+    name: "Ana Kamera"
+    tag: ""
+    active: true
+    components:
+      Transform:
+        position: [0, 2.2, 9]
+        rotation: [-0.1045285, 0, 0, 0.9945219]
+        scale: [1, 1, 1]
+      Camera:
+        projection: Perspective
+        fieldOfView: 60
+        orthographicSize: 5
+        nearClip: 0.1
+        farClip: 1000
+        primary: true
+        backgroundColor: [0.36, 0.42, 0.5, 1]
+  - id: "5E0C0A10A0000002"
+    name: "Güneş"
+    tag: ""
+    active: true
+    components:
+      Transform:
+        position: [0, 4, 0]
+        rotation: [-0.4082179, -0.2345697, -0.1093817, 0.8754261]
+        scale: [1, 1, 1]
+      Light:
+        type: Directional
+        color: [1, 0.96, 0.88, 1]
+        intensity: 2
+        range: 10
+        spotAngle: 30
+  - id: "5E0C0A10A0000003"
+    name: "Zemin"
+    tag: ""
+    active: true
+    components:
+      Transform:
+        position: [0, 0, 0]
+        rotation: [0, 0, 0, 1]
+        scale: [2, 2, 2]
+      MeshRenderer:
+        mesh: "CA7A11570000B004"
+        materials: []
+        enabled: true

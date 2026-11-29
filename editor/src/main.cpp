@@ -1,6 +1,8 @@
 #include <Catalyst.h>
 
 #include "EditorLayer.h"
+#include "EditorPreferences.h"
+#include "Hub/HubLayer.h"
 
 #include <filesystem>
 #include <string_view>
@@ -9,21 +11,58 @@ using namespace Catalyst;
 
 // Catalyst Editor (roadmap Faz 7).
 //
+//   CatalystEditor.exe                                   Hub: son projeler, yeni proje, proje aç
 //   CatalystEditor.exe --project <klasör ya da .cproject> [--rhi=opengl|vulkan]
-//
-// Proje verilmezse (Hub Faz 7'nin sonunda gelecek) geliştirme projesi olarak sandbox açılır.
+//   CatalystEditor.exe --new-project <klasör> [--template Empty3D]   (geliştirme/test: şablondan oluşturup açar)
+namespace {
+	int runHub(const ApplicationCommandLineArgs& args) {
+		// Hub'ın kendi küçük "projesi": pencere düzeni ve log'u kullanıcı klasöründe.
+		const std::filesystem::path directory = Editor::EditorPreferences::getDirectory() / "Hub";
+		std::error_code ec;
+		std::filesystem::create_directories(directory / "Assets", ec);
+		ApplicationSpecification specification;
+		specification.name = "Catalyst Hub";
+		specification.windowWidth = 1100;
+		specification.windowHeight = 640;
+		specification.projectDirectory = directory;
+		specification.assetDirectory = "Assets";
+		specification.imguiIniFile = "project://Hub.ini";
+		specification.logFile = directory / "Hub.log";
+		specification.commandLineArgs = args;
+		Application app(specification);
+		app.emplaceLayer<Editor::HubLayer>(std::filesystem::path(CATALYST_EDITOR_RESOURCES_DIR), std::filesystem::path(CATALYST_EDITOR_TEMPLATES_DIR));
+		app.run();
+		return 0;
+	}
+}
+
 int main(int argc, char** argv) {
 	const ApplicationCommandLineArgs args{ argc, argv };
-	std::filesystem::path projectPath;
+	std::filesystem::path projectPath, newProject;
+	std::string templateName = "Empty3D";
 	for (int i = 1; i < argc; ++i) {
 		const std::string_view argument = args[i];
 		if (argument == "--project" && i + 1 < argc)
 			projectPath = args[++i];
 		else if (argument.starts_with("--project="))
 			projectPath = std::filesystem::path(argument.substr(std::string_view("--project=").size()));
+		else if (argument == "--new-project" && i + 1 < argc)
+			newProject = args[++i];
+		else if (argument == "--template" && i + 1 < argc)
+			templateName = args[++i];
+	}
+	if (!newProject.empty()) {
+		std::string error;
+		const std::optional<Project> created = Editor::createProjectFromTemplate(newProject.parent_path(), newProject.filename().string(),
+			std::filesystem::path(CATALYST_EDITOR_TEMPLATES_DIR) / templateName, &error);
+		if (!created) {
+			std::fprintf(stderr, "Proje oluşturulamadı (%s): %s\n", newProject.string().c_str(), error.c_str());
+			return 1;
+		}
+		projectPath = created->getFilePath();
 	}
 	if (projectPath.empty())
-		projectPath = CATALYST_EDITOR_DEFAULT_PROJECT;
+		return runHub(args);
 
 	std::string error;
 	std::optional<Project> project = Project::load(projectPath, &error);

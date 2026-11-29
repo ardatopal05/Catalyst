@@ -1,0 +1,6 @@
+# Catalyst projesi
+formatVersion: 1
+name: "Empty3D"
+assets: "Assets"
+startScene: "5E0C0A10A0000100"
+graphicsAPI: OpenGL

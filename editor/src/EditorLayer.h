@@ -1,11 +1,13 @@
 #pragma once
 #include "EditorContext.h"
+#include "EditorPreferences.h"
 #include "EditorSelfTest.h"
 #include "Panels/ConsolePanel.h"
 #include "Panels/ContentBrowserPanel.h"
 #include "Panels/HierarchyPanel.h"
 #include "Panels/InspectorPanel.h"
 #include "Panels/LightingPanel.h"
+#include "Panels/SettingsWindows.h"
 #include "Panels/ViewportPanels.h"
 #include "UI/DebugPanels.h"
 
@@ -69,6 +71,9 @@ namespace Catalyst::Editor {
 		ConsolePanel m_console;
 		ContentBrowserPanel m_contentBrowser;
 		LightingPanel m_lighting;
+		EditorPreferences m_preferences;
+		ProjectSettingsWindow m_projectSettings;
+		PreferencesWindow m_preferencesWindow{ m_preferences, m_console.clearOnPlay };
 		UI::StatsPanel m_stats;
 		bool m_showStats = false;
 		bool m_showImGuiDemo = false;

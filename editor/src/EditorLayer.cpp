@@ -35,8 +35,13 @@ EditorLayer::EditorLayer(Project project, std::filesystem::path resources) : Lay
 
 void EditorLayer::onAttach() {
 	Application& app = Application::get();
-	Gui::loadFonts(m_resources, 1.0f);
-	Gui::applyTheme(1.0f);
+	// Kullanıcının tercihleri (arayüz ölçeği vb.); proje Hub'ın son projeler listesine girer.
+	m_preferences = EditorPreferences::load();
+	m_preferences.addRecent(m_context.project);
+	m_preferences.save();
+	m_console.clearOnPlay = m_preferences.clearConsoleOnPlay;
+	Gui::loadFonts(m_resources, m_preferences.uiScale);
+	Gui::applyTheme(m_preferences.uiScale);
 	ImGui::GetIO().ConfigWindowsMoveFromTitleBarOnly = true;
 	// ImGui ilk kez oluşturulan pencereye odaklanır ve odaklanan pencere dock'unda öne geçer (en son oluşturulan
 	// Işıklandırma). Açılışta asıl paneller öne alınır.
@@ -55,8 +60,16 @@ void EditorLayer::onAttach() {
 #ifndef CATALYST_DIST
 	const ApplicationCommandLineArgs& args = app.getSpecification().commandLineArgs;
 	for (int i = 1; i < args.count; ++i) {
-		if (std::string_view(args[i]) == "--self-test")
-			m_selfTest = std::make_unique<EditorSelfTest>(m_context, m_sceneView, m_contentBrowser);
+		const std::string_view argument = args[i];
+		if (!argument.starts_with("--self-test"))
+			continue;
+		const EditorSelfTest::Mode mode = argument == "--self-test=workflow" ? EditorSelfTest::Mode::Workflow
+			: argument == "--self-test=reopen" ? EditorSelfTest::Mode::Reopen : EditorSelfTest::Mode::Basic;
+		EditorSelfTest::Hooks hooks;
+		hooks.save = [this] { return saveScene(); };
+		hooks.play = [this] { play(); };
+		hooks.stop = [this] { stop(); };
+		m_selfTest = std::make_unique<EditorSelfTest>(m_context, m_sceneView, m_contentBrowser, mode, std::move(hooks));
 	}
 #endif
 	CATALYST_INFO("Proje açıldı: {0} ({1})", settings.name, m_context.project.getRoot().string());
@@ -350,6 +363,8 @@ void EditorLayer::onImGuiRender() {
 	m_console.onImGuiRender(m_context);
 	m_contentBrowser.onImGuiRender(m_context);
 	m_lighting.onImGuiRender(m_context);
+	m_projectSettings.onImGuiRender(m_context);
+	m_preferencesWindow.onImGuiRender(m_context);
 	if (m_showStats)
 		m_stats.draw(Application::get().getGraphicsDevice(), &m_showStats);
 	if (m_showImGuiDemo)
@@ -455,6 +470,9 @@ void EditorLayer::drawMenuBar() {
 		ImGui::Separator();
 		if (ImGui::MenuItem(ICON_FA_LOCATION_CROSSHAIRS "  Seçime odaklan", "F", false, hasSelection))
 			m_context.focusRequested = true;
+		ImGui::Separator();
+		ImGui::MenuItem(m_projectSettings.getTitle(), nullptr, &m_projectSettings.open);
+		ImGui::MenuItem(m_preferencesWindow.getTitle(), nullptr, &m_preferencesWindow.open);
 		ImGui::EndMenu();
 	}
 	if (ImGui::BeginMenu("Nesne")) {
