@@ -30,8 +30,20 @@ namespace Catalyst {
 
 		// Kimliği verilen entity (sahne dosyası yüklenirken). Kimlik sahnede varsa geçersiz entity döner.
 		static Entity createEntity(Scene& scene, UUID id, std::string_view name, Entity parent);
-		// Tipi isimle bilinen bir Behaviour ekler (sahne dosyası, ileride editör). Oyun çalışıyorsa onCreate çağrılır.
+		// Kardeşler arasındaki sıra (köklerde sahnenin kök listesi; Hierarchy'de görünen sıra). Editör: sürükle-bırak ile
+		// sıralama, silme ya da taşıma geri alınınca entity'yi eski yerine koyma. Fazla büyük index sona koyar.
+		static size_t getSiblingIndex(Entity entity);
+		static void setSiblingIndex(Entity entity, size_t index);
+
+		// Tipi isimle bilinen bir Behaviour ekler (sahne dosyası, editör). Oyun çalışıyorsa onCreate çağrılır.
 		static Behaviour& addBehaviour(Entity entity, const Detail::BehaviourType& type) { return entity.addBehaviour(type); }
+		// Entity'nin Behaviour'ları eklenme sırasıyla (editör: Inspector, undo). Kaldırılmayı bekleyenler nullptr.
+		static size_t getBehaviourCount(Entity entity) { return entity.getBehaviourCount(); }
+		static Behaviour* getBehaviour(Entity entity, size_t index) { return entity.getBehaviour(index); }
+		static const Detail::BehaviourType* getBehaviourType(Entity entity, size_t index);
+		static void removeBehaviour(Entity entity, size_t index);
+		// Behaviour'un sırasını değiştirir (Inspector'da sürükleme, kaldırmayı geri alma).
+		static void moveBehaviour(Entity entity, size_t from, size_t to);
 
 		// Bütün entity'leri, bileşenleri, hiyerarşiyi ve UUID'leri koruyarak bağımsız bir kopya. Behaviour'lar
 		// kopyalanır (alanlarıyla) ama kopyada henüz hiçbiri başlamamıştır.

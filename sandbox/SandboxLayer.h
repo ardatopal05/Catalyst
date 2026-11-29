@@ -77,4 +77,7 @@ private:
 
 	double m_stressAccumulatedMs = 0.0;
 	uint32_t m_stressFrames = 0;
+	// --log-frame-stats: frame istatistikleri (aşamalarıyla) iki saniyede bir log'a; performans ölçüm betikleri için.
+	bool m_logFrameStats = false;
+	float m_frameStatsLogTimer = 0.0f;
 };

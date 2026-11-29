@@ -11,6 +11,19 @@ namespace Catalyst {
 		float averageFrameTimeMs = 0.0f;	// aralıktaki ortalama frame süresi
 		float minFrameTimeMs = 0.0f;
 		float maxFrameTimeMs = 0.0f;		// takılmaları (spike) gösterir; ortalama bunları gizler
+
+		// Frame'in aşamaları (aralıktaki ortalama, ms). Darboğazı gösterir: bekleme büyükse GPU (ya da vsync) yetişemiyor;
+		// CPU işi frame süresine yakınsa motor/sürücü CPU'da yetişemiyor.
+		float waitMs = 0.0f;		// GPU'nun önceki frame'leri bitirmesini ve swapchain görüntüsünü bekleme
+		float cpuMs = 0.0f;			// güncelleme + çizim kaydı + UI (OpenGL'de sürücü çağrıları da burada)
+		float submitMs = 0.0f;		// gönderme + present
+	};
+
+	// Tek bir frame'in aşama süreleri (saniye); Application ölçer.
+	struct FramePhases {
+		float waitSeconds = 0.0f;
+		float cpuSeconds = 0.0f;
+		float submitSeconds = 0.0f;
 	};
 
 	// Frame sürelerini toplayıp her örnekleme aralığında (varsayılan 0.5 sn) bir FrameStats üretir.
@@ -21,12 +34,13 @@ namespace Catalyst {
 
 		// Bir frame'in süresini (saniye, sınırlanmamış) ekler. Örnekleme aralığı dolduysa
 		// istatistikleri günceller ve true döner.
-		bool addFrame(float frameTimeSeconds);
+		bool addFrame(float frameTimeSeconds, const FramePhases& phases = {});
 		const FrameStats& getStats() const { return m_stats; }
 		void reset();
 	private:
 		float m_sampleInterval;
 		float m_accumulatedTime = 0.0f;
+		FramePhases m_accumulatedPhases;
 		uint32_t m_frameCount = 0;
 		float m_minFrameTime = 0.0f;
 		float m_maxFrameTime = 0.0f;

@@ -141,7 +141,7 @@ void ImGuiLayer::onAttach() {
 	io.BackendFlags |= ImGuiBackendFlags_HasMouseCursors | ImGuiBackendFlags_RendererHasVtxOffset | ImGuiBackendFlags_RendererHasTextures;
 
 	// Pencere düzeni projeyle birlikte saklanır (git'e girmez; editörün varsayılan düzeni Faz 7'de).
-	m_iniPath = FileSystem::resolve("project://imgui.ini").string();
+	m_iniPath = FileSystem::resolve(Application::get().getSpecification().imguiIniFile).string();
 	io.IniFilename = m_iniPath.c_str();
 
 	// Pano: pencere grafik API'si değişince yeniden oluşturulduğu için her çağrıda güncel pencere kullanılır.

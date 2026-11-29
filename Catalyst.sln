@@ -7,6 +7,8 @@ Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "Catalyst", "engine\Catalyst
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "sandbox", "sandbox\sandbox.vcxproj", "{1CE4A58C-FD18-4C09-B14F-BD26F3ECD554}"
 EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "editor", "editor\editor.vcxproj", "{8F3C2A61-5D7E-4B09-A2C4-6E1F9B7D3A52}"
+EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "tests", "tests\tests.vcxproj", "{12255231-4DA1-4A55-B511-07F6AFE06703}"
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "ShaderCompiler", "tools\ShaderCompiler\ShaderCompiler.vcxproj", "{C3703DF7-F705-415E-97DB-46D01213CA85}"
@@ -52,6 +54,12 @@ Global
 		{4E2B7C91-8D3A-4F6E-B15C-7A9D2E0F3C48}.Release|x64.Build.0 = Release|x64
 		{4E2B7C91-8D3A-4F6E-B15C-7A9D2E0F3C48}.Dist|x64.ActiveCfg = Dist|x64
 		{4E2B7C91-8D3A-4F6E-B15C-7A9D2E0F3C48}.Dist|x64.Build.0 = Dist|x64
+		{8F3C2A61-5D7E-4B09-A2C4-6E1F9B7D3A52}.Debug|x64.ActiveCfg = Debug|x64
+		{8F3C2A61-5D7E-4B09-A2C4-6E1F9B7D3A52}.Debug|x64.Build.0 = Debug|x64
+		{8F3C2A61-5D7E-4B09-A2C4-6E1F9B7D3A52}.Release|x64.ActiveCfg = Release|x64
+		{8F3C2A61-5D7E-4B09-A2C4-6E1F9B7D3A52}.Release|x64.Build.0 = Release|x64
+		{8F3C2A61-5D7E-4B09-A2C4-6E1F9B7D3A52}.Dist|x64.ActiveCfg = Dist|x64
+		{8F3C2A61-5D7E-4B09-A2C4-6E1F9B7D3A52}.Dist|x64.Build.0 = Dist|x64
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

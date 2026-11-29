@@ -5,6 +5,7 @@
 #include "Scene/ComponentRegistry.h"
 #include "Scene/SceneHost.h"
 
+#include <algorithm>
 #include <functional>
 #include <iterator>
 #include <unordered_map>
@@ -261,6 +262,56 @@ Entity SceneHost::createEntity(Scene& scene, UUID id, std::string_view name, Ent
 	const entt::entity entity = createEntityRecord(data, id, name);
 	attachToParent(data, entity, parent.isValid() && parent.getScene() == &scene ? getHandle(parent) : entt::null);
 	return makeEntity(scene, entity);
+}
+
+const Detail::BehaviourType* SceneHost::getBehaviourType(Entity entity, size_t index) {
+	if (!entity)
+		return nullptr;
+	const ScriptComponent* scripts = getRegistry(*entity.getScene()).try_get<ScriptComponent>(getHandle(entity));
+	return scripts && index < scripts->scripts.size() ? scripts->scripts[index].type : nullptr;
+}
+
+void SceneHost::removeBehaviour(Entity entity, size_t index) {
+	if (Behaviour* behaviour = entity.getBehaviour(index))
+		entity.removeBehaviour(*behaviour);
+}
+
+void SceneHost::moveBehaviour(Entity entity, size_t from, size_t to) {
+	if (!entity)
+		return;
+	ScriptComponent* scripts = getRegistry(*entity.getScene()).try_get<ScriptComponent>(getHandle(entity));
+	if (!scripts || from >= scripts->scripts.size() || from == to)
+		return;
+	to = std::min(to, scripts->scripts.size() - 1);
+	auto& list = scripts->scripts;
+	if (from < to)
+		std::rotate(list.begin() + static_cast<ptrdiff_t>(from), list.begin() + static_cast<ptrdiff_t>(from) + 1, list.begin() + static_cast<ptrdiff_t>(to) + 1);
+	else
+		std::rotate(list.begin() + static_cast<ptrdiff_t>(to), list.begin() + static_cast<ptrdiff_t>(from), list.begin() + static_cast<ptrdiff_t>(from) + 1);
+}
+
+size_t SceneHost::getSiblingIndex(Entity entity) {
+	if (!entity)
+		return 0;
+	const entt::registry& registry = getRegistry(*entity.getScene());
+	size_t index = 0;
+	for (entt::entity sibling = registry.get<RelationshipComponent>(getHandle(entity)).previousSibling; sibling != entt::null;
+		sibling = registry.get<RelationshipComponent>(sibling).previousSibling)
+		++index;
+	return index;
+}
+
+void SceneHost::setSiblingIndex(Entity entity, size_t index) {
+	if (!entity || getSiblingIndex(entity) == index)
+		return;
+	SceneData& data = getData(*entity.getScene());
+	const entt::entity handle = getHandle(entity);
+	const entt::entity parent = data.registry.get<RelationshipComponent>(handle).parent;
+	detachFromParent(data, handle);
+	entt::entity before = parent != entt::null ? data.registry.get<RelationshipComponent>(parent).firstChild : data.firstRoot;
+	for (size_t i = 0; i < index && before != entt::null; ++i)
+		before = data.registry.get<RelationshipComponent>(before).nextSibling;
+	insertBeforeSibling(data, handle, parent, before);
 }
 
 void SceneHost::bindTransform(Transform& transform, Scene& scene, entt::entity entity) {

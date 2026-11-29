@@ -113,6 +113,8 @@ namespace Catalyst {
 
 	// child'ı parent'ın (null: sahnenin kökü) çocuk listesinin sonuna ekler. child hiçbir listede olmamalı.
 	void attachToParent(SceneData& data, entt::entity child, entt::entity parent);
+	// child'ı parent'ın çocuk listesinde before'un önüne ekler (before null ise sona). child hiçbir listede olmamalı.
+	void insertBeforeSibling(SceneData& data, entt::entity child, entt::entity parent, entt::entity before);
 	// child'ı bulunduğu listeden çıkarır (parent'ı null olur).
 	void detachFromParent(SceneData& data, entt::entity child);
 	bool isDescendantOf(const entt::registry& registry, entt::entity entity, entt::entity ancestor);

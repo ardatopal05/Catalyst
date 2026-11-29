@@ -61,6 +61,9 @@ void StatsPanel::draw(RHI::Device& device, bool* open) {
 	const FrameStats& frame = getFrameStats();
 	ImGui::Text("%.0f FPS   %.2f ms", frame.fps, frame.averageFrameTimeMs);
 	ImGui::TextDisabled("min %.2f ms, maks %.2f ms (yarım saniyelik pencere)", frame.minFrameTimeMs, frame.maxFrameTimeMs);
+	ImGui::Text("CPU %.2f ms | GPU bekleme %.2f ms | gönderme %.2f ms", frame.cpuMs, frame.waitMs, frame.submitMs);
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("GPU bekleme büyükse darboğaz GPU (ya da vsync); CPU frame süresine yakınsa darboğaz CPU.");
 
 	const float maxTime = *std::max_element(m_frameTimes.begin(), m_frameTimes.end());
 	const std::string overlay = std::format("frame süresi (maks {:.1f} ms)", maxTime);
@@ -339,7 +342,7 @@ void SceneHierarchyPanel::drawInspector(Entity entity) {
 	}
 	if (Light* light = entity.getComponent<Light>(); light && ImGui::CollapsingHeader("Light", ImGuiTreeNodeFlags_DefaultOpen)) {
 		int type = static_cast<int>(light->type);
-		if (ImGui::Combo("Tür", &type, "Directional Point Spot "))
+		if (ImGui::Combo("Tür", &type, "Directional\0Point\0Spot\0"))
 			light->type = static_cast<LightType>(type);
 		ImGui::ColorEdit3("Renk", &light->color.r);
 		ImGui::SliderFloat("Yoğunluk", &light->intensity, 0.0f, 10.0f, "%.2f");

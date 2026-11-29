@@ -124,6 +124,7 @@
     <ClInclude Include="src\Platform\FileWatcher.h" />
     <ClInclude Include="src\Platform\ProcessMemory.h" />
     <ClInclude Include="src\Platform\Window.h" />
+    <ClInclude Include="src\Project\Project.h" />
     <ClInclude Include="src\Reflection\BuiltinTypes.h" />
     <ClInclude Include="src\Renderer\DebugDraw.h" />
     <ClInclude Include="src\Renderer\FlyCamera.h" />
@@ -412,6 +413,7 @@
     <ClCompile Include="src\Platform\FileWatcher.cpp" />
     <ClCompile Include="src\Platform\ProcessMemory.cpp" />
     <ClCompile Include="src\Platform\Window.cpp" />
+    <ClCompile Include="src\Project\Project.cpp" />
     <ClCompile Include="src\Reflection\BuiltinTypes.cpp" />
     <ClCompile Include="src\Reflection\TypeRegistry.cpp" />
     <ClCompile Include="src\Renderer\DebugDraw.cpp" />

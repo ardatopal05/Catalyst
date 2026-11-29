@@ -211,4 +211,62 @@ entities:
 		CHECK_FALSE(error.empty());
 		CHECK_FALSE(SceneSerializer::deserialize(scene, "formatVersion: 99\n", &error));
 	}
+
+	TEST_CASE("entity alt ağacı kopyalanır: yeni kimlikler, iç referanslar kopyalara bağlanır") {
+		registerTypes();
+		Scene scene("Kale");
+		buildScene(scene);
+		const Entity platform = scene.findByName("Platform");
+		const Entity box = platform.getChild(0);
+		const Entity lamp = scene.findByName("Lamba");
+		const size_t before = scene.getEntityCount();
+
+		const std::string text = SceneSerializer::serializeEntities(scene, std::vector<Entity>{ platform });
+		SceneSerializer::EntityReadOptions options;
+		options.overrideParent = true;
+		options.parent = lamp;
+		std::string error;
+		const std::vector<Entity> roots = SceneSerializer::deserializeEntities(scene, text, options, &error);
+		INFO(error);
+		REQUIRE(roots.size() == 1);
+		const Entity copy = roots[0];
+		CHECK(scene.getEntityCount() == before + 3);	// Platform + Kutu + Gizli
+		CHECK(copy.getID() != platform.getID());
+		CHECK(copy.getName() == "Platform");
+		CHECK(copy.getParent() == lamp);
+		const Entity copiedBox = copy.getChild(0);
+		REQUIRE(copiedBox.isValid());
+		CHECK(copiedBox != box);
+		CHECK(copiedBox.getTransform().scale == Vector3(1.0f, 0.5f, 2.0f));
+		CHECK_FALSE(copiedBox.getChild(0).isActive());
+
+		const Guard* guard = copy.getComponent<Guard>();
+		REQUIRE(guard != nullptr);
+		CHECK(guard->patrol[0] == copiedBox);			// kopyalananlar arasındaki referans: kopyaya
+		CHECK(guard->patrol[1] == scene.findByName("Kamera"));	// dışarıdaki referans: aynı kalır
+		CHECK(guard->target == lamp);
+	}
+
+	TEST_CASE("silinen alt ağaç aynı kimliklerle ve eski yerine geri yüklenir") {
+		registerTypes();
+		Scene scene("Kale");
+		buildScene(scene);
+		const Entity platform = scene.findByName("Platform");
+		const UUID platformID = platform.getID(), boxID = platform.getChild(0).getID();
+		const size_t index = SceneHost::getSiblingIndex(platform);
+		const std::string original = SceneSerializer::serialize(scene);
+
+		const std::string text = SceneSerializer::serializeEntities(scene, std::vector<Entity>{ platform });
+		scene.destroy(platform);
+		CHECK_FALSE(scene.findByID(platformID).isValid());
+
+		SceneSerializer::EntityReadOptions options;
+		options.newIds = false;
+		const std::vector<Entity> roots = SceneSerializer::deserializeEntities(scene, text, options);
+		REQUIRE(roots.size() == 1);
+		SceneHost::setSiblingIndex(roots[0], index);
+		CHECK(roots[0].getID() == platformID);
+		CHECK(scene.findByID(boxID).getParent() == roots[0]);
+		CHECK(SceneSerializer::serialize(scene) == original);	// sahne silmeden önceki haliyle bayt bayt aynı
+	}
 }

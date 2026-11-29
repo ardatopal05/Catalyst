@@ -57,14 +57,17 @@
   <ItemDefinitionGroup>
     <ClCompile>
       <PreprocessorDefinitions>CATALYST_TEST_REPO_DIR="$(CatalystTestRepoDir)";%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <!-- Araçların test edilen kaynakları (ör. HeaderTool/HeaderParser.h) -->
-      <AdditionalIncludeDirectories>$(CatalystRoot)tools;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <!-- Araçların ve editörün test edilen kaynakları (ör. HeaderTool/HeaderParser.h, editörün komutları) -->
+      <AdditionalIncludeDirectories>$(CatalystRoot)tools;$(CatalystRoot)editor\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="..\editor\src\Commands\CommandHistory.cpp" />
+    <ClCompile Include="..\editor\src\Commands\SceneCommands.cpp" />
+    <ClCompile Include="Editor\EditorCommandTests.cpp" />
     <ClCompile Include="main.cpp" />
     <ClCompile Include="Asset\AssetRegistryTests.cpp" />
     <ClCompile Include="Asset\MaterialTests.cpp" />

@@ -351,6 +351,9 @@ namespace Catalyst::RHI {
 		std::string apiVersion;
 		std::string deviceName;
 		std::string vendor;
+		// API doğrulaması (Vulkan validation katmanı) açık: hataları yakalar ama CPU'yu belirgin yavaşlatır. Debug'da
+		// varsayılan; performans ölçerken kapatılır (CATALYST_VULKAN_VALIDATION=0). Pencere başlığında görünür.
+		bool validation = false;
 	};
 
 	// Shader'ın derlenme durumu (debug UI'daki shader listesi için).

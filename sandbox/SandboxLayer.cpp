@@ -6,6 +6,7 @@
 #include <cmath>
 #include <format>
 #include <string>
+#include <string_view>
 
 using namespace Catalyst;
 
@@ -31,6 +32,9 @@ void SandboxLayer::onAttach() {
 	setPlaying(true);
 
 	m_apiSwitchTest.startFromCommandLine(app.getSpecification().commandLineArgs);
+	const ApplicationCommandLineArgs& args = app.getSpecification().commandLineArgs;
+	for (int i = 1; i < args.count; ++i)
+		m_logFrameStats |= std::string_view(args[i]) == "--log-frame-stats";
 }
 
 void SandboxLayer::onDetach() {
@@ -143,6 +147,12 @@ void SandboxLayer::onUpdate(Timestep ts) {
 	RHI::Device& device = app.getGraphicsDevice();
 	handleHotkeys(app, device);
 	m_apiSwitchTest.update(app);
+	if (m_logFrameStats && (m_frameStatsLogTimer += ts.getSeconds()) >= 2.0f) {
+		m_frameStatsLogTimer = 0.0f;
+		const FrameStats& frame = getFrameStats();
+		CATALYST_INFO("Frame istatistiği ({0}): {1:.0f} FPS, {2:.3f} ms | CPU {3:.3f} ms, GPU bekleme {4:.3f} ms, gönderme {5:.3f} ms",
+			m_stressScene ? "stres" : "normal", frame.fps, frame.averageFrameTimeMs, frame.cpuMs, frame.waitMs, frame.submitMs);
+	}
 
 	// Scene görünümünün kamerası: görünüm fare altındayken (tam ekranda ImGui fareyi kullanmıyorken) sağ tıkla başlar.
 	const bool sceneInWindow = m_showSceneInWindow && m_showUI;

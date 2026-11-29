@@ -1,0 +1,426 @@
+#include "Panels/InspectorPanel.h"
+#include "EditorContext.h"
+#include "UI/EditorUI.h"
+#include "UI/DebugPanels.h"
+#include "UI/ImGuiTextures.h"
+
+#include <imgui/imgui.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cctype>
+#include <format>
+
+using namespace Catalyst;
+using namespace Catalyst::Editor;
+
+namespace {
+	const char* componentIcon(std::string_view type) {
+		if (type == "Transform") return ICON_FA_ARROWS_UP_DOWN_LEFT_RIGHT;
+		if (type == "Camera") return ICON_FA_VIDEO;
+		if (type == "Light") return ICON_FA_LIGHTBULB;
+		if (type == "MeshRenderer") return ICON_FA_CUBE;
+		return ICON_FA_CODE;	// script
+	}
+
+	std::string componentKey(Entity entity, const ComponentRef& component) {
+		return std::format("{:016X}:{}:{}:{}", entity.getID().getValue(), component.type, component.behaviour, component.index);
+	}
+
+	// Bir bileşenin varsayılan değerleri (Sıfırla): geçici bir sahnede yeni bir tane oluşturulur.
+	std::string defaultComponentData(const ComponentRef& component) {
+		Scene scratch("scratch");
+		const Entity entity = scratch.createEntity();
+		ComponentRef ref = component;
+		if (component.behaviour) {
+			const Detail::BehaviourType* type = ComponentRegistry::findBehaviourType(component.type);
+			if (!type)
+				return {};
+			SceneHost::addBehaviour(entity, *type);
+			ref.index = 0;
+		}
+		else if (const ComponentType* type = ComponentRegistry::find(component.type)) {
+			type->add(SceneHost::getRegistry(scratch), SceneHost::getHandle(entity));
+		}
+		return captureComponent(entity, ref);
+	}
+
+	std::string toLower(std::string text) {
+		std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+		return text;
+	}
+
+	EditResult drawNamedField(const Reflection::TypeInfo& type, void* object, const char* name, const FieldContext& fields) {
+		if (const Reflection::FieldInfo* field = type.findField(name))
+			return drawField(*field, object, fields);
+		return {};
+	}
+}
+
+void InspectorPanel::onImGuiRender(EditorContext& context) {
+	if (!open)
+		return;
+	if (!ImGui::Begin(getTitle(), &open)) {
+		ImGui::End();
+		return;
+	}
+	if (const Entity entity = context.getPrimarySelection()) {
+		if (context.selection.getEntities().size() > 1)
+			Gui::hint(std::format("{} entity seçili; sonuncusu gösteriliyor.", context.selection.getEntities().size()).c_str());
+		drawEntity(context, entity);
+	}
+	else if (context.selection.getAsset().isValid()) {
+		drawAsset(context, context.selection.getAsset());
+	}
+	else {
+		ImGui::Spacing();
+		Gui::centeredText("Bir entity ya da asset seçin.");
+	}
+	ImGui::End();
+}
+
+void InspectorPanel::drawHeader(EditorContext& context, Entity entity) {
+	const bool editing = context.isEditing();
+	if (m_headerEntity != entity.getID() || !ImGui::IsAnyItemActive()) {
+		m_headerEntity = entity.getID();
+		m_nameBuffer = entity.getName();
+		m_tagBuffer = entity.getTag();
+	}
+	const EntityHeader before = EntityHeader::capture(entity);
+
+	bool active = entity.isActive();
+	if (ImGui::Checkbox("##active", &active)) {
+		EntityHeader after = before;
+		after.active = active;
+		if (editing)
+			context.execute(std::make_unique<EntityHeaderCommand>(active ? "Etkinleştir" : "Devre dışı bırak", entity.getID(), before, after));
+		else
+			entity.setActive(active);
+	}
+	if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+		ImGui::SetTooltip("Etkin (kapalıyken entity ve çocukları güncellenmez, çizilmez)");
+	ImGui::SameLine();
+	ImGui::SetNextItemWidth(-FLT_MIN);
+	Gui::inputText("##name", m_nameBuffer);
+	if (ImGui::IsItemDeactivatedAfterEdit() && !m_nameBuffer.empty() && m_nameBuffer != before.name) {
+		EntityHeader after = before;
+		after.name = m_nameBuffer;
+		if (editing)
+			context.execute(std::make_unique<EntityHeaderCommand>("Yeniden adlandır", entity.getID(), before, after));
+		else
+			entity.setName(m_nameBuffer);
+	}
+	ImGui::AlignTextToFramePadding();
+	ImGui::TextDisabled("Etiket");
+	ImGui::SameLine();
+	ImGui::SetNextItemWidth(-FLT_MIN);
+	Gui::inputText("##tag", m_tagBuffer);
+	if (ImGui::IsItemDeactivatedAfterEdit() && m_tagBuffer != before.tag) {
+		EntityHeader after = before;
+		after.tag = m_tagBuffer;
+		if (editing)
+			context.execute(std::make_unique<EntityHeaderCommand>("Etiket", entity.getID(), before, after));
+		else
+			entity.setTag(m_tagBuffer);
+	}
+	ImGui::Separator();
+}
+
+void InspectorPanel::drawEntity(EditorContext& context, Entity entity) {
+	drawHeader(context, entity);
+
+	// Yerleşik bileşenler (kayıt defteri sırasıyla), sonra Behaviour'lar (eklenme sırasıyla).
+	entt::registry& registry = SceneHost::getRegistry(*entity.getScene());
+	const entt::entity handle = SceneHost::getHandle(entity);
+	for (const ComponentType& component : ComponentRegistry::getBuiltinTypes()) {
+		if (component.has(registry, handle))
+			drawComponent(context, entity, { std::string(component.name) }, componentIcon(component.name), component.removable, 0);
+	}
+	const size_t behaviourCount = SceneHost::getBehaviourCount(entity);
+	for (size_t i = 0; i < behaviourCount; ++i) {
+		const Detail::BehaviourType* type = SceneHost::getBehaviourType(entity, i);
+		if (type && SceneHost::getBehaviour(entity, i))
+			drawComponent(context, entity, { type->name, true, i }, ICON_FA_CODE, true, behaviourCount);
+	}
+	// Tanınmayan (ör. derlenmemiş) script ve bileşenler: verisi korunuyor.
+	if (const UnresolvedDataComponent* unresolved = registry.try_get<UnresolvedDataComponent>(handle)) {
+		for (const auto& [name, yaml] : unresolved->components)
+			Gui::hint(std::format(ICON_FA_TRIANGLE_EXCLAMATION "  Bilinmeyen bileşen '{}': verisi korunuyor.", name).c_str());
+		for (size_t i = 0; i < unresolved->behaviours.size(); ++i)
+			Gui::hint(ICON_FA_TRIANGLE_EXCLAMATION "  Bulunamayan bir script (derlenmemiş ya da adı değişmiş olabilir): verisi korunuyor.");
+	}
+
+	ImGui::Spacing();
+	drawAddComponent(context, entity);
+}
+
+void InspectorPanel::drawComponent(EditorContext& context, Entity entity, const ComponentRef& component, const char* icon, bool removable,
+	size_t behaviourCount) {
+	const Reflection::TypeInfo* type = nullptr;
+	void* object = resolveComponent(entity, component, &type);
+	if (!object)
+		return;
+	const bool editing = context.isEditing();
+	const std::string key = componentKey(entity, component);
+	ImGui::PushID(key.c_str());
+
+	const std::string title = std::string(icon) + "  " + component.type + "###header";
+	const float right = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
+	const bool expanded = ImGui::CollapsingHeader(title.c_str(), ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_AllowOverlap | ImGuiTreeNodeFlags_Framed);
+
+	// Başlığın sağında menü: sıfırla, kaldır, kopyala/yapıştır, sırala.
+	ImGui::SameLine(right - ImGui::GetFrameHeight());
+	ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
+	if (ImGui::Button(ICON_FA_ELLIPSIS_VERTICAL, ImVec2(ImGui::GetFrameHeight(), 0.0f)))
+		ImGui::OpenPopup("##componentMenu");
+	ImGui::PopStyleColor();
+	if (ImGui::BeginPopup("##componentMenu")) {
+		const std::string current = captureComponent(entity, component);
+		if (ImGui::MenuItem(ICON_FA_ROTATE_LEFT "  Sıfırla", nullptr, false, editing)) {
+			const std::string defaults = defaultComponentData(component);
+			if (!defaults.empty())
+				context.execute(std::make_unique<ComponentDataCommand>("Sıfırla: " + component.type, entity.getID(), component, current, defaults));
+		}
+		if (ImGui::MenuItem(ICON_FA_COPY "  Değerleri kopyala")) {
+			m_copiedType = component.type;
+			m_copiedData = current;
+		}
+		if (ImGui::MenuItem(ICON_FA_PASTE "  Değerleri yapıştır", nullptr, false, editing && m_copiedType == component.type))
+			context.execute(std::make_unique<ComponentDataCommand>("Değerleri yapıştır", entity.getID(), component, current, m_copiedData));
+		if (component.behaviour) {
+			ImGui::Separator();
+			if (ImGui::MenuItem(ICON_FA_ARROW_UP "  Yukarı taşı", nullptr, false, editing && component.index > 0))
+				context.execute(std::make_unique<MoveBehaviourCommand>(entity.getID(), component.index, component.index - 1));
+			if (ImGui::MenuItem(ICON_FA_ARROW_DOWN "  Aşağı taşı", nullptr, false, editing && component.index + 1 < behaviourCount))
+				context.execute(std::make_unique<MoveBehaviourCommand>(entity.getID(), component.index, component.index + 1));
+		}
+		if (removable) {
+			ImGui::Separator();
+			if (ImGui::MenuItem(ICON_FA_TRASH "  Bileşeni kaldır", nullptr, false, editing)) {
+				m_pending.erase(key);
+				context.execute(std::make_unique<RemoveComponentCommand>(entity.getID(), component));
+				ImGui::EndPopup();
+				ImGui::PopID();
+				return;
+			}
+		}
+		ImGui::EndPopup();
+	}
+
+	if (expanded) {
+		const std::string before = editing ? captureComponent(entity, component) : std::string();
+		const FieldContext fields{ entity.getScene(), context.assets };
+		EditResult result;
+		if (Gui::beginProperties("##props")) {
+			result = drawComponentBody(context, entity, component, object, type, fields);
+			Gui::endProperties();
+		}
+		// Undo: düzenleme başlarken anlık görüntü, bitince komut (bir sürükleme tek adım).
+		if (editing) {
+			if (result.activated)
+				m_pending[key] = before;
+			if (result.committed) {
+				const auto it = m_pending.find(key);
+				const std::string start = it != m_pending.end() ? it->second : before;
+				if (it != m_pending.end())
+					m_pending.erase(it);
+				const std::string after = captureComponent(entity, component);
+				if (after != start)
+					context.execute(std::make_unique<ComponentDataCommand>(component.type, entity.getID(), component, start, after));
+			}
+		}
+	}
+	ImGui::PopID();
+}
+
+EditResult InspectorPanel::drawComponentBody(EditorContext& /*context*/, Entity entity, const ComponentRef& component, void* object,
+	const Reflection::TypeInfo* type, const FieldContext& fields) {
+	EditResult result;
+	if (component.behaviour) {
+		auto* behaviour = static_cast<Behaviour*>(object);
+		bool enabled = behaviour->isEnabled();
+		Gui::property("Etkin", "Kapalıyken onUpdate çağrılmaz.");
+		const bool changed = ImGui::Checkbox("##enabled", &enabled);
+		result.track(changed);
+		if (changed)
+			behaviour->setEnabled(enabled);
+		if (type)
+			result |= drawFields(*type, object, fields);
+		else
+			ImGui::TextDisabled("(kaydedilen alanı yok)");
+		return result;
+	}
+	if (component.type == "Transform")
+		return drawTransform(entity, *static_cast<Transform*>(object));
+	if (!type)
+		return result;
+	if (component.type == "Light") {
+		// Yalnızca ışığın türüne uyan alanlar.
+		const auto& light = *static_cast<const Light*>(object);
+		result |= drawNamedField(*type, object, "type", fields);
+		result |= drawNamedField(*type, object, "color", fields);
+		result |= drawNamedField(*type, object, "intensity", fields);
+		if (light.type != LightType::Directional)
+			result |= drawNamedField(*type, object, "range", fields);
+		if (light.type == LightType::Spot)
+			result |= drawNamedField(*type, object, "spotAngle", fields);
+		return result;
+	}
+	if (component.type == "Camera") {
+		const auto& camera = *static_cast<const Camera*>(object);
+		result |= drawNamedField(*type, object, "projection", fields);
+		result |= drawNamedField(*type, object, camera.projection == ProjectionType::Perspective ? "fieldOfView" : "orthographicSize", fields);
+		result |= drawNamedField(*type, object, "nearClip", fields);
+		result |= drawNamedField(*type, object, "farClip", fields);
+		result |= drawNamedField(*type, object, "primary", fields);
+		result |= drawNamedField(*type, object, "backgroundColor", fields);
+		return result;
+	}
+	return drawFields(*type, object, fields);
+}
+
+EditResult InspectorPanel::drawTransform(Entity entity, Transform& transform) {
+	EditResult result;
+	Gui::property("Position", "Konum (parent'a göre)");
+	result |= drawVector3("##position", transform.position);
+
+	// Euler açıları: dönüş dışarıdan değiştiyse (undo, gizmo, script) ondan yeniden hesaplanır; yoksa kullanıcının
+	// yazdığı değer korunur (ör. 200° yazınca -160°'ye dönmez).
+	EulerHint& hint = m_eulerHints[entity.getID()];
+	if (!hint.valid || hint.rotation != transform.rotation) {
+		hint.euler = transform.rotation.getEulerAngles();
+		// Kayan nokta artığı: "-0.000" yerine 0.
+		for (float* angle : { &hint.euler.x, &hint.euler.y, &hint.euler.z }) {
+			if (std::abs(*angle) < 1.0e-3f)
+				*angle = 0.0f;
+		}
+		hint.rotation = transform.rotation;
+		hint.valid = true;
+	}
+	Gui::property("Rotation", "Dönüş, Euler açıları (derece)");
+	const EditResult rotation = drawVector3("##rotation", hint.euler, 0.5f);
+	if (rotation.changed) {
+		transform.rotation = Quaternion::euler(hint.euler);
+		hint.rotation = transform.rotation;
+	}
+	result |= rotation;
+
+	Gui::property("Scale", "Ölçek");
+	result |= drawVector3("##scale", transform.scale, 0.02f, 1.0f);
+	return result;
+}
+
+void InspectorPanel::drawAddComponent(EditorContext& context, Entity entity) {
+	const float width = std::min(260.0f, ImGui::GetContentRegionAvail().x);
+	ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (ImGui::GetContentRegionAvail().x - width) * 0.5f);
+	ImGui::BeginDisabled(!context.isEditing());
+	if (ImGui::Button(ICON_FA_PLUS "  Bileşen ekle", ImVec2(width, 0.0f))) {
+		m_addFilter.clear();
+		ImGui::OpenPopup("##addComponent");
+	}
+	ImGui::EndDisabled();
+	if (!ImGui::BeginPopup("##addComponent"))
+		return;
+	if (ImGui::IsWindowAppearing())
+		ImGui::SetKeyboardFocusHere();
+	ImGui::SetNextItemWidth(width);
+	Gui::inputText("##filter", m_addFilter);
+	const std::string filter = toLower(m_addFilter);
+	const auto matches = [&](std::string_view name) { return filter.empty() || toLower(std::string(name)).find(filter) != std::string::npos; };
+
+	entt::registry& registry = SceneHost::getRegistry(*entity.getScene());
+	const entt::entity handle = SceneHost::getHandle(entity);
+	ImGui::SeparatorText("Bileşenler");
+	for (const ComponentType& component : ComponentRegistry::getBuiltinTypes()) {
+		if (!component.removable || component.has(registry, handle) || !matches(component.name))
+			continue;
+		const std::string label = std::string(componentIcon(component.name)) + "  " + std::string(component.name);
+		if (ImGui::Selectable(label.c_str())) {
+			context.execute(std::make_unique<AddComponentCommand>(entity.getID(), std::string(component.name), false));
+			ImGui::CloseCurrentPopup();
+		}
+	}
+	ImGui::SeparatorText("Script'ler");
+	bool anyScript = false;
+	for (const Detail::BehaviourType* type : ComponentRegistry::getBehaviourTypes()) {
+		if (!matches(type->name))
+			continue;
+		anyScript = true;
+		const std::string label = std::string(ICON_FA_CODE "  ") + type->name;
+		if (ImGui::Selectable(label.c_str())) {
+			context.execute(std::make_unique<AddComponentCommand>(entity.getID(), type->name, true));
+			ImGui::CloseCurrentPopup();
+		}
+	}
+	if (!anyScript)
+		ImGui::TextDisabled("(script yok)");
+	ImGui::EndPopup();
+}
+
+void InspectorPanel::drawAsset(EditorContext& context, UUID id) {
+	AssetManager* assets = context.assets;
+	const AssetMetadata* metadata = assets ? assets->getMetadata(id) : nullptr;
+	if (!metadata) {
+		Gui::centeredText("Asset bulunamadı.");
+		return;
+	}
+	ImGui::Text("%s  %s", metadata->type == AssetType::Texture ? ICON_FA_IMAGE : metadata->type == AssetType::Material ? ICON_FA_PALETTE
+		: metadata->type == AssetType::Model ? ICON_FA_CUBES : metadata->type == AssetType::Scene ? ICON_FA_MOUNTAIN_SUN : ICON_FA_FILE,
+		metadata->name.c_str());
+	if (!metadata->path.empty())
+		ImGui::TextDisabled("%s", metadata->path.c_str());
+	ImGui::TextDisabled("%s  |  %016llX", assetTypeName(metadata->type), static_cast<unsigned long long>(metadata->id.getValue()));
+	ImGui::Separator();
+
+	auto* editorAssets = dynamic_cast<EditorAssetManager*>(assets);
+	switch (metadata->type) {
+	case AssetType::Texture: {
+		if (const TextureAsset* texture = assets->getTexture(id); texture && texture->width > 0) {
+			const float width = std::min(ImGui::GetContentRegionAvail().x, 256.0f);
+			const float height = width * static_cast<float>(texture->height) / static_cast<float>(texture->width);
+			ImGui::Image(Catalyst::UI::textureRef(texture->texture), ImVec2(width, height));
+			ImGui::TextDisabled("%u x %u", texture->width, texture->height);
+		}
+		// Import ayarları .meta'ya yazılır; dosya izleyicisi texture'ı yeniden yükler.
+		if (editorAssets && metadata->hasFile()) {
+			ImGui::SeparatorText("Import ayarları");
+			AssetMetadata* mutableMetadata = editorAssets->getRegistry().getMutable(id);
+			bool changed = false;
+			if (Gui::beginProperties("##import")) {
+				Gui::property("sRGB", "Renk texture'ı (albedo, emissive). Normal map, maske ve veri texture'larında kapatın.");
+				changed |= ImGui::Checkbox("##srgb", &mutableMetadata->texture.sRGB);
+				Gui::property("Mip map'ler", "Uzaktan bakınca titremeyi önler.");
+				changed |= ImGui::Checkbox("##mips", &mutableMetadata->texture.generateMips);
+				Gui::endProperties();
+			}
+			if (changed)
+				editorAssets->getRegistry().writeMeta(*mutableMetadata);
+		}
+		break;
+	}
+	case AssetType::Material:
+		Catalyst::UI::drawMaterialEditor(*assets, id);
+		break;
+	case AssetType::Model: {
+		if (const ModelAsset* model = assets->getModel(id)) {
+			ImGui::Text("%zu mesh, %zu materyal, %zu örnek", model->meshes.size(), model->materials.size(), model->instances.size());
+			ImGui::BeginDisabled(!context.isEditing());
+			if (ImGui::Button(ICON_FA_PLUS "  Sahneye ekle")) {
+				if (const Entity root = instantiateModel(*assets, *context.editScene, id))
+					context.execute(EntityPresenceCommand::created("Model ekle: " + metadata->name, { root }));
+			}
+			ImGui::EndDisabled();
+		}
+		else {
+			ImGui::TextDisabled("Yükleniyor...");
+		}
+		break;
+	}
+	case AssetType::Scene:
+		if (ImGui::Button(ICON_FA_FOLDER_OPEN "  Sahneyi aç"))
+			context.requestedScene = id;
+		break;
+	default:
+		break;
+	}
+}

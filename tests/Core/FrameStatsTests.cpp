@@ -60,4 +60,19 @@ TEST_SUITE("FrameStatsCounter") {
 		CHECK(counter.getStats().fps == 0.0f);
 		CHECK_FALSE(counter.addFrame(0.1f));
 	}
+
+	TEST_CASE("frame aşamalarının ortalaması (GPU bekleme / CPU / gönderme)") {
+		FrameStatsCounter counter(0.5f);
+		counter.addFrame(0.25f, { 0.05f, 0.15f, 0.05f });
+		const bool updated = counter.addFrame(0.25f, { 0.15f, 0.05f, 0.05f });
+		REQUIRE(updated);
+		CHECK(counter.getStats().waitMs == doctest::Approx(100.0f));
+		CHECK(counter.getStats().cpuMs == doctest::Approx(100.0f));
+		CHECK(counter.getStats().submitMs == doctest::Approx(50.0f));
+
+		// Yeni aralık öncekinin toplamını taşımaz.
+		counter.addFrame(0.6f, { 0.0f, 0.6f, 0.0f });
+		CHECK(counter.getStats().cpuMs == doctest::Approx(600.0f));
+		CHECK(counter.getStats().waitMs == doctest::Approx(0.0f));
+	}
 }

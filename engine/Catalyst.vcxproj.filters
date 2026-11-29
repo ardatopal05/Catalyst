@@ -76,6 +76,9 @@
     <Filter Include="third_party">
       <UniqueIdentifier>{35d59556-d8e5-5e1e-9534-933f7ed58790}</UniqueIdentifier>
     </Filter>
+    <Filter Include="src\Project">
+      <UniqueIdentifier>{76b3f339-2b97-44c0-b527-f326b510cc15}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="include\Catalyst.h">
@@ -365,6 +368,9 @@
     </ClInclude>
     <ClInclude Include="src\UI\ImGuiTextures.h">
       <Filter>src\UI</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Project\Project.h">
+      <Filter>src\Project</Filter>
     </ClInclude>
     <ClCompile Include="src\Asset\AssetHandles.cpp">
       <Filter>src\Asset</Filter>
@@ -686,6 +692,9 @@
     </ClCompile>
     <ClCompile Include="..\third_party\src\yaml-cpp\tag.cpp">
       <Filter>third_party</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Project\Project.cpp">
+      <Filter>src\Project</Filter>
     </ClCompile>
     <None Include="..\build\Catalyst.Common.props">
       <Filter>build</Filter>

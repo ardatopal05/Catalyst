@@ -1,0 +1,62 @@
+#pragma once
+#include <Catalyst.h>
+#include "Commands/CommandHistory.h"
+#include "Project/Project.h"
+#include "Selection.h"
+
+#include <memory>
+#include <string>
+
+namespace Catalyst::Editor {
+	enum class PlayState : uint8_t { Edit, Play, Paused };
+	enum class GizmoMode : uint8_t { None, Translate, Rotate, Scale };
+
+	// Editörün paylaşılan durumu (roadmap 7.2). Paneller birbirini tanımaz; seçim, aktif sahne, undo geçmişi ve Play
+	// durumu üzerinden konuşur. Değişiklikler yalnızca komutlarla (history) yapılır.
+	struct EditorContext {
+		Project project;
+		AssetManager* assets = nullptr;
+		SceneRenderer* renderer = nullptr;
+
+		std::unique_ptr<Scene> editScene;		// düzenlenen sahne (script'ler çalışmaz)
+		std::unique_ptr<Scene> runtimeScene;	// Play/Pause'dayken düzenlenen sahnenin kopyası
+		UUID sceneAsset = UUID::invalid();		// açık sahnenin dosyası; kaydedilmemiş yeni sahnede geçersiz
+		PlayState playState = PlayState::Edit;
+		bool stepRequested = false;				// Pause'dayken tek frame ilerlet
+
+		Selection selection;
+		CommandHistory history;
+		std::string clipboard;					// kopyalanan entity'ler (SceneSerializer::serializeEntities)
+
+		// Viewport araçları (Toolbar ve Scene görünümü paylaşır)
+		GizmoMode gizmoMode = GizmoMode::Translate;
+		bool gizmoLocal = false;				// false: dünya ekseninde
+		bool snap = false;						// Ctrl basılıyken de açık
+		float snapTranslate = 0.5f, snapRotate = 15.0f, snapScale = 0.1f;
+
+		// Scene görünümüne "seçili nesneye odaklan" isteği (Hierarchy'de çift tık, F)
+		bool focusRequested = false;
+		// Bir panelin açılmasını istediği sahne (Project'te çift tık, Inspector'da "Aç"); EditorLayer işler.
+		UUID requestedScene = UUID::invalid();
+
+		Scene& getActiveScene() { return runtimeScene ? *runtimeScene : *editScene; }
+		bool isPlaying() const { return playState != PlayState::Edit; }
+		// Undo'lu düzenleme yalnızca düzenlenen sahnede. Play'de yapılan değişiklikler doğrudan uygulanır ve Stop'ta
+		// atılır (Unity'deki gibi).
+		bool isEditing() const { return playState == PlayState::Edit; }
+
+		void execute(std::unique_ptr<Command> command) { history.execute(*this, std::move(command)); }
+
+		// Seçili entity'ler (aktif sahnede bulunanlar, seçim sırasıyla).
+		std::vector<Entity> getSelectedEntities() {
+			std::vector<Entity> result;
+			Scene& scene = getActiveScene();
+			for (const UUID id : selection.getEntities()) {
+				if (const Entity entity = scene.findByID(id))
+					result.push_back(entity);
+			}
+			return result;
+		}
+		Entity getPrimarySelection() { return getActiveScene().findByID(selection.getPrimary()); }
+	};
+}

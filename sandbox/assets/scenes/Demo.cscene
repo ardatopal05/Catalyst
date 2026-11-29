@@ -72,7 +72,7 @@ entities:
     parent: "70A9E8EB63F9F39E"
     components:
       Transform:
-        position: [-3.823154, -0.18392086, -0]
+        position: [-1.2, 0, 1.2]
         rotation: [0, 0, 0, 1]
         scale: [1, 1, 1]
   - id: "66E90885710C4DD6"
@@ -117,6 +117,58 @@ entities:
         mesh: "5005C0E7287371CB"
         materials: ["C2C9C22B9D449F94"]
         enabled: true
+  - id: "6ACC96295AC95659"
+    name: "Lantern"
+    tag: ""
+    active: true
+    parent: "70A9E8EB63F9F39E"
+    components:
+      Transform:
+        position: [-1.2, 0, 1.2]
+        rotation: [0, 0, 0, 1]
+        scale: [1, 1, 1]
+  - id: "3EC446D30D8C09EB"
+    name: "LanternPole_Body"
+    tag: ""
+    active: true
+    parent: "6ACC96295AC95659"
+    components:
+      Transform:
+        position: [3.8231542, 13.01603, 0]
+        rotation: [0, 1, 0, 0]
+        scale: [1, 1, 1]
+      MeshRenderer:
+        mesh: "A96CCC573D472360"
+        materials: ["C2C9C22B9D449F94"]
+        enabled: true
+  - id: "0804CA1150B902F4"
+    name: "LanternPole_Chain"
+    tag: ""
+    active: true
+    parent: "6ACC96295AC95659"
+    components:
+      Transform:
+        position: [9.582001, 21.037872, 0]
+        rotation: [0, 1, 0, 0]
+        scale: [1, 1, 1]
+      MeshRenderer:
+        mesh: "39C18E7C647980EC"
+        materials: ["C2C9C22B9D449F94"]
+        enabled: true
+  - id: "08DDC0DF582B6344"
+    name: "LanternPole_Lantern"
+    tag: ""
+    active: true
+    parent: "6ACC96295AC95659"
+    components:
+      Transform:
+        position: [9.582007, 18.009151, 0]
+        rotation: [0, 1, 0, 0]
+        scale: [1, 1, 1]
+      MeshRenderer:
+        mesh: "5005C0E7287371CB"
+        materials: ["C2C9C22B9D449F94"]
+        enabled: true
   - id: "5FB55483BD0DFBB1"
     name: "Kırmızı Küp"
     tag: ""
@@ -136,12 +188,12 @@ entities:
     active: true
     components:
       Transform:
-        position: [2.5, 0.6, 0.6]
+        position: [5, 5, 0.6]
         rotation: [0, 0, 0, 1]
         scale: [1, 1, 1]
       MeshRenderer:
-        mesh: "CA7A11570000B002"
-        materials: ["74514EBB3AB4F728"]
+        mesh: "CA7A11570000B003"
+        materials: []
         enabled: true
     behaviours:
       - type: Bobber
@@ -160,7 +212,7 @@ entities:
         scale: [0.7, 0.7, 0.7]
       MeshRenderer:
         mesh: "CA7A11570000B003"
-        materials: ["5A7C362DABC146B6"]
+        materials: ["C5C93507BAD1D542"]
         enabled: true
   - id: "A59427EFDCBC2520"
     name: "Eksik Texture"
@@ -302,8 +354,8 @@ entities:
       Light:
         type: Point
         color: [1, 0.5, 0, 1]
-        intensity: 3
-        range: 6
+        intensity: 10
+        range: 13.8
         spotAngle: 30
     behaviours:
       - type: LightPulse

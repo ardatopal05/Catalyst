@@ -229,10 +229,15 @@ void Application::run() {
 		return;
 	}
 
+	// Bir önceki frame'in aşama süreleri (GPU bekleme / CPU işi / gönderme): darboğazın nerede olduğunu gösterir.
+	using Clock = std::chrono::steady_clock;
+	const auto seconds = [](Clock::time_point from, Clock::time_point to) { return std::chrono::duration<float>(to - from).count(); };
+	FramePhases lastPhases;
+
 	while (m_running) {
 		// 1) Zaman (yarım saniyede bir yeni FPS / frame süresi örneği pencere başlığına gider)
 		// İstatistikler gerçek (sınırlanmamış) süreyle tutulur: takılmalar gizlenmesin.
-		if (getFrameStatsCounter().addFrame(Time::beginFrame())) {
+		if (getFrameStatsCounter().addFrame(Time::beginFrame(), lastPhases)) {
 			updateWindowGraphicsInfo();
 			m_window->setFrameStats(getFrameStats());
 		}
@@ -244,11 +249,14 @@ void Application::run() {
 
 		if (m_minimized) {
 			// Küçültülmüşken çizim yok; bir olay (ör. geri açılma) gelene kadar uyu.
+			lastPhases = {};
 			m_window->waitEvents();
 			continue;
 		}
 
+		const Clock::time_point waitStart = Clock::now();
 		m_device->beginFrame();
+		const Clock::time_point cpuStart = Clock::now();
 		// Değişen dosyalar (shader, texture, materyal, model) ve arka planda biten asset yüklemeleri GPU'ya.
 		processFileChanges();
 		m_assets->update();
@@ -276,7 +284,10 @@ void Application::run() {
 			m_imguiLayer->end(m_device->getCommandList());
 
 		// 6) Gönder + present
+		const Clock::time_point submitStart = Clock::now();
 		m_device->endFrame();
+		const Clock::time_point frameEnd = Clock::now();
+		lastPhases = { seconds(waitStart, cpuStart), seconds(cpuStart, submitStart), seconds(submitStart, frameEnd) };
 		// Bu frame'in debug çizgileri çizildi (ya da çizecek kimse yoktu): birikmesinler.
 		DebugDraw::clear();
 		CATALYST_PROFILE_FRAME();
@@ -365,7 +376,9 @@ AssetManager& Application::getAssetManager() {
 }
 
 void Application::updateWindowGraphicsInfo() {
-	m_window->setGraphicsInfo(toString(m_device->getAPI()), m_device->isVSync());
+	// Validation açıkken (Debug'da Vulkan) FPS'in neden düşük olduğu başlıkta görünsün.
+	const std::string api = std::string(toString(m_device->getAPI())) + (m_device->getInfo().validation ? " + validation" : "");
+	m_window->setGraphicsInfo(api, m_device->isVSync());
 }
 
 void Application::onEvent(Event& event) {
@@ -392,8 +405,12 @@ void Application::dispatchToLayers(Event& event) {
 	}
 }
 
-bool Application::onWindowClose(WindowCloseEvent&) {
-	m_running = false;
+bool Application::onWindowClose(WindowCloseEvent& event) {
+	// Önce layer'lar görür: biri olayı işlerse (ör. editör "kaydedilmemiş değişiklikler" sorusunu soruyor) kapanma iptal
+	// edilir; o layer sonra kendisi close() çağırır.
+	dispatchToLayers(event);
+	if (!event.handled)
+		m_running = false;
 	return true;
 }
 

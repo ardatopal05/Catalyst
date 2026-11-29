@@ -156,4 +156,29 @@ TEST_SUITE("Hierarchy") {
 		CHECK(nearVec(transform.transformDirection(Vector3::forward), Vector3::back));
 		CHECK(nearVec(transform.inverseTransformDirection(Vector3::back), Vector3::forward));
 	}
+
+	TEST_CASE("kardeş sırası okunur ve değiştirilir (kökler ve çocuklar)") {
+		Scene scene;
+		const Entity a = scene.createEntity("A"), b = scene.createEntity("B"), c = scene.createEntity("C");
+		CHECK(SceneHost::getSiblingIndex(c) == 2);
+		SceneHost::setSiblingIndex(c, 0);
+		std::vector<Entity> roots = scene.getRootEntities();
+		REQUIRE(roots.size() == 3);
+		CHECK(roots[0] == c);
+		CHECK(roots[1] == a);
+		CHECK(roots[2] == b);
+		SceneHost::setSiblingIndex(c, 99);	// fazla büyük: sona
+		roots = scene.getRootEntities();
+		CHECK(roots[2] == c);
+
+		const Entity x = scene.createEntity("X", a), y = scene.createEntity("Y", a), z = scene.createEntity("Z", a);
+		SceneHost::setSiblingIndex(z, 1);
+		CHECK(a.getChild(0) == x);
+		CHECK(a.getChild(1) == z);
+		CHECK(a.getChild(2) == y);
+		CHECK(a.getChildCount() == 3);
+		SceneHost::setSiblingIndex(x, 2);
+		CHECK(a.getChild(2) == x);
+		CHECK(SceneHost::getSiblingIndex(y) == 1);
+	}
 }

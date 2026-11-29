@@ -1,0 +1,140 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Dist|x64">
+      <Configuration>Dist</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>17.0</VCProjectVersion>
+    <Keyword>Win32Proj</Keyword>
+    <ProjectGuid>{8f3c2a61-5d7e-4b09-a2c4-6e1f9b7d3a52}</ProjectGuid>
+    <RootNamespace>editor</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>v143</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v143</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Dist|x64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v143</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="ExtensionSettings">
+  </ImportGroup>
+  <ImportGroup Label="Shared">
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+    <Import Project="$(MSBuildThisFileDirectory)..\build\Catalyst.Common.props" />
+  </ImportGroup>
+  <PropertyGroup Label="UserMacros">
+    <!-- C string literal'i olarak gömülecek yollar (düz bölü). Dağıtılan editörde kaynaklar exe'nin yanına kopyalanacak (Faz 12). -->
+    <CatalystEditorResourcesDir>$(MSBuildThisFileDirectory.Replace('\', '/'))resources</CatalystEditorResourcesDir>
+    <CatalystEditorDefaultProject>$(CatalystRoot.Replace('\', '/'))sandbox</CatalystEditorDefaultProject>
+  </PropertyGroup>
+  <PropertyGroup>
+    <TargetName>CatalystEditor</TargetName>
+  </PropertyGroup>
+  <!-- Editöre özel ayarlar. Ortak ayarlar build/Catalyst.Common.props'ta. -->
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <AdditionalIncludeDirectories>$(MSBuildThisFileDirectory)src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>CATALYST_EDITOR_RESOURCES_DIR="$(CatalystEditorResourcesDir)";CATALYST_EDITOR_DEFAULT_PROJECT="$(CatalystEditorDefaultProject)";%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <Link>
+      <!-- Konsol penceresi yok (log: Konsol paneli ve <proje>/Library/Editor.log). -->
+      <SubSystem>Windows</SubSystem>
+      <EntryPointSymbol>mainCRTStartup</EntryPointSymbol>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="src\Commands\CommandHistory.cpp" />
+    <ClCompile Include="src\Commands\SceneCommands.cpp" />
+    <ClCompile Include="src\EditorActions.cpp" />
+    <ClCompile Include="src\EditorCamera.cpp" />
+    <ClCompile Include="src\EditorLayer.cpp" />
+    <ClCompile Include="src\Inspector\FieldDrawer.cpp" />
+    <ClCompile Include="src\main.cpp" />
+    <ClCompile Include="src\Panels\ConsolePanel.cpp" />
+    <ClCompile Include="src\Panels\HierarchyPanel.cpp" />
+    <ClCompile Include="src\Panels\InspectorPanel.cpp" />
+    <ClCompile Include="src\Panels\LightingPanel.cpp" />
+    <ClCompile Include="src\Panels\ViewportPanels.cpp" />
+    <ClCompile Include="src\UI\EditorUI.cpp" />
+    <ClCompile Include="TemporaryScripts\Scripts.cpp">
+      <!-- Oyun kodunun ortamı (roadmap ilke 12): include yolunda yalnızca motorun kullanıcı başlıkları. -->
+      <AdditionalIncludeDirectories>$(CatalystRoot)engine\include</AdditionalIncludeDirectories>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="src\Commands\Command.h" />
+    <ClInclude Include="src\Commands\CommandHistory.h" />
+    <ClInclude Include="src\Commands\SceneCommands.h" />
+    <ClInclude Include="src\EditorActions.h" />
+    <ClInclude Include="src\EditorCamera.h" />
+    <ClInclude Include="src\EditorContext.h" />
+    <ClInclude Include="src\EditorLayer.h" />
+    <ClInclude Include="src\Inspector\FieldDrawer.h" />
+    <ClInclude Include="src\Panels\ConsolePanel.h" />
+    <ClInclude Include="src\Panels\HierarchyPanel.h" />
+    <ClInclude Include="src\Panels\InspectorPanel.h" />
+    <ClInclude Include="src\Panels\LightingPanel.h" />
+    <ClInclude Include="src\Panels\Panel.h" />
+    <ClInclude Include="src\Panels\ViewportPanels.h" />
+    <ClInclude Include="src\Selection.h" />
+    <ClInclude Include="src\UI\EditorUI.h" />
+    <ClInclude Include="src\UI\IconsFontAwesome6.h" />
+    <ClInclude Include="TemporaryScripts\Rotator.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Catalyst.lib elle linklenmez: proje referansı hem derleme sırasını hem linklemeyi sağlar. -->
+    <ProjectReference Include="..\engine\Catalyst.vcxproj">
+      <Project>{57a1fa62-836f-44ea-b5ae-218c1d779d90}</Project>
+    </ProjectReference>
+    <!-- Yalnızca derleme sırası: script'lerin kayıt kodunu üreten araç önce derlensin. -->
+    <ProjectReference Include="..\tools\HeaderTool\HeaderTool.vcxproj">
+      <Project>{4e2b7c91-8d3a-4f6e-b15c-7a9d2e0f3c48}</Project>
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+      <LinkLibraryDependencies>false</LinkLibraryDependencies>
+    </ProjectReference>
+  </ItemGroup>
+  <!-- Geçici script'lerin alanları (roadmap 6.1): sandbox'taki gibi CatalystHeaderTool üretir. Faz 8'de GameModule'e taşınır. -->
+  <PropertyGroup>
+    <CatalystScriptsDir>$(MSBuildProjectDirectory)\TemporaryScripts</CatalystScriptsDir>
+    <CatalystScriptReflection>$(IntDir)Generated\ScriptReflection.generated.cpp</CatalystScriptReflection>
+    <CatalystHeaderTool>$(CatalystRoot)bin\$(Configuration)\HeaderTool\CatalystHeaderTool.exe</CatalystHeaderTool>
+  </PropertyGroup>
+  <Target Name="CatalystGenerateScriptReflection" BeforeTargets="ClCompile">
+    <Exec Command="&quot;$(CatalystHeaderTool)&quot; --output &quot;$(CatalystScriptReflection)&quot; &quot;$(CatalystScriptsDir)&quot;" />
+    <ItemGroup>
+      <ClCompile Include="$(CatalystScriptReflection)">
+        <AdditionalIncludeDirectories>$(CatalystRoot)engine\include;$(CatalystScriptsDir)</AdditionalIncludeDirectories>
+      </ClCompile>
+    </ItemGroup>
+  </Target>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ImportGroup Label="ExtensionTargets">
+  </ImportGroup>
+</Project>

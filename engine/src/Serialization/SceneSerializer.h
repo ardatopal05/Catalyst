@@ -1,13 +1,16 @@
 #pragma once
 #include "Core/Base.h"
 #include "Catalyst/Reflection.h"
+#include "Catalyst/Scene/Entity.h"
 
 #include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace YAML {
 	class Emitter;
@@ -45,6 +48,18 @@ namespace Catalyst {
 		CATALYST_API std::string serialize(const Scene& scene);
 		// scene boş olmalı. Başarısızsa false ve error (sahne yarım kalmış olabilir).
 		CATALYST_API bool deserialize(Scene& scene, std::string_view text, std::string* error = nullptr);
+
+		// Seçili entity'ler alt ağaçlarıyla, sahneden bağımsız bir metin olarak (editör: kopyala/yapıştır, silmeyi geri alma;
+		// ileride prefab). Köklerin parent'ı da yazılır (geri yüklerken eski yerine konabilsin).
+		CATALYST_API std::string serializeEntities(const Scene& scene, std::span<const Entity> roots);
+		struct EntityReadOptions {
+			bool overrideParent = false;	// true: kökler parent'ın çocuğu olur (geçersizse sahnenin kökü); false: metindeki parent'ları
+			Entity parent;
+			bool newIds = true;				// yapıştırma: yeni kimlikler, aralarındaki referanslar kopyalara bağlanır; false: geri yükleme
+		};
+		// Metindeki entity'leri sahneye ekler; eklenen kökleri (sırasıyla) döner. Hata olursa boş liste.
+		CATALYST_API std::vector<Entity> deserializeEntities(Scene& scene, std::string_view text, const EntityReadOptions& options,
+			std::string* error = nullptr);
 
 		CATALYST_API bool save(const Scene& scene, const std::filesystem::path& path, std::string* error = nullptr);
 		CATALYST_API std::unique_ptr<Scene> load(const std::filesystem::path& path, std::string* error = nullptr);

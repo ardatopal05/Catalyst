@@ -13,7 +13,7 @@ namespace {
 
 // --- FrameStatsCounter ---
 
-bool FrameStatsCounter::addFrame(float frameTimeSeconds) {
+bool FrameStatsCounter::addFrame(float frameTimeSeconds, const FramePhases& phases) {
 	if (m_frameCount == 0) {
 		m_minFrameTime = frameTimeSeconds;
 		m_maxFrameTime = frameTimeSeconds;
@@ -23,23 +23,32 @@ bool FrameStatsCounter::addFrame(float frameTimeSeconds) {
 		m_maxFrameTime = std::max(m_maxFrameTime, frameTimeSeconds);
 	}
 	m_accumulatedTime += frameTimeSeconds;
+	m_accumulatedPhases.waitSeconds += phases.waitSeconds;
+	m_accumulatedPhases.cpuSeconds += phases.cpuSeconds;
+	m_accumulatedPhases.submitSeconds += phases.submitSeconds;
 	++m_frameCount;
 
 	if (m_accumulatedTime < m_sampleInterval)
 		return false;
 
+	const float toAverageMs = 1000.0f / static_cast<float>(m_frameCount);
 	m_stats.fps = static_cast<float>(m_frameCount) / m_accumulatedTime;
-	m_stats.averageFrameTimeMs = m_accumulatedTime * 1000.0f / static_cast<float>(m_frameCount);
+	m_stats.averageFrameTimeMs = m_accumulatedTime * toAverageMs;
 	m_stats.minFrameTimeMs = m_minFrameTime * 1000.0f;
 	m_stats.maxFrameTimeMs = m_maxFrameTime * 1000.0f;
+	m_stats.waitMs = m_accumulatedPhases.waitSeconds * toAverageMs;
+	m_stats.cpuMs = m_accumulatedPhases.cpuSeconds * toAverageMs;
+	m_stats.submitMs = m_accumulatedPhases.submitSeconds * toAverageMs;
 
 	m_accumulatedTime = 0.0f;
+	m_accumulatedPhases = {};
 	m_frameCount = 0;
 	return true;
 }
 
 void FrameStatsCounter::reset() {
 	m_accumulatedTime = 0.0f;
+	m_accumulatedPhases = {};
 	m_frameCount = 0;
 	m_minFrameTime = m_maxFrameTime = 0.0f;
 	m_stats = {};

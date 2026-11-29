@@ -53,8 +53,10 @@ namespace Catalyst {
 		std::filesystem::path projectDirectory;
 		// Projenin asset klasörü, project:// köküne göre (taranır, .meta'lar burada). Import önbelleği project://Library.
 		std::filesystem::path assetDirectory = "Assets";
-		// Dear ImGui (debug UI, ileride editör). Kapalıysa ImGui çağrıları yapılmamalı.
+		// Dear ImGui (debug UI, editör). Kapalıysa ImGui çağrıları yapılmamalı.
 		bool enableImGui = true;
+		// ImGui'nin pencere düzeni dosyası (sanal yol). Editör proje başına Library'de tutar.
+		std::string imguiIniFile = "project://imgui.ini";
 		std::filesystem::path logFile = "Catalyst.log";
 		ApplicationCommandLineArgs commandLineArgs;
 	};

@@ -51,7 +51,13 @@ Dikkat:
 | stb_image_write | 1.19 (master `6b5799b`) | Header-only (`STB_IMAGE_WRITE_IMPLEMENTATION`: `sandbox/RenderTests.cpp`) | `include/stb/` | https://github.com/nothings/stb | Public domain / MIT (dosya sonunda) |
 | EnTT | 3.16.0 | Header-only, tek başlık (yalnızca motorun içinde: `engine/src/Scene/SceneData.h`; kullanıcı başlıkları görmez) | `include/entt/entt.hpp` | https://github.com/skypjack/entt/releases/tag/v3.16.0 (`single_include/entt/entt.hpp`) | MIT (`include/entt/LICENSE`) |
 | yaml-cpp | 0.9.0 | Kaynak (`src/` altındaki bütün `.cpp`'ler engine projesinde, statik: `YAML_CPP_STATIC_DEFINE` `Catalyst.Common.props`'ta; yalnızca motorun içinde: `engine/src/Serialization`, `Asset`; kullanıcı başlıkları görmez) | `include/yaml-cpp/`, `src/yaml-cpp/` | https://github.com/jbeder/yaml-cpp/releases/tag/yaml-cpp-0.9.0 | MIT (`src/yaml-cpp/LICENSE`) |
+| ImGuizmo | `105e4fde45` (master, 2026-10-10) | Kaynak (`ImGuizmo.cpp` yalnızca editör projesinde; ImGui 1.93 ile uyumlu ilk commit) | `src/imguizmo/` (include: `<imguizmo/ImGuizmo.h>`) | https://github.com/CedricGuillemet/ImGuizmo (`src/ImGuizmo.h`, `src/ImGuizmo.cpp`) | MIT (`src/imguizmo/LICENSE`) |
 | DirectX 12 başlıkları | `D3D12_SDK_VERSION` 620 | Header-only | `include/d3dx12/` | Bkz. not | Bkz. not |
+
+Editörün yazı tipleri `third_party/` altında değil, editörün kendi kaynaklarında durur (`editor/resources/fonts/`, lisansları yanında):
+Inter 4.1 (`InterVariable.ttf`, SIL OFL 1.1, https://github.com/rsms/inter/releases/tag/v4.1) ve Font Awesome 6.7.2 Free Solid
+(`fa-solid-900.ttf`, font lisansı SIL OFL 1.1, https://github.com/FortAwesome/Font-Awesome/releases/tag/6.7.2). İkon kodları
+(`editor/src/UI/IconsFontAwesome6.h`) fontun kendisinden `tools/GenerateIconHeader.py` ile üretilir.
 
 Vulkan SDK (LunarG) derleme için **gerekmez**: başlıklar yukarıda, yükleyici (`vulkan-1.dll`) GPU sürücüsüyle gelir.
 SDK yalnızca geliştirme makinesinde validation katmanı (`VK_LAYER_KHRONOS_validation`), vkconfig ve vulkaninfo için

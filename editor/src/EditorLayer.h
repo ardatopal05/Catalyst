@@ -1,0 +1,82 @@
+#pragma once
+#include "EditorContext.h"
+#include "Panels/ConsolePanel.h"
+#include "Panels/HierarchyPanel.h"
+#include "Panels/InspectorPanel.h"
+#include "Panels/LightingPanel.h"
+#include "Panels/ViewportPanels.h"
+#include "UI/DebugPanels.h"
+
+#include <Catalyst.h>
+
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace Catalyst::Editor {
+	// Editörün ana layer'ı (roadmap 7.2): açık proje ve sahne, Edit / Play / Pause, paneller, ana menü, araç çubuğu,
+	// kısayollar. Motora yalnızca public API'si üzerinden bağlıdır.
+	class EditorLayer final : public Layer {
+	public:
+		EditorLayer(Project project, std::filesystem::path resources);
+		void onAttach() override;
+		void onDetach() override;
+		void onUpdate(Timestep ts) override;
+		void onImGuiRender() override;
+		void onEvent(Event& event) override;
+	private:
+		// Kaydedilmemiş değişiklik varken sorulacak, onaylanınca yapılacak işlem.
+		enum class PendingAction : uint8_t { None, NewScene, OpenScene, Quit };
+
+		// Sahne dosyaları
+		void newScene();
+		bool openScene(UUID asset);
+		bool saveScene();
+		bool saveSceneAs(const std::string& name);
+		void requestAction(PendingAction action, UUID scene = UUID::invalid());
+		void runAction(PendingAction action, UUID scene);
+		std::filesystem::path getScenePath(UUID asset) const;
+		// Kullanıcıya özel editör durumu (son açık sahne): Library/EditorState.yaml, git'e girmez.
+		UUID loadLastScene() const;
+		void saveLastScene() const;
+
+		// Play modu
+		void play();
+		void stop();
+		void togglePause();
+
+		void handleShortcuts();
+		void drawDockSpace();
+		void buildDefaultLayout(unsigned int dockspace);
+		void drawMenuBar();
+		void drawToolbar();
+		void drawModals();
+		void updateTitle();
+
+		EditorContext m_context;
+		std::filesystem::path m_resources;
+		std::unique_ptr<SceneRenderer> m_renderer;
+
+		HierarchyPanel m_hierarchy;
+		InspectorPanel m_inspector;
+		SceneViewPanel m_sceneView;
+		GameViewPanel m_gameView;
+		ConsolePanel m_console;
+		LightingPanel m_lighting;
+		UI::StatsPanel m_stats;
+		bool m_showStats = false;
+		bool m_showImGuiDemo = false;
+
+		bool m_resetLayout = false;
+		// Varsayılan düzenden sonra öne alınacak sekmeler: ImGui bir dock'ta en son ekleneni seçer; odaklanan pencere ise
+		// kendi sekmesini öne alır. Her frame bir pencere (aynı frame'de yalnızca sonuncusu geçerli olur).
+		std::vector<const char*> m_focusQueue;
+		PendingAction m_pendingAction = PendingAction::None;
+		UUID m_pendingScene = UUID::invalid();
+		bool m_openUnsavedModal = false, m_openSaveAsModal = false, m_openSceneModal = false;
+		PendingAction m_afterSaveAs = PendingAction::None;	// "Farklı kaydet"ten sonra devam edilecek işlem
+		std::string m_saveAsName;
+		std::string m_lastTitle;
+	};
+}

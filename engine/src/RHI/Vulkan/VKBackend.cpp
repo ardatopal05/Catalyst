@@ -451,6 +451,7 @@ bool VKBackend::createLogicalDevice() {
 	m_info.apiVersion = std::format("{} ({} {})", versionString(m_properties.apiVersion), properties12.driverName, properties12.driverInfo);
 	m_info.deviceName = m_properties.deviceName;
 	m_info.vendor = vendorName(m_properties.vendorID);
+	m_info.validation = m_validation;
 	return true;
 }
 

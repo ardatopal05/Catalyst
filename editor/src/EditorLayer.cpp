@@ -1,0 +1,647 @@
+#include "EditorLayer.h"
+#include "EditorActions.h"
+#include "UI/EditorUI.h"
+#include "Serialization/Yaml.h"
+
+#include <yaml-cpp/yaml.h>
+
+#include <imgui/imgui.h>
+#include <imgui/imgui_internal.h>	// DockBuilder (varsayılan düzen)
+
+#include <algorithm>
+#include <format>
+
+using namespace Catalyst;
+using namespace Catalyst::Editor;
+
+namespace {
+	// Dosya adında kullanılamayan karakterler atılır.
+	std::string sanitizeFileName(const std::string& name) {
+		std::string result;
+		for (const char c : name) {
+			if (std::string_view("\\/:*?\"<>|").find(c) == std::string_view::npos)
+				result += c;
+		}
+		while (!result.empty() && (result.back() == ' ' || result.back() == '.'))
+			result.pop_back();
+		return result;
+	}
+}
+
+EditorLayer::EditorLayer(Project project, std::filesystem::path resources) : Layer("EditorLayer"), m_resources(std::move(resources)) {
+	m_context.project = std::move(project);
+}
+
+void EditorLayer::onAttach() {
+	Application& app = Application::get();
+	Gui::loadFonts(m_resources, 1.0f);
+	Gui::applyTheme(1.0f);
+	ImGui::GetIO().ConfigWindowsMoveFromTitleBarOnly = true;
+	// ImGui ilk kez oluşturulan pencereye odaklanır ve odaklanan pencere dock'unda öne geçer (en son oluşturulan
+	// Işıklandırma). Açılışta asıl paneller öne alınır.
+	m_focusQueue = { m_inspector.getTitle(), m_console.getTitle(), m_sceneView.getTitle() };
+
+	m_renderer = std::make_unique<SceneRenderer>(app.getGraphicsDevice(), app.getAssetManager());
+	m_context.assets = &app.getAssetManager();
+	m_context.renderer = m_renderer.get();
+
+	// Proje en son açık olan sahneyle (yoksa başlangıç sahnesiyle) açılır.
+	const ProjectSettings& settings = m_context.project.getSettings();
+	const UUID last = loadLastScene();
+	const UUID scene = last.isValid() && m_context.assets->getMetadata(last) ? last : settings.startScene;
+	if (!(scene.isValid() && openScene(scene)))
+		newScene();
+	CATALYST_INFO("Proje açıldı: {0} ({1})", settings.name, m_context.project.getRoot().string());
+}
+
+void EditorLayer::onDetach() {
+	stop();
+	RHI::Device& device = Application::get().getGraphicsDevice();
+	m_sceneView.destroy(device);
+	m_gameView.destroy(device);
+	m_context.editScene.reset();
+	m_renderer.reset();
+	m_context.renderer = nullptr;
+	saveLastScene();
+}
+
+// --- Sahne dosyaları ---
+
+UUID EditorLayer::loadLastScene() const {
+	UUID scene = UUID::invalid();
+	if (const std::optional<YAML::Node> state = Yaml::loadFile(m_context.project.getLibraryDirectory() / "EditorState.yaml"))
+		Yaml::readKey(*state, "lastScene", scene);
+	return scene;
+}
+
+void EditorLayer::saveLastScene() const {
+	YAML::Emitter out;
+	out << YAML::BeginMap << YAML::Key << "lastScene" << YAML::Value;
+	Yaml::write(out, m_context.sceneAsset);
+	out << YAML::EndMap;
+	Yaml::writeFile(m_context.project.getLibraryDirectory() / "EditorState.yaml", out.c_str());
+}
+
+std::filesystem::path EditorLayer::getScenePath(UUID asset) const {
+	const auto* assets = dynamic_cast<const EditorAssetManager*>(m_context.assets);
+	const AssetMetadata* metadata = assets ? assets->getMetadata(asset) : nullptr;
+	if (!metadata || metadata->type != AssetType::Scene || !metadata->hasFile())
+		return {};
+	return assets->getRegistry().getAbsolutePath(*metadata);
+}
+
+void EditorLayer::newScene() {
+	stop();
+	m_context.editScene = std::make_unique<Scene>("Yeni Sahne");
+	Scene& scene = *m_context.editScene;
+	// Unity'deki gibi boş sahnede bir kamera ve bir güneş.
+	const Entity camera = scene.createEntity("Ana Kamera");
+	camera.addComponent<Camera>().primary = true;
+	camera.getTransform().position = { 0.0f, 1.5f, 8.0f };
+	camera.getTransform().rotation = Quaternion::euler(-8.0f, 0.0f, 0.0f);
+	const Entity sun = scene.createEntity("Güneş");
+	Light& light = sun.addComponent<Light>();
+	light.type = LightType::Directional;
+	light.intensity = 2.0f;
+	sun.getTransform().rotation = Quaternion::euler(-50.0f, -30.0f, 0.0f);
+	m_context.sceneAsset = UUID::invalid();
+	m_context.history.clear();
+	m_context.selection.clear();
+}
+
+bool EditorLayer::openScene(UUID asset) {
+	const std::filesystem::path path = getScenePath(asset);
+	if (path.empty()) {
+		CATALYST_ERROR("Sahne açılamadı: asset bulunamadı ({0:016X}).", asset.getValue());
+		return false;
+	}
+	std::string error;
+	std::unique_ptr<Scene> scene = SceneSerializer::load(path, &error);
+	if (!scene) {
+		CATALYST_ERROR("Sahne açılamadı ({0}): {1}", path.string(), error);
+		return false;
+	}
+	stop();
+	m_context.editScene = std::move(scene);
+	m_context.sceneAsset = asset;
+	m_context.history.clear();
+	m_context.selection.clear();
+	saveLastScene();
+	CATALYST_INFO("Sahne açıldı: {0}", path.filename().string());
+	return true;
+}
+
+bool EditorLayer::saveScene() {
+	if (m_context.isPlaying()) {
+		CATALYST_WARN("Oyun çalışırken sahne kaydedilmez: önce durdurun (Play'deki değişiklikler Stop'ta atılır).");
+		return false;
+	}
+	const std::filesystem::path path = getScenePath(m_context.sceneAsset);
+	if (path.empty()) {
+		m_saveAsName = m_context.editScene->getName();
+		m_openSaveAsModal = true;
+		return false;
+	}
+	std::string error;
+	if (!SceneSerializer::save(*m_context.editScene, path, &error)) {
+		CATALYST_ERROR("Sahne kaydedilemedi ({0}): {1}", path.string(), error);
+		return false;
+	}
+	m_context.history.markSaved();
+	CATALYST_INFO("Sahne kaydedildi: {0}", path.filename().string());
+	return true;
+}
+
+bool EditorLayer::saveSceneAs(const std::string& requestedName) {
+	const std::string name = sanitizeFileName(requestedName);
+	auto* assets = dynamic_cast<EditorAssetManager*>(m_context.assets);
+	if (name.empty() || !assets)
+		return false;
+	const std::filesystem::path path = m_context.project.getAssetsDirectory() / "Scenes" / (name + ".cscene");
+	std::error_code ec;
+	std::filesystem::create_directories(path.parent_path(), ec);
+	m_context.editScene->setName(name);
+	std::string error;
+	if (!SceneSerializer::save(*m_context.editScene, path, &error)) {
+		CATALYST_ERROR("Sahne kaydedilemedi ({0}): {1}", path.string(), error);
+		return false;
+	}
+	// Dosya izleyicisini beklemeden kaydedilir: kimliği hemen lazım.
+	const AssetMetadata* metadata = assets->getRegistry().onFileAdded(path);
+	if (!metadata)
+		return false;
+	m_context.sceneAsset = metadata->id;
+	m_context.history.markSaved();
+	saveLastScene();
+	// Projenin ilk kaydedilen sahnesi başlangıç sahnesi olur.
+	ProjectSettings& settings = m_context.project.getSettings();
+	if (!settings.startScene.isValid()) {
+		settings.startScene = metadata->id;
+		m_context.project.save();
+	}
+	CATALYST_INFO("Sahne kaydedildi: {0}", metadata->path);
+	return true;
+}
+
+void EditorLayer::requestAction(PendingAction action, UUID scene) {
+	if (m_context.history.isDirty()) {
+		m_pendingAction = action;
+		m_pendingScene = scene;
+		m_openUnsavedModal = true;
+		return;
+	}
+	runAction(action, scene);
+}
+
+void EditorLayer::runAction(PendingAction action, UUID scene) {
+	switch (action) {
+	case PendingAction::NewScene: newScene(); break;
+	case PendingAction::OpenScene: openScene(scene); break;
+	case PendingAction::Quit: Application::get().close(); break;
+	case PendingAction::None: break;
+	}
+}
+
+// --- Play modu ---
+
+void EditorLayer::play() {
+	if (m_context.isPlaying())
+		return;
+	if (m_console.clearOnPlay)
+		m_console.clear();
+	// Play: düzenlenen sahnenin kopyası çalışır; Stop'ta kopya atılır (Unity'deki gibi).
+	m_context.runtimeScene = SceneHost::copy(*m_context.editScene);
+	m_context.playState = PlayState::Play;
+}
+
+void EditorLayer::stop() {
+	if (!m_context.runtimeScene)
+		return;
+	SceneHost::stopRuntime(*m_context.runtimeScene);
+	m_context.runtimeScene.reset();
+	m_context.playState = PlayState::Edit;
+	m_context.stepRequested = false;
+}
+
+void EditorLayer::togglePause() {
+	if (m_context.playState == PlayState::Play)
+		m_context.playState = PlayState::Paused;
+	else if (m_context.playState == PlayState::Paused)
+		m_context.playState = PlayState::Play;
+}
+
+// --- Frame ---
+
+void EditorLayer::onUpdate(Timestep ts) {
+	RHI::Device& device = Application::get().getGraphicsDevice();
+	if (m_context.runtimeScene) {
+		if (m_context.playState == PlayState::Play) {
+			SceneHost::updateRuntime(*m_context.runtimeScene, ts);
+		}
+		else if (m_context.stepRequested) {
+			SceneHost::updateRuntime(*m_context.runtimeScene, Timestep(1.0f / 60.0f));
+			m_context.stepRequested = false;
+		}
+	}
+	else {
+		SceneHost::updateEditor(*m_context.editScene, ts);
+	}
+	m_sceneView.update(m_context, ts.getSeconds());
+	RHI::CommandList& commandList = device.getCommandList();
+	m_sceneView.render(m_context, device, commandList);
+	m_gameView.render(m_context, device, commandList);
+}
+
+void EditorLayer::onEvent(Event& event) {
+	EventDispatcher dispatcher(event);
+	dispatcher.dispatch<WindowCloseEvent>([this](WindowCloseEvent&) {
+		// Kaydedilmemiş değişiklik varsa kapanma durdurulur ve sorulur.
+		if (!m_context.history.isDirty())
+			return false;
+		requestAction(PendingAction::Quit);
+		return true;
+	});
+}
+
+void EditorLayer::handleShortcuts() {
+	const ImGuiIO& io = ImGui::GetIO();
+	if (io.WantTextInput || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel))
+		return;
+	const auto pressed = [](ImGuiKey key) { return ImGui::IsKeyPressed(key, false); };
+	const bool ctrl = io.KeyCtrl, shift = io.KeyShift;
+	if (ctrl) {
+		if (pressed(ImGuiKey_S)) {
+			if (shift) {
+				m_saveAsName = m_context.editScene->getName();
+				m_openSaveAsModal = true;
+			}
+			else {
+				saveScene();
+			}
+		}
+		if (pressed(ImGuiKey_N))
+			requestAction(PendingAction::NewScene);
+		if (pressed(ImGuiKey_O))
+			m_openSceneModal = true;
+		if (pressed(ImGuiKey_Z) && m_context.isEditing())
+			shift ? m_context.history.redo(m_context) : m_context.history.undo(m_context);
+		if (pressed(ImGuiKey_Y) && m_context.isEditing())
+			m_context.history.redo(m_context);
+		if (pressed(ImGuiKey_P)) {
+			if (shift)
+				togglePause();
+			else
+				m_context.isPlaying() ? stop() : play();
+		}
+		if (pressed(ImGuiKey_D))
+			Actions::duplicateSelection(m_context);
+		if (pressed(ImGuiKey_C))
+			Actions::copySelection(m_context);
+		if (pressed(ImGuiKey_V))
+			Actions::paste(m_context);
+		return;
+	}
+	if (pressed(ImGuiKey_Delete))
+		Actions::deleteSelection(m_context);
+	if (pressed(ImGuiKey_F2))
+		m_hierarchy.beginRename(m_context);
+	// Tek harfli kısayollar kamera uçarken (sağ tık + WASD) çalışmaz.
+	if (!m_sceneView.getCamera().isControlling() && !io.KeyAlt) {
+		if (pressed(ImGuiKey_F))
+			m_context.focusRequested = true;
+		if (pressed(ImGuiKey_W))
+			m_context.gizmoMode = GizmoMode::Translate;
+		if (pressed(ImGuiKey_E))
+			m_context.gizmoMode = GizmoMode::Rotate;
+		if (pressed(ImGuiKey_R))
+			m_context.gizmoMode = GizmoMode::Scale;
+		if (pressed(ImGuiKey_Q))
+			m_context.gizmoMode = GizmoMode::None;
+	}
+}
+
+void EditorLayer::onImGuiRender() {
+	handleShortcuts();
+	if (m_context.requestedScene.isValid()) {
+		requestAction(PendingAction::OpenScene, m_context.requestedScene);
+		m_context.requestedScene = UUID::invalid();
+	}
+
+	// Oyun çalışırken arayüz renk tonuyla belli olur (Play'deki değişiklikler Stop'ta atılır).
+	const bool playing = m_context.isPlaying();
+	if (playing) {
+		ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.22f, 0.20f, 0.17f, 1.0f));
+		ImGui::PushStyleColor(ImGuiCol_MenuBarBg, ImVec4(0.30f, 0.24f, 0.14f, 1.0f));
+	}
+	drawDockSpace();
+	m_hierarchy.onImGuiRender(m_context);
+	m_inspector.onImGuiRender(m_context);
+	m_sceneView.onImGuiRender(m_context);
+	m_gameView.onImGuiRender(m_context);
+	m_console.onImGuiRender(m_context);
+	m_lighting.onImGuiRender(m_context);
+	if (m_showStats)
+		m_stats.draw(Application::get().getGraphicsDevice(), &m_showStats);
+	if (m_showImGuiDemo)
+		ImGui::ShowDemoWindow(&m_showImGuiDemo);
+	if (playing)
+		ImGui::PopStyleColor(2);
+	// Varsayılan düzende her dock'un ilk sekmesi önde (pencereler bir frame önce oluşmuş olmalı).
+	if (!m_focusQueue.empty() && ImGui::GetFrameCount() > 2) {
+		ImGui::SetWindowFocus(m_focusQueue.front());
+		m_focusQueue.erase(m_focusQueue.begin());
+	}
+	drawModals();
+	updateTitle();
+}
+
+void EditorLayer::drawDockSpace() {
+	const ImGuiViewport* viewport = ImGui::GetMainViewport();
+	ImGui::SetNextWindowPos(viewport->WorkPos);
+	ImGui::SetNextWindowSize(viewport->WorkSize);
+	ImGui::SetNextWindowViewport(viewport->ID);
+	constexpr ImGuiWindowFlags flags = ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse
+		| ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNavFocus
+		| ImGuiWindowFlags_MenuBar;
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+	ImGui::Begin("##EditorDockSpace", nullptr, flags);
+	ImGui::PopStyleVar(3);
+	drawMenuBar();
+	drawToolbar();
+	const ImGuiID dockspace = ImGui::GetID("EditorDockSpace");
+	if (m_resetLayout || !ImGui::DockBuilderGetNode(dockspace)) {
+		buildDefaultLayout(dockspace);
+		m_resetLayout = false;
+	}
+	ImGui::DockSpace(dockspace, ImVec2(0.0f, 0.0f));
+	ImGui::End();
+}
+
+void EditorLayer::buildDefaultLayout(unsigned int dockspace) {
+	// Unity'ye benzer: solda Hiyerarşi, ortada Sahne/Oyun, sağda Inspector, altta Konsol (ve Proje).
+	ImGui::DockBuilderRemoveNode(dockspace);
+	ImGui::DockBuilderAddNode(dockspace, ImGuiDockNodeFlags_DockSpace);
+	ImGui::DockBuilderSetNodeSize(dockspace, ImGui::GetMainViewport()->WorkSize);
+	ImGuiID center = dockspace;
+	const ImGuiID left = ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, 0.18f, nullptr, &center);
+	const ImGuiID right = ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, 0.27f, nullptr, &center);
+	const ImGuiID bottom = ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, 0.28f, nullptr, &center);
+	ImGui::DockBuilderDockWindow(m_hierarchy.getTitle(), left);
+	ImGui::DockBuilderDockWindow(m_inspector.getTitle(), right);
+	ImGui::DockBuilderDockWindow(m_lighting.getTitle(), right);
+	ImGui::DockBuilderDockWindow("İstatistikler", right);
+	ImGui::DockBuilderDockWindow(m_console.getTitle(), bottom);
+	ImGui::DockBuilderDockWindow(m_sceneView.getTitle(), center);
+	ImGui::DockBuilderDockWindow(m_gameView.getTitle(), center);
+	ImGui::DockBuilderFinish(dockspace);
+	m_focusQueue = { m_inspector.getTitle(), m_console.getTitle(), m_sceneView.getTitle() };
+}
+
+void EditorLayer::drawMenuBar() {
+	if (!ImGui::BeginMenuBar())
+		return;
+	const bool editing = m_context.isEditing();
+	if (ImGui::BeginMenu("Dosya")) {
+		if (ImGui::MenuItem(ICON_FA_FILE "  Yeni sahne", "Ctrl+N", false, editing))
+			requestAction(PendingAction::NewScene);
+		if (ImGui::MenuItem(ICON_FA_FOLDER_OPEN "  Sahne aç...", "Ctrl+O", false, editing))
+			m_openSceneModal = true;
+		if (ImGui::MenuItem(ICON_FA_FLOPPY_DISK "  Kaydet", "Ctrl+S", false, editing))
+			saveScene();
+		if (ImGui::MenuItem("Farklı kaydet...", "Ctrl+Shift+S", false, editing)) {
+			m_saveAsName = m_context.editScene->getName();
+			m_openSaveAsModal = true;
+		}
+		ImGui::Separator();
+		if (ImGui::MenuItem("Bu sahneyi başlangıç sahnesi yap", nullptr, false, m_context.sceneAsset.isValid())) {
+			m_context.project.getSettings().startScene = m_context.sceneAsset;
+			m_context.project.save();
+		}
+		ImGui::Separator();
+		if (ImGui::MenuItem(ICON_FA_XMARK "  Çıkış"))
+			requestAction(PendingAction::Quit);
+		ImGui::EndMenu();
+	}
+	if (ImGui::BeginMenu("Düzen")) {
+		const std::string undo = m_context.history.canUndo() ? "Geri al: " + m_context.history.getUndoName() : std::string("Geri al");
+		const std::string redo = m_context.history.canRedo() ? "Yinele: " + m_context.history.getRedoName() : std::string("Yinele");
+		if (ImGui::MenuItem((ICON_FA_ROTATE_LEFT "  " + undo).c_str(), "Ctrl+Z", false, editing && m_context.history.canUndo()))
+			m_context.history.undo(m_context);
+		if (ImGui::MenuItem((ICON_FA_ROTATE_RIGHT "  " + redo).c_str(), "Ctrl+Y", false, editing && m_context.history.canRedo()))
+			m_context.history.redo(m_context);
+		ImGui::Separator();
+		const bool hasSelection = m_context.selection.hasEntities();
+		if (ImGui::MenuItem(ICON_FA_COPY "  Kopyala", "Ctrl+C", false, hasSelection))
+			Actions::copySelection(m_context);
+		if (ImGui::MenuItem(ICON_FA_PASTE "  Yapıştır", "Ctrl+V", false, Actions::canPaste(m_context)))
+			Actions::paste(m_context);
+		if (ImGui::MenuItem(ICON_FA_CLONE "  Çoğalt", "Ctrl+D", false, editing && hasSelection))
+			Actions::duplicateSelection(m_context);
+		if (ImGui::MenuItem(ICON_FA_TRASH "  Sil", "Delete", false, editing && hasSelection))
+			Actions::deleteSelection(m_context);
+		ImGui::Separator();
+		if (ImGui::MenuItem(ICON_FA_LOCATION_CROSSHAIRS "  Seçime odaklan", "F", false, hasSelection))
+			m_context.focusRequested = true;
+		ImGui::EndMenu();
+	}
+	if (ImGui::BeginMenu("Nesne")) {
+		Actions::drawCreateMenuItems(m_context);
+		ImGui::EndMenu();
+	}
+	if (ImGui::BeginMenu("Pencere")) {
+		ImGui::MenuItem(m_hierarchy.getTitle(), nullptr, &m_hierarchy.open);
+		ImGui::MenuItem(m_inspector.getTitle(), nullptr, &m_inspector.open);
+		ImGui::MenuItem(m_sceneView.getTitle(), nullptr, &m_sceneView.open);
+		ImGui::MenuItem(m_gameView.getTitle(), nullptr, &m_gameView.open);
+		ImGui::MenuItem(m_console.getTitle(), nullptr, &m_console.open);
+		ImGui::MenuItem(m_lighting.getTitle(), nullptr, &m_lighting.open);
+		ImGui::MenuItem(ICON_FA_CHART_LINE "  İstatistikler", nullptr, &m_showStats);
+		ImGui::Separator();
+		if (ImGui::MenuItem("Düzeni sıfırla")) {
+			for (Panel* panel : std::initializer_list<Panel*>{ &m_hierarchy, &m_inspector, &m_sceneView, &m_gameView, &m_console, &m_lighting })
+				panel->open = true;
+			m_resetLayout = true;
+		}
+#ifndef CATALYST_DIST
+		ImGui::Separator();
+		ImGui::MenuItem("ImGui demo penceresi", nullptr, &m_showImGuiDemo);
+#endif
+		ImGui::EndMenu();
+	}
+	if (ImGui::BeginMenu("Grafik")) {
+		Application& app = Application::get();
+		RHI::Device& device = app.getGraphicsDevice();
+		const GraphicsAPI api = device.getAPI();
+		if (ImGui::MenuItem("OpenGL", nullptr, api == GraphicsAPI::OpenGL, api != GraphicsAPI::OpenGL))
+			app.requestGraphicsAPI(GraphicsAPI::OpenGL);
+		if (ImGui::MenuItem("Vulkan", nullptr, api == GraphicsAPI::Vulkan, api != GraphicsAPI::Vulkan))
+			app.requestGraphicsAPI(GraphicsAPI::Vulkan);
+		ImGui::Separator();
+		bool vsync = device.isVSync();
+		if (ImGui::MenuItem("VSync", nullptr, &vsync))
+			device.setVSync(vsync);
+		ImGui::EndMenu();
+	}
+	ImGui::EndMenuBar();
+}
+
+void EditorLayer::drawToolbar() {
+	// Ortada Play / Pause / Step; solda geri al / yinele.
+	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(8.0f, 5.0f));
+	ImGui::SetCursorPos(ImVec2(ImGui::GetCursorPosX() + 6.0f, ImGui::GetCursorPosY() + 4.0f));
+	const bool editing = m_context.isEditing();
+	ImGui::BeginDisabled(!editing || !m_context.history.canUndo());
+	if (ImGui::Button(ICON_FA_ROTATE_LEFT))
+		m_context.history.undo(m_context);
+	ImGui::EndDisabled();
+	if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled))
+		ImGui::SetTooltip("Geri al (Ctrl+Z)%s", m_context.history.canUndo() ? (": " + m_context.history.getUndoName()).c_str() : "");
+	ImGui::SameLine();
+	ImGui::BeginDisabled(!editing || !m_context.history.canRedo());
+	if (ImGui::Button(ICON_FA_ROTATE_RIGHT))
+		m_context.history.redo(m_context);
+	ImGui::EndDisabled();
+	if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled))
+		ImGui::SetTooltip("Yinele (Ctrl+Y)");
+
+	const float buttonWidth = ImGui::GetFrameHeight() * 1.6f;
+	const float groupWidth = buttonWidth * 3.0f + ImGui::GetStyle().ItemSpacing.x * 2.0f;
+	ImGui::SameLine((ImGui::GetWindowWidth() - groupWidth) * 0.5f);
+	const bool playing = m_context.isPlaying();
+	if (Gui::toggleButton(playing ? ICON_FA_STOP "##play" : ICON_FA_PLAY "##play", playing, playing ? "Durdur (Ctrl+P)" : "Oynat (Ctrl+P)"))
+		playing ? stop() : play();
+	ImGui::SameLine();
+	if (Gui::toggleButton(ICON_FA_PAUSE "##pause", m_context.playState == PlayState::Paused, "Duraklat (Ctrl+Shift+P)")) {
+		if (playing)
+			togglePause();
+	}
+	ImGui::SameLine();
+	ImGui::BeginDisabled(m_context.playState != PlayState::Paused);
+	if (ImGui::Button(ICON_FA_FORWARD_STEP "##step"))
+		m_context.stepRequested = true;
+	ImGui::EndDisabled();
+	if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled))
+		ImGui::SetTooltip("Tek frame ilerlet (duraklatılmışken)");
+	ImGui::PopStyleVar();
+	ImGui::Dummy(ImVec2(0.0f, 2.0f));
+}
+
+void EditorLayer::drawModals() {
+	if (m_openUnsavedModal) {
+		ImGui::OpenPopup("Kaydedilmemiş değişiklikler");
+		m_openUnsavedModal = false;
+	}
+	if (m_openSaveAsModal) {
+		ImGui::OpenPopup("Sahneyi kaydet");
+		m_openSaveAsModal = false;
+	}
+	if (m_openSceneModal) {
+		ImGui::OpenPopup("Sahne aç");
+		m_openSceneModal = false;
+	}
+	const ImVec2 center = ImGui::GetMainViewport()->GetCenter();
+
+	ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+	if (ImGui::BeginPopupModal("Kaydedilmemiş değişiklikler", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+		ImGui::Text(ICON_FA_TRIANGLE_EXCLAMATION "  '%s' sahnesinde kaydedilmemiş değişiklikler var.", m_context.editScene->getName().c_str());
+		ImGui::Spacing();
+		if (ImGui::Button(ICON_FA_FLOPPY_DISK "  Kaydet", ImVec2(120.0f, 0.0f))) {
+			ImGui::CloseCurrentPopup();
+			if (m_context.sceneAsset.isValid()) {
+				if (saveScene())
+					runAction(m_pendingAction, m_pendingScene);
+			}
+			else {
+				// Dosyası yok: önce "Farklı kaydet", sonra işlem.
+				m_afterSaveAs = m_pendingAction;
+				m_saveAsName = m_context.editScene->getName();
+				m_openSaveAsModal = true;
+			}
+		}
+		ImGui::SameLine();
+		if (ImGui::Button("Kaydetme", ImVec2(120.0f, 0.0f))) {
+			ImGui::CloseCurrentPopup();
+			m_context.history.markSaved();
+			runAction(m_pendingAction, m_pendingScene);
+		}
+		ImGui::SameLine();
+		if (ImGui::Button("İptal", ImVec2(120.0f, 0.0f)) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+			ImGui::CloseCurrentPopup();
+			m_pendingAction = PendingAction::None;
+		}
+		ImGui::EndPopup();
+	}
+
+	ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+	if (ImGui::BeginPopupModal("Sahneyi kaydet", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+		if (ImGui::IsWindowAppearing())
+			ImGui::SetKeyboardFocusHere();
+		ImGui::SetNextItemWidth(320.0f);
+		const bool enter = Gui::inputText("##name", m_saveAsName, ImGuiInputTextFlags_EnterReturnsTrue);
+		const std::string name = sanitizeFileName(m_saveAsName);
+		const std::filesystem::path path = m_context.project.getSettings().assetsDirectory / "Scenes" / (name + ".cscene");
+		ImGui::TextDisabled("%s", path.generic_string().c_str());
+		std::error_code ec;
+		if (!name.empty() && std::filesystem::exists(m_context.project.getRoot() / path, ec))
+			ImGui::TextColored(ImVec4(1.0f, 0.78f, 0.3f, 1.0f), ICON_FA_TRIANGLE_EXCLAMATION "  Bu adda bir sahne var: üzerine yazılacak.");
+		ImGui::BeginDisabled(name.empty());
+		if (ImGui::Button(ICON_FA_FLOPPY_DISK "  Kaydet", ImVec2(120.0f, 0.0f)) || (enter && !name.empty())) {
+			ImGui::CloseCurrentPopup();
+			if (saveSceneAs(name) && m_afterSaveAs != PendingAction::None)
+				runAction(m_afterSaveAs, m_pendingScene);
+			m_afterSaveAs = PendingAction::None;
+		}
+		ImGui::EndDisabled();
+		ImGui::SameLine();
+		if (ImGui::Button("İptal", ImVec2(120.0f, 0.0f)) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+			ImGui::CloseCurrentPopup();
+			m_afterSaveAs = PendingAction::None;
+		}
+		ImGui::EndPopup();
+	}
+
+	ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+	ImGui::SetNextWindowSize(ImVec2(420.0f, 360.0f), ImGuiCond_Appearing);
+	if (ImGui::BeginPopupModal("Sahne aç", nullptr)) {
+		std::vector<const AssetMetadata*> scenes;
+		for (const AssetMetadata* metadata : m_context.assets->getAssets()) {
+			if (metadata->type == AssetType::Scene && metadata->hasFile() && !metadata->missing)
+				scenes.push_back(metadata);
+		}
+		std::sort(scenes.begin(), scenes.end(), [](const AssetMetadata* a, const AssetMetadata* b) { return a->path < b->path; });
+		ImGui::BeginChild("##scenes", ImVec2(0.0f, -ImGui::GetFrameHeightWithSpacing()), ImGuiChildFlags_Borders);
+		if (scenes.empty())
+			ImGui::TextDisabled("Projede sahne yok.");
+		for (const AssetMetadata* metadata : scenes) {
+			ImGui::PushID(metadata->path.c_str());
+			const std::string label = std::string(ICON_FA_MOUNTAIN_SUN "  ") + metadata->path;
+			if (ImGui::Selectable(label.c_str(), metadata->id == m_context.sceneAsset, ImGuiSelectableFlags_AllowDoubleClick)
+				&& ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+				ImGui::CloseCurrentPopup();
+				requestAction(PendingAction::OpenScene, metadata->id);
+			}
+			ImGui::PopID();
+		}
+		ImGui::EndChild();
+		ImGui::TextDisabled("Açmak için çift tıklayın.");
+		ImGui::SameLine(ImGui::GetWindowWidth() - 100.0f);
+		if (ImGui::Button("Kapat", ImVec2(90.0f, 0.0f)) || ImGui::IsKeyPressed(ImGuiKey_Escape))
+			ImGui::CloseCurrentPopup();
+		ImGui::EndPopup();
+	}
+}
+
+void EditorLayer::updateTitle() {
+	std::string title = std::format("Catalyst Editor - {} - {}{}", m_context.project.getSettings().name, m_context.editScene->getName(),
+		m_context.history.isDirty() ? "*" : "");
+	if (m_context.playState == PlayState::Play)
+		title += " [oynatılıyor]";
+	else if (m_context.playState == PlayState::Paused)
+		title += " [duraklatıldı]";
+	if (title != m_lastTitle) {
+		Application::get().getWindow().setTitle(title);
+		m_lastTitle = title;
+	}
+}

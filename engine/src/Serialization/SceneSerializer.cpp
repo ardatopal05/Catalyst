@@ -12,6 +12,7 @@
 #include <map>
 #include <mutex>
 #include <sstream>
+#include <unordered_map>
 #include <vector>
 
 using namespace Catalyst;
@@ -198,6 +199,129 @@ namespace {
 		return static_cast<uint32_t>(version > 0 ? version : 1);
 	}
 
+	struct ReadOptions {
+		bool overrideRootParent = false;	// kökler (parent'ı listede olmayanlar) rootParent'ın çocuğu olur
+		Entity rootParent;
+		bool newIds = false;				// her entity yeni kimlik alır; liste içindeki referanslar yeni kimliklere bağlanır
+	};
+
+	// Listede geçen entity kimliklerini (id, parent ve bileşenlerdeki Entity referansları) yenileriyle değiştirir.
+	void remapIds(YAML::Node node, const std::unordered_map<std::string, std::string>& map) {
+		if (node.IsScalar()) {
+			if (const auto it = map.find(node.Scalar()); it != map.end())
+				node = it->second;
+		}
+		else if (node.IsSequence()) {
+			for (size_t i = 0; i < node.size(); ++i)
+				remapIds(node[i], map);
+		}
+		else if (node.IsMap()) {
+			for (auto it = node.begin(); it != node.end(); ++it)
+				remapIds(it->second, map);
+		}
+	}
+
+	// Sahne dosyasındaki ve kopyala/yapıştır metnindeki entity listesi (hiyerarşi sırasıyla, önce parent'lar).
+	bool readEntities(Scene& scene, const YAML::Node& source, const ReadOptions& options, std::vector<Entity>* roots) {
+		YAML::Node entities = source;
+		if (options.newIds) {
+			entities = YAML::Clone(source);
+			std::unordered_map<std::string, std::string> idMap;
+			for (const YAML::Node& node : entities) {
+				UUID id = UUID::invalid();
+				if (Yaml::readKey(node, "id", id) && id.isValid())
+					idMap.emplace(Yaml::formatUUID(id), Yaml::formatUUID(UUID()));
+			}
+			remapIds(entities, idMap);
+		}
+		std::unordered_map<UUID, bool> inList;
+		for (const YAML::Node& node : entities) {
+			UUID id = UUID::invalid();
+			if (Yaml::readKey(node, "id", id))
+				inList[id] = true;
+		}
+
+		// 1) Entity'ler ve hiyerarşi: bileşenlerdeki entity referansları ikinci adımda bulunabilsin.
+		std::vector<std::pair<Entity, YAML::Node>> created;
+		created.reserve(entities.size());
+		for (const YAML::Node& node : entities) {
+			UUID id = UUID::invalid();
+			std::string entityName = "Entity";
+			if (!Yaml::readKey(node, "id", id) || !id.isValid()) {
+				CATALYST_CORE_WARN("Sahne dosyası: kimliği olmayan bir entity atlandı.");
+				continue;
+			}
+			Yaml::readKey(node, "name", entityName);
+			UUID parentID = UUID::invalid();
+			Entity parent;
+			const bool hasParent = Yaml::readKey(node, "parent", parentID) && parentID.isValid();
+			const bool isRoot = !hasParent || !inList.contains(parentID);
+			if (isRoot && options.overrideRootParent) {
+				parent = options.rootParent;
+			}
+			else if (hasParent) {
+				parent = scene.findByID(parentID);
+				if (!parent)
+					CATALYST_CORE_WARN("Sahne dosyası: '{0}' entity'sinin parent'ı bulunamadı; kök olarak eklendi.", entityName);
+			}
+			const Entity entity = SceneHost::createEntity(scene, id, entityName, parent);
+			if (!entity) {
+				CATALYST_CORE_WARN("Sahne dosyası: '{0}' kimliği iki kez kullanılmış; ikincisi atlandı.", entityName);
+				continue;
+			}
+			std::string tag;
+			bool active = true;
+			if (Yaml::readKey(node, "tag", tag))
+				entity.setTag(tag);
+			if (Yaml::readKey(node, "active", active))
+				entity.setActive(active);
+			created.emplace_back(entity, node);
+			if (roots && isRoot)
+				roots->push_back(entity);
+		}
+
+		// 2) Bileşenler ve Behaviour'lar
+		entt::registry& registry = SceneHost::getRegistry(scene);
+		for (const auto& [entity, node] : created) {
+			const entt::entity handle = SceneHost::getHandle(entity);
+			if (const YAML::Node components = node["components"]; components && components.IsMap()) {
+				for (const auto& entry : components) {
+					std::string typeName;
+					if (!Yaml::read(entry.first, typeName))
+						continue;
+					const ComponentType* component = ComponentRegistry::find(typeName);
+					const TypeInfo* type = findType(typeName);
+					if (!component || !type) {
+						CATALYST_CORE_WARN("Sahne dosyası: '{0}' üzerindeki '{1}' bileşeni bilinmiyor; verisi korunuyor.", entity.getName(), typeName);
+						registry.get_or_emplace<UnresolvedDataComponent>(handle).components.emplace_back(typeName, YAML::Dump(entry.second));
+						continue;
+					}
+					ReflectionSerializer::read(entry.second, *type, component->add(registry, handle), &scene);
+				}
+			}
+			if (const YAML::Node behaviours = node["behaviours"]; behaviours && behaviours.IsSequence()) {
+				for (const YAML::Node& script : behaviours) {
+					std::string typeName;
+					Yaml::readKey(script, "type", typeName);
+					const Catalyst::Detail::BehaviourType* behaviourType = ComponentRegistry::findBehaviourType(typeName);
+					if (!behaviourType) {
+						CATALYST_CORE_WARN("Sahne dosyası: '{0}' üzerindeki '{1}' script'i bulunamadı (adı değişmiş ya da derlenmemiş olabilir); verisi korunuyor.",
+							entity.getName(), typeName);
+						registry.get_or_emplace<UnresolvedDataComponent>(handle).behaviours.push_back(YAML::Dump(script));
+						continue;
+					}
+					Behaviour& behaviour = SceneHost::addBehaviour(entity, *behaviourType);
+					bool enabled = true;
+					if (Yaml::readKey(script, "enabled", enabled))
+						behaviour.setEnabled(enabled);
+					if (const TypeInfo* type = findType(typeName); type && script["fields"])
+						ReflectionSerializer::read(script["fields"], *type, &behaviour, &scene);
+				}
+			}
+		}
+		return true;
+	}
+
 	void writeEntity(YAML::Emitter& out, const Scene& scene, Entity entity) {
 		const entt::registry& registry = SceneHost::getRegistry(scene);
 		const entt::entity handle = SceneHost::getHandle(entity);
@@ -380,78 +504,48 @@ bool SceneSerializer::deserialize(Scene& scene, std::string_view text, std::stri
 		return false;
 	}
 
-	// 1) Entity'ler ve hiyerarşi: bileşenlerdeki entity referansları ikinci adımda bulunabilsin.
-	std::vector<std::pair<Entity, YAML::Node>> created;
-	created.reserve(entities.size());
-	for (const YAML::Node& node : entities) {
-		UUID id = UUID::invalid();
-		std::string entityName = "Entity";
-		if (!Yaml::readKey(node, "id", id) || !id.isValid()) {
-			CATALYST_CORE_WARN("Sahne dosyası: kimliği olmayan bir entity atlandı.");
-			continue;
-		}
-		Yaml::readKey(node, "name", entityName);
-		UUID parentID = UUID::invalid();
-		Entity parent;
-		if (Yaml::readKey(node, "parent", parentID) && parentID.isValid()) {
-			parent = scene.findByID(parentID);
-			if (!parent)
-				CATALYST_CORE_WARN("Sahne dosyası: '{0}' entity'sinin parent'ı bulunamadı; kök olarak eklendi.", entityName);
-		}
-		const Entity entity = SceneHost::createEntity(scene, id, entityName, parent);
-		if (!entity) {
-			CATALYST_CORE_WARN("Sahne dosyası: '{0}' kimliği iki kez kullanılmış; ikincisi atlandı.", entityName);
-			continue;
-		}
-		std::string tag;
-		bool active = true;
-		if (Yaml::readKey(node, "tag", tag))
-			entity.setTag(tag);
-		if (Yaml::readKey(node, "active", active))
-			entity.setActive(active);
-		created.emplace_back(entity, node);
-	}
+	return readEntities(scene, entities, {}, nullptr);
+}
 
-	// 2) Bileşenler ve Behaviour'lar
-	entt::registry& registry = SceneHost::getRegistry(scene);
-	for (const auto& [entity, node] : created) {
-		const entt::entity handle = SceneHost::getHandle(entity);
-		if (const YAML::Node components = node["components"]; components && components.IsMap()) {
-			for (const auto& entry : components) {
-				std::string typeName;
-				if (!Yaml::read(entry.first, typeName))
-					continue;
-				const ComponentType* component = ComponentRegistry::find(typeName);
-				const TypeInfo* type = findType(typeName);
-				if (!component || !type) {
-					CATALYST_CORE_WARN("Sahne dosyası: '{0}' üzerindeki '{1}' bileşeni bilinmiyor; verisi korunuyor.", entity.getName(), typeName);
-					registry.get_or_emplace<UnresolvedDataComponent>(handle).components.emplace_back(typeName, YAML::Dump(entry.second));
-					continue;
-				}
-				ReflectionSerializer::read(entry.second, *type, component->add(registry, handle), &scene);
-			}
-		}
-		if (const YAML::Node behaviours = node["behaviours"]; behaviours && behaviours.IsSequence()) {
-			for (const YAML::Node& script : behaviours) {
-				std::string typeName;
-				Yaml::readKey(script, "type", typeName);
-				const Detail::BehaviourType* behaviourType = ComponentRegistry::findBehaviourType(typeName);
-				if (!behaviourType) {
-					CATALYST_CORE_WARN("Sahne dosyası: '{0}' üzerindeki '{1}' script'i bulunamadı (adı değişmiş ya da derlenmemiş olabilir); verisi korunuyor.",
-						entity.getName(), typeName);
-					registry.get_or_emplace<UnresolvedDataComponent>(handle).behaviours.push_back(YAML::Dump(script));
-					continue;
-				}
-				Behaviour& behaviour = SceneHost::addBehaviour(entity, *behaviourType);
-				bool enabled = true;
-				if (Yaml::readKey(script, "enabled", enabled))
-					behaviour.setEnabled(enabled);
-				if (const TypeInfo* type = findType(typeName); type && script["fields"])
-					ReflectionSerializer::read(script["fields"], *type, &behaviour, &scene);
-			}
+std::string SceneSerializer::serializeEntities(const Scene& scene, std::span<const Entity> roots) {
+	YAML::Emitter out;
+	out << YAML::BeginMap;
+	out << YAML::Key << "formatVersion" << YAML::Value << FormatVersion;
+	out << YAML::Key << "entities" << YAML::Value << YAML::BeginSeq;
+	for (const Entity root : roots) {
+		if (!root || root.getScene() != &scene)
+			continue;
+		std::vector<Entity> stack{ root };
+		while (!stack.empty()) {
+			const Entity entity = stack.back();
+			stack.pop_back();
+			writeEntity(out, scene, entity);
+			const std::vector<Entity> children = entity.getChildren();
+			stack.insert(stack.end(), children.rbegin(), children.rend());
 		}
 	}
-	return true;
+	out << YAML::EndSeq;
+	out << YAML::EndMap;
+	return out.c_str();
+}
+
+std::vector<Entity> SceneSerializer::deserializeEntities(Scene& scene, std::string_view text, const EntityReadOptions& options, std::string* error) {
+	std::vector<Entity> roots;
+	const std::optional<YAML::Node> root = Yaml::loadString(text, error);
+	if (!root)
+		return roots;
+	const YAML::Node entities = root->IsMap() ? (*root)["entities"] : YAML::Node();
+	if (!entities || !entities.IsSequence()) {
+		if (error)
+			*error = "entity listesi bulunamadı";
+		return roots;
+	}
+	ReadOptions read;
+	read.overrideRootParent = options.overrideParent;
+	read.rootParent = options.parent;
+	read.newIds = options.newIds;
+	readEntities(scene, entities, read, &roots);
+	return roots;
 }
 
 bool SceneSerializer::save(const Scene& scene, const std::filesystem::path& path, std::string* error) {

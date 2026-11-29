@@ -34,6 +34,21 @@
     <Filter Include="UserApi">
       <UniqueIdentifier>{9c62e0aa-cd1a-5fdd-904d-53b4faed6f55}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Editor">
+      <UniqueIdentifier>{4f0f0112-c445-46bc-89c9-00281852fb04}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="..">
+      <UniqueIdentifier>{dc5e97e3-55b1-4ca7-aeba-c3c1e7d6faa7}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="..\editor">
+      <UniqueIdentifier>{c2c022f2-8ca8-460b-ab3d-322674b578e1}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="..\editor\src">
+      <UniqueIdentifier>{4a442ffb-1501-437b-8de2-dda2d5fe603c}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="..\editor\src\Commands">
+      <UniqueIdentifier>{23690989-ff42-4deb-ab84-e70ca1d27a4a}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="main.cpp" />
@@ -129,6 +144,15 @@
     </ClCompile>
     <ClCompile Include="UserApi\UserApiTests.cpp">
       <Filter>UserApi</Filter>
+    </ClCompile>
+    <ClCompile Include="Editor\EditorCommandTests.cpp">
+      <Filter>Editor</Filter>
+    </ClCompile>
+    <ClCompile Include="..\editor\src\Commands\CommandHistory.cpp">
+      <Filter>..\editor\src\Commands</Filter>
+    </ClCompile>
+    <ClCompile Include="..\editor\src\Commands\SceneCommands.cpp">
+      <Filter>..\editor\src\Commands</Filter>
     </ClCompile>
   </ItemGroup>
 </Project>
