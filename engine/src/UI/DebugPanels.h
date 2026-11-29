@@ -12,6 +12,7 @@
 
 namespace Catalyst {
 	namespace RHI { class Device; }
+	class AssetManager;
 	class Scene;
 	struct Environment;
 	struct SceneRenderSettings;
@@ -48,6 +49,9 @@ namespace Catalyst {
 		// Sahne renderer'ının ayarları, son çizimin sayıları ve sahnenin ortam ışığı.
 		CATALYST_API void drawRenderSettingsPanel(SceneRenderSettings& settings, Environment& environment, const SceneRenderStats* stats = nullptr,
 			bool* open = nullptr);
+
+		// Materyalin parametreleri (shader'ından, reflection ile), texture'ları ve çizim ayarları; düzenlenebilir.
+		CATALYST_API void drawMaterialEditor(AssetManager& assets, UUID material);
 
 		// Sahne hiyerarşisi (ağaç) ve seçili entity'nin bileşenleri (basit bir Inspector). Değişiklikler doğrudan
 		// bileşenlere yazılır; Faz 7'nin editöründe undo'lu komutlarla yapılacak.

@@ -66,6 +66,7 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClInclude Include="include\Catalyst.h" />
+    <ClInclude Include="include\Catalyst\Asset.h" />
     <ClInclude Include="include\Catalyst\Debug.h" />
     <ClInclude Include="include\Catalyst\Export.h" />
     <ClInclude Include="include\Catalyst\Input.h" />
@@ -79,6 +80,7 @@
     <ClInclude Include="include\Catalyst\Math\Vector3.h" />
     <ClInclude Include="include\Catalyst\Math\Vector4.h" />
     <ClInclude Include="include\Catalyst\MouseCodes.h" />
+    <ClInclude Include="include\Catalyst\Reflection.h" />
     <ClInclude Include="include\Catalyst\Scene\Behaviour.h" />
     <ClInclude Include="include\Catalyst\Scene\Camera.h" />
     <ClInclude Include="include\Catalyst\Scene\Entity.h" />
@@ -87,10 +89,17 @@
     <ClInclude Include="include\Catalyst\Scene\Scene.h" />
     <ClInclude Include="include\Catalyst\Scene\Transform.h" />
     <ClInclude Include="include\Catalyst\Script.h" />
+    <ClInclude Include="include\Catalyst\ScriptAttributes.h" />
     <ClInclude Include="include\Catalyst\Time.h" />
     <ClInclude Include="include\Catalyst\Timestep.h" />
     <ClInclude Include="include\Catalyst\UUID.h" />
     <ClInclude Include="include\Log.h" />
+    <ClInclude Include="src\Asset\AssetManager.h" />
+    <ClInclude Include="src\Asset\AssetRegistry.h" />
+    <ClInclude Include="src\Asset\AssetTypes.h" />
+    <ClInclude Include="src\Asset\EditorAssetManager.h" />
+    <ClInclude Include="src\Asset\MaterialFile.h" />
+    <ClInclude Include="src\Asset\ModelImporter.h" />
     <ClInclude Include="src\Core\Application.h" />
     <ClInclude Include="src\Core\Assert.h" />
     <ClInclude Include="src\Core\Base.h" />
@@ -98,6 +107,7 @@
     <ClInclude Include="src\Core\FileSystem\FileSystem.h" />
     <ClInclude Include="src\Core\Handle.h" />
     <ClInclude Include="src\Core\Input\InputState.h" />
+    <ClInclude Include="src\Core\JobSystem.h" />
     <ClInclude Include="src\Core\Layer.h" />
     <ClInclude Include="src\Core\LayerStack.h" />
     <ClInclude Include="src\Core\Log\EngineLog.h" />
@@ -111,14 +121,15 @@
     <ClInclude Include="src\Events\KeyEvent.h" />
     <ClInclude Include="src\Events\MouseEvent.h" />
     <ClInclude Include="src\Math\MathInterop.h" />
+    <ClInclude Include="src\Platform\FileWatcher.h" />
     <ClInclude Include="src\Platform\ProcessMemory.h" />
     <ClInclude Include="src\Platform\Window.h" />
+    <ClInclude Include="src\Reflection\BuiltinTypes.h" />
     <ClInclude Include="src\Renderer\DebugDraw.h" />
     <ClInclude Include="src\Renderer\FlyCamera.h" />
+    <ClInclude Include="src\Renderer\GpuMaterial.h" />
+    <ClInclude Include="src\Renderer\GpuMesh.h" />
     <ClInclude Include="src\Renderer\Image.h" />
-    <ClInclude Include="src\Renderer\Material.h" />
-    <ClInclude Include="src\Renderer\Mesh.h" />
-    <ClInclude Include="src\Renderer\Model.h" />
     <ClInclude Include="src\Renderer\ModelLoader.h" />
     <ClInclude Include="src\Renderer\RenderTarget.h" />
     <ClInclude Include="src\Renderer\RenderView.h" />
@@ -144,6 +155,8 @@
     <ClInclude Include="src\Scene\ComponentRegistry.h" />
     <ClInclude Include="src\Scene\SceneData.h" />
     <ClInclude Include="src\Scene\SceneHost.h" />
+    <ClInclude Include="src\Serialization\SceneSerializer.h" />
+    <ClInclude Include="src\Serialization\Yaml.h" />
     <ClInclude Include="src\UI\DebugPanels.h" />
     <ClInclude Include="src\UI\ImGuiLayer.h" />
     <ClInclude Include="src\UI\ImGuiRenderer.h" />
@@ -225,12 +238,169 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
     </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\binary.cpp">
+      <!-- yaml-cpp (YAML; sahne, materyal ve .meta dosyaları). -->
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\convert.cpp">
+      <!-- yaml-cpp (YAML; sahne, materyal ve .meta dosyaları). -->
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\depthguard.cpp">
+      <!-- yaml-cpp (YAML; sahne, materyal ve .meta dosyaları). -->
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\directives.cpp">
+      <!-- yaml-cpp (YAML; sahne, materyal ve .meta dosyaları). -->
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\emit.cpp">
+      <!-- yaml-cpp (YAML; sahne, materyal ve .meta dosyaları). -->
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\emitfromevents.cpp">
+      <!-- yaml-cpp (YAML; sahne, materyal ve .meta dosyaları). -->
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\emitter.cpp">
+      <!-- yaml-cpp (YAML; sahne, materyal ve .meta dosyaları). -->
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\emitterstate.cpp">
+      <!-- yaml-cpp (YAML; sahne, materyal ve .meta dosyaları). -->
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\emitterutils.cpp">
+      <!-- yaml-cpp (YAML; sahne, materyal ve .meta dosyaları). -->
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\exceptions.cpp">
+      <!-- yaml-cpp (YAML; sahne, materyal ve .meta dosyaları). -->
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\exp.cpp">
+      <!-- yaml-cpp (YAML; sahne, materyal ve .meta dosyaları). -->
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\fptostring.cpp">
+      <!-- yaml-cpp (YAML; sahne, materyal ve .meta dosyaları). -->
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\memory.cpp">
+      <!-- yaml-cpp (YAML; sahne, materyal ve .meta dosyaları). -->
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\node.cpp">
+      <!-- yaml-cpp (YAML; sahne, materyal ve .meta dosyaları). -->
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\node_data.cpp">
+      <!-- yaml-cpp (YAML; sahne, materyal ve .meta dosyaları). -->
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\nodebuilder.cpp">
+      <!-- yaml-cpp (YAML; sahne, materyal ve .meta dosyaları). -->
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\nodeevents.cpp">
+      <!-- yaml-cpp (YAML; sahne, materyal ve .meta dosyaları). -->
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\null.cpp">
+      <!-- yaml-cpp (YAML; sahne, materyal ve .meta dosyaları). -->
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\ostream_wrapper.cpp">
+      <!-- yaml-cpp (YAML; sahne, materyal ve .meta dosyaları). -->
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\parse.cpp">
+      <!-- yaml-cpp (YAML; sahne, materyal ve .meta dosyaları). -->
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\parser.cpp">
+      <!-- yaml-cpp (YAML; sahne, materyal ve .meta dosyaları). -->
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\regex_yaml.cpp">
+      <!-- yaml-cpp (YAML; sahne, materyal ve .meta dosyaları). -->
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\scanner.cpp">
+      <!-- yaml-cpp (YAML; sahne, materyal ve .meta dosyaları). -->
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\scanscalar.cpp">
+      <!-- yaml-cpp (YAML; sahne, materyal ve .meta dosyaları). -->
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\scantag.cpp">
+      <!-- yaml-cpp (YAML; sahne, materyal ve .meta dosyaları). -->
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\scantoken.cpp">
+      <!-- yaml-cpp (YAML; sahne, materyal ve .meta dosyaları). -->
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\simplekey.cpp">
+      <!-- yaml-cpp (YAML; sahne, materyal ve .meta dosyaları). -->
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\singledocparser.cpp">
+      <!-- yaml-cpp (YAML; sahne, materyal ve .meta dosyaları). -->
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\stream.cpp">
+      <!-- yaml-cpp (YAML; sahne, materyal ve .meta dosyaları). -->
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\tag.cpp">
+      <!-- yaml-cpp (YAML; sahne, materyal ve .meta dosyaları). -->
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+    </ClCompile>
+    <ClCompile Include="src\Asset\AssetHandles.cpp" />
+    <ClCompile Include="src\Asset\AssetRegistry.cpp" />
+    <ClCompile Include="src\Asset\AssetTypes.cpp" />
+    <ClCompile Include="src\Asset\EditorAssetManager.cpp" />
+    <ClCompile Include="src\Asset\MaterialFile.cpp" />
+    <ClCompile Include="src\Asset\ModelImporter.cpp" />
     <ClCompile Include="src\Core\Application.cpp" />
     <ClCompile Include="src\Core\CrashHandler.cpp" />
     <ClCompile Include="src\Core\Debug.cpp" />
     <ClCompile Include="src\Core\FileSystem\FileSystem.cpp" />
     <ClCompile Include="src\Core\Input\Input.cpp" />
     <ClCompile Include="src\Core\Input\InputState.cpp" />
+    <ClCompile Include="src\Core\JobSystem.cpp" />
     <ClCompile Include="src\Core\LayerStack.cpp" />
     <ClCompile Include="src\Core\Log\Log.cpp" />
     <ClCompile Include="src\Core\Log\LogBuffer.cpp" />
@@ -239,14 +409,16 @@
     <ClCompile Include="src\Math\Color.cpp" />
     <ClCompile Include="src\Math\Matrix4.cpp" />
     <ClCompile Include="src\Math\Quaternion.cpp" />
+    <ClCompile Include="src\Platform\FileWatcher.cpp" />
     <ClCompile Include="src\Platform\ProcessMemory.cpp" />
     <ClCompile Include="src\Platform\Window.cpp" />
+    <ClCompile Include="src\Reflection\BuiltinTypes.cpp" />
+    <ClCompile Include="src\Reflection\TypeRegistry.cpp" />
     <ClCompile Include="src\Renderer\DebugDraw.cpp" />
     <ClCompile Include="src\Renderer\FlyCamera.cpp" />
+    <ClCompile Include="src\Renderer\GpuMaterial.cpp" />
+    <ClCompile Include="src\Renderer\GpuMesh.cpp" />
     <ClCompile Include="src\Renderer\Image.cpp" />
-    <ClCompile Include="src\Renderer\Material.cpp" />
-    <ClCompile Include="src\Renderer\Mesh.cpp" />
-    <ClCompile Include="src\Renderer\Model.cpp" />
     <ClCompile Include="src\Renderer\ModelLoader.cpp" />
     <ClCompile Include="src\Renderer\RenderTarget.cpp" />
     <ClCompile Include="src\Renderer\RenderView.cpp" />
@@ -269,6 +441,8 @@
     <ClCompile Include="src\Scene\Scene.cpp" />
     <ClCompile Include="src\Scene\Transform.cpp" />
     <ClCompile Include="src\Scene\TransformSystem.cpp" />
+    <ClCompile Include="src\Serialization\SceneSerializer.cpp" />
+    <ClCompile Include="src\Serialization\Yaml.cpp" />
     <ClCompile Include="src\UI\DebugPanels.cpp" />
     <ClCompile Include="src\UI\ImGuiLayer.cpp" />
     <ClCompile Include="src\UI\ImGuiRenderer.cpp" />

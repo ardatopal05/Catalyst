@@ -1,8 +1,8 @@
 #pragma once
 #include "Core/Base.h"
 #include "Renderer/Image.h"
-#include "Renderer/Material.h"
-#include "Renderer/Mesh.h"
+#include "Renderer/GpuMaterial.h"
+#include "Renderer/GpuMesh.h"
 
 #include <glm/glm.hpp>
 
@@ -41,9 +41,11 @@ namespace Catalyst {
 	// Bir modelin CPU'daki hali. Faz 6'da asset importer'ı bunu üretip diske (Library/) yazacak.
 	struct CATALYST_API ModelData {
 		std::vector<MeshData> meshes;
+		std::vector<std::string> meshNames;
 		std::vector<ModelMaterial> materials;	// en az bir tane (glTF'te materyal yoksa varsayılan)
 		std::vector<Image> images;				// çözülmüş görüntüler (boş olanlar yüklenemeyenler)
 		std::vector<std::string> imageNames;
+		std::vector<std::vector<std::byte>> encodedImages;	// dosyadaki (PNG/JPG) hali; import önbelleğine yazılır
 		std::vector<ModelInstance> instances;
 		AABB bounds;							// bütün örneklerin dünya uzayındaki sınırları
 	};

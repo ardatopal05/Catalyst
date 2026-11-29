@@ -1,6 +1,6 @@
 #pragma once
 #include "Core/Base.h"
-#include "Renderer/Material.h"
+#include "Renderer/GpuMaterial.h"
 #include "RHI/RHITypes.h"
 
 #include <glm/glm.hpp>
@@ -14,8 +14,9 @@ namespace Catalyst {
 		class CommandList;
 		class Device;
 	}
+	class AssetManager;
 	class Scene;
-	struct Mesh;
+	struct GpuMesh;
 	struct Submesh;
 	struct RenderView;
 
@@ -30,12 +31,14 @@ namespace Catalyst {
 	struct SceneRenderStats {
 		uint32_t renderers = 0;		// aktif MeshRenderer'lar
 		uint32_t culled = 0;		// kameranın görüş hacminin dışında kalanlar
+		uint32_t loading = 0;		// mesh'i henüz yüklenmemiş olanlar
 		uint32_t drawCalls = 0;
 		uint32_t lights = 0;		// directional dahil
 	};
 
 	// Sahneyi kendisi okuyan renderer (roadmap 5.5): kullanıcı çizim çağrısı yapmaz; sahnedeki her aktif
-	// MeshRenderer, Light ve Camera'dan çizim kendiliğinden çıkar.
+	// MeshRenderer, Light ve Camera'dan çizim kendiliğinden çıkar. Mesh ve materyaller asset'tir (roadmap 6.3):
+	// MeshRenderer'daki referanslar AssetManager'dan çözülür; pipeline'lar materyalin shader'ına göre kurulur.
 	//
 	//   extract : sahneden render verisi (dünya matrisleri, mesh/materyal, ışıklar)
 	//   prepare : frustum culling, opak / saydam ayrımı, sıralama (opaklar durum + önden arkaya, saydamlar arkadan öne)
@@ -52,18 +55,13 @@ namespace Catalyst {
 		static constexpr uint32_t MaxViewsPerFrame = 4;
 		static constexpr uint32_t MaxLocalLights = 16;	// nokta + spot (en yakınlar); Faz 10'da clustered forward
 
-		explicit SceneRenderer(RHI::Device& device);
+		SceneRenderer(RHI::Device& device, AssetManager& assets);
 		~SceneRenderer();
 		SceneRenderer(const SceneRenderer&) = delete;
 		SceneRenderer& operator=(const SceneRenderer&) = delete;
 
 		SceneRenderSettings& getSettings() { return m_settings; }
 		const SceneRenderStats& getLastStats() const { return m_stats; }
-		const MaterialDefaults& getMaterialDefaults() const { return m_materialDefaults; }
-		RHI::TextureHandle getMissingTexture() const { return m_missingTexture; }
-		RHI::TextureHandle getWhiteTexture() const { return m_whiteTexture; }
-		// Materyali olmayan MeshRenderer'lar bununla çizilir.
-		const Material& getDefaultMaterial() const { return m_defaultMaterial; }
 
 		// Sahneyi view.target'a çizer (önce sahnenin dünya matrislerini günceller).
 		void render(RHI::CommandList& commandList, Scene& scene, const RenderView& view);
@@ -94,9 +92,10 @@ namespace Catalyst {
 		};
 		struct DrawItem {
 			uint64_t sortKey;
-			const Mesh* mesh;
+			const GpuMesh* mesh;
 			const Submesh* submesh;
-			const Material* material;
+			const GpuMaterial* material;
+			RHI::PipelineHandle pipeline;
 			const glm::mat4* world;
 			const glm::mat4* normalMatrix;
 		};
@@ -106,6 +105,8 @@ namespace Catalyst {
 		};
 
 		void createPipelines();
+		// Materyalin shader'ı + çift taraflılık + wireframe için pipeline (ilk istendiğinde kurulur).
+		RHI::PipelineHandle getMaterialPipeline(RHI::ShaderHandle shader, bool doubleSided, bool wireframe);
 		RHI::PipelineHandle getCompositePipeline(RHI::Format format);
 		RHI::ResourceSetHandle getCompositeResourceSet(RHI::TextureHandle source);
 		void extractLights(Scene& scene, const RenderView& view, FrameUniforms& uniforms);
@@ -113,18 +114,15 @@ namespace Catalyst {
 		void drawDebugLines(RHI::CommandList& commandList);
 
 		RHI::Device& m_device;
+		AssetManager& m_assets;
 		SceneRenderSettings m_settings;
 		SceneRenderStats m_stats;
 
-		RHI::ShaderHandle m_litShader, m_debugShader, m_compositeShader;
-		RHI::PipelineHandle m_litPipelines[2][2];	// [çift taraflı][wireframe]
+		RHI::ShaderHandle m_debugShader, m_compositeShader;
+		std::unordered_map<uint64_t, RHI::PipelineHandle> m_materialPipelines;
 		RHI::PipelineHandle m_debugPipeline;
 		std::unordered_map<RHI::Format, RHI::PipelineHandle> m_compositePipelines;
-
-		RHI::TextureHandle m_whiteTexture, m_flatNormalTexture, m_missingTexture;
-		RHI::SamplerHandle m_materialSampler, m_compositeSampler;
-		MaterialDefaults m_materialDefaults;
-		Material m_defaultMaterial;
+		RHI::SamplerHandle m_compositeSampler;
 
 		// Frame verisi: frame yuvası x görünüm başına ayrı buffer (GPU önceki frame'i okurken üzerine yazılmasın).
 		RHI::BufferHandle m_frameBuffers[RHI::MaxFramesInFlight][MaxViewsPerFrame];

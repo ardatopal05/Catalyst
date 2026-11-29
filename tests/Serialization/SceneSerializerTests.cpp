@@ -1,0 +1,214 @@
+#include <doctest/doctest.h>
+#include "Catalyst/Reflection.h"
+#include "Catalyst/Script.h"
+#include "Scene/SceneHost.h"
+#include "Serialization/SceneSerializer.h"
+#include "Serialization/Yaml.h"
+
+#include <filesystem>
+
+using namespace Catalyst;
+
+// Sahne dosyası (roadmap 6 bitti kriteri): kaydedilen sahne açıldığında birebir aynı.
+
+// Adlı namespace: script tipleri dosyaya adlarıyla yazılır (anonim namespace'in adı YAML'da tırnak ister).
+namespace SerializerTestTypes {
+	enum class Team : int32_t { Red, Blue };
+
+	class Guard : public Behaviour {
+	public:
+		float speed = 2.0f;
+		Team team = Team::Red;
+		Entity target;
+		std::vector<Entity> patrol;
+		Material uniform;
+		std::vector<std::string> lines;
+		bool alert = false;
+	};
+
+	// Şema sürümü 2: "speed" alanının adı "metersPerSecond" oldu.
+	class Courier : public Behaviour {
+	public:
+		float metersPerSecond = 1.0f;
+	};
+
+	void registerTypes() {
+		Reflection::reflectEnum<Team>({ { "Red", Team::Red }, { "Blue", Team::Blue } });
+		Reflection::reflectBehaviour<Guard>()
+			.field("speed", &Guard::speed)
+			.field("team", &Guard::team)
+			.field("target", &Guard::target)
+			.field("patrol", &Guard::patrol)
+			.field("uniform", &Guard::uniform)
+			.field("lines", &Guard::lines)
+			.field("alert", &Guard::alert);
+		Reflection::reflectBehaviour<Courier>(2).field("metersPerSecond", &Courier::metersPerSecond);
+	}
+
+	// Bütün bileşen tipleri, hiyerarşi, script'ler ve referanslarıyla bir sahne.
+	void buildScene(Scene& scene) {
+		scene.getEnvironment().ambientColor = Color(0.1f, 0.2f, 0.3f);
+		scene.getEnvironment().ambientIntensity = 0.75f;
+
+		const Entity camera = scene.createEntity("Kamera");
+		Camera& settings = camera.addComponent<Camera>();
+		settings.projection = ProjectionType::Orthographic;
+		settings.orthographicSize = 7.5f;
+		settings.primary = true;
+		settings.backgroundColor = Color::fromHex(0x223344);
+		camera.getTransform().position = { 1.0f, 2.0f, 3.0f };
+		camera.getTransform().rotation = Quaternion::euler(10.0f, 20.0f, 30.0f);
+
+		const Entity lamp = scene.createEntity("Lamba");
+		lamp.setTag("Işık");
+		Light& light = lamp.addComponent<Light>();
+		light.type = LightType::Spot;
+		light.color = Color(0.25f, 0.5f, 1.0f, 1.0f);
+		light.spotAngle = 42.5f;
+
+		const Entity platform = scene.createEntity("Platform");
+		const Entity box = scene.createPrimitive(PrimitiveType::Cube, platform);
+		box.getTransform().scale = { 1.0f, 0.5f, 2.0f };
+		box.getComponent<MeshRenderer>()->materials.push_back(Material(UUID(0x1234567890ABCDEFull)));
+		const Entity hidden = scene.createEntity("Gizli", box);
+		hidden.setActive(false);
+
+		Guard& guard = platform.addComponent<Guard>();
+		guard.speed = 4.5f;
+		guard.team = Team::Blue;
+		guard.target = lamp;
+		guard.patrol = { box, camera };
+		guard.uniform = Material(UUID(0x0FEDCBA987654321ull));
+		guard.lines = { "dur!", "kim var orada?" };
+		guard.setEnabled(false);
+	}
+}
+
+using namespace SerializerTestTypes;
+
+TEST_SUITE("SceneSerializer") {
+	TEST_CASE("round-trip: kaydedilen sahne birebir aynı yüklenir") {
+		registerTypes();
+		Scene original("Kale");
+		buildScene(original);
+		const std::string text = SceneSerializer::serialize(original);
+
+		Scene loaded("bos");
+		std::string error;
+		REQUIRE_MESSAGE(SceneSerializer::deserialize(loaded, text, &error), error);
+		// Aynı sahne aynı metni üretir (alan sırası, kimlikler, sayılar dahil).
+		CHECK(SceneSerializer::serialize(loaded) == text);
+
+		CHECK(loaded.getName() == "Kale");
+		CHECK(loaded.getEnvironment().ambientIntensity == 0.75f);
+		CHECK(loaded.getEntityCount() == original.getEntityCount());
+		const std::vector<Entity> roots = loaded.getRootEntities();
+		REQUIRE(roots.size() == 3);
+		CHECK(roots[0].getName() == "Kamera");
+		CHECK(roots[0].getID() == original.findByName("Kamera").getID());
+		CHECK(roots[0].getComponent<Camera>()->projection == ProjectionType::Orthographic);
+		CHECK(roots[0].getComponent<Camera>()->backgroundColor == Color::fromHex(0x223344));
+		CHECK(roots[0].getTransform().rotation == original.findByName("Kamera").getTransform().rotation);
+		CHECK(roots[1].getTag() == "Işık");
+		CHECK(roots[1].getComponent<Light>()->type == LightType::Spot);
+		CHECK(roots[1].getComponent<Light>()->spotAngle == 42.5f);
+
+		const Entity platform = roots[2];
+		const Entity box = platform.getChild(0);
+		REQUIRE(box.isValid());
+		CHECK(box.getTransform().scale == Vector3(1.0f, 0.5f, 2.0f));
+		const MeshRenderer* renderer = box.getComponent<MeshRenderer>();
+		REQUIRE(renderer != nullptr);
+		CHECK(renderer->mesh == Mesh::primitive(PrimitiveType::Cube));
+		REQUIRE(renderer->materials.size() == 2);
+		CHECK(renderer->materials[1].getID() == UUID(0x1234567890ABCDEFull));
+		CHECK_FALSE(box.getChild(0).isActive());
+
+		const Guard* guard = platform.getComponent<Guard>();
+		REQUIRE(guard != nullptr);
+		CHECK(guard->speed == 4.5f);
+		CHECK(guard->team == Team::Blue);
+		CHECK_FALSE(guard->isEnabled());
+		// Entity referansları yeni sahnedeki entity'lere çözülür.
+		CHECK(guard->target == roots[1]);
+		REQUIRE(guard->patrol.size() == 2);
+		CHECK(guard->patrol[0] == box);
+		CHECK(guard->patrol[1] == roots[0]);
+		CHECK(guard->uniform.getID() == UUID(0x0FEDCBA987654321ull));
+		CHECK(guard->lines == std::vector<std::string>{ "dur!", "kim var orada?" });
+	}
+
+	TEST_CASE("dosyaya kaydet ve aç") {
+		registerTypes();
+		Scene original("Dosya");
+		buildScene(original);
+		const std::filesystem::path path = std::filesystem::temp_directory_path() / "catalyst-scene-test" / "Test.cscene";
+		std::string error;
+		REQUIRE_MESSAGE(SceneSerializer::save(original, path, &error), error);
+		const std::unique_ptr<Scene> loaded = SceneSerializer::load(path, &error);
+		REQUIRE_MESSAGE(loaded, error);
+		CHECK(SceneSerializer::serialize(*loaded) == SceneSerializer::serialize(original));
+		std::error_code ec;
+		std::filesystem::remove_all(path.parent_path(), ec);
+	}
+
+	TEST_CASE("bilinmeyen bileşen ve script'ler atılmaz, geri yazılır") {
+		const char* text = R"(formatVersion: 1
+name: "Eski"
+entities:
+  - id: "00000000000000AA"
+    name: "Kutu"
+    components:
+      Transform: { position: [1, 2, 3], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }
+      Gelecekteki: { deger: 5 }
+    behaviours:
+      - type: SilinmisScript
+        enabled: true
+        fields: { hiz: 12 }
+)";
+		Scene scene;
+		std::string error;
+		REQUIRE_MESSAGE(SceneSerializer::deserialize(scene, text, &error), error);
+		const Entity box = scene.findByName("Kutu");
+		REQUIRE(box.isValid());
+		CHECK(box.getTransform().position == Vector3(1.0f, 2.0f, 3.0f));
+		const std::string saved = SceneSerializer::serialize(scene);
+		CHECK(saved.find("Gelecekteki") != std::string::npos);
+		CHECK(saved.find("SilinmisScript") != std::string::npos);
+		CHECK(saved.find("hiz: 12") != std::string::npos);
+	}
+
+	TEST_CASE("eski şema sürümü yükseltilir") {
+		registerTypes();
+		SceneSerializer::registerMigration(Catalyst::Detail::behaviourTypeOf<Courier>().name, [](YAML::Node& data, uint32_t fromVersion) {
+			if (fromVersion == 1 && data["speed"]) {
+				data["metersPerSecond"] = data["speed"];
+				data.remove("speed");
+			}
+		});
+		const std::string text = std::format(R"(formatVersion: 1
+entities:
+  - id: "00000000000000BB"
+    name: "Kurye"
+    behaviours:
+      - type: {}
+        fields: {{ speed: 7.25 }}
+)", Catalyst::Detail::behaviourTypeOf<Courier>().name);
+		Scene scene;
+		std::string error;
+		REQUIRE_MESSAGE(SceneSerializer::deserialize(scene, text, &error), error);
+		const Courier* courier = scene.findByName("Kurye").getComponent<Courier>();
+		REQUIRE(courier != nullptr);
+		CHECK(courier->metersPerSecond == 7.25f);
+		// Yeni dosyalar güncel sürümle yazılır.
+		CHECK(SceneSerializer::serialize(scene).find("_version: 2") != std::string::npos);
+	}
+
+	TEST_CASE("bozuk ya da daha yeni dosya reddedilir") {
+		Scene scene;
+		std::string error;
+		CHECK_FALSE(SceneSerializer::deserialize(scene, "entities: [ {", &error));
+		CHECK_FALSE(error.empty());
+		CHECK_FALSE(SceneSerializer::deserialize(scene, "formatVersion: 99\n", &error));
+	}
+}

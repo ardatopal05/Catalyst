@@ -1,4 +1,5 @@
 #pragma once
+#include "Catalyst/Asset.h"
 #include "Catalyst/Export.h"
 #include "Catalyst/Math/Color.h"
 #include "Catalyst/Scene/Entity.h"
@@ -35,6 +36,8 @@ namespace Catalyst {
 		// Yeni entity (Transform'u orijinde). parent verilirse onun çocuğu olarak.
 		Entity createEntity(std::string_view name = "Entity");
 		Entity createEntity(std::string_view name, Entity parent);
+		// Hazır bir şekil: MeshRenderer'lı (varsayılan materyalli) yeni entity (Unity: GameObject.CreatePrimitive).
+		Entity createPrimitive(PrimitiveType type, Entity parent = {});
 		// Entity'yi bütün çocuklarıyla siler. Oyun kodu çalışırken çağrılırsa frame'in sonunda silinir
 		// (Unity'deki Destroy gibi); o ana kadar entity geçerli kalır.
 		void destroy(Entity entity);

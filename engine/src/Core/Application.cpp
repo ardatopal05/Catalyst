@@ -1,4 +1,7 @@
 #include "Core/Application.h"
+#include "Asset/EditorAssetManager.h"
+#include "Core/JobSystem.h"
+#include "Platform/FileWatcher.h"
 #include "Core/Assert.h"
 #include "Core/CrashHandler.h"
 #include "Core/FileSystem/FileSystem.h"
@@ -128,7 +131,19 @@ bool Application::init() {
 	m_device->resizeSwapchain(m_window->getFramebufferWidth(), m_window->getFramebufferHeight());
 	updateWindowGraphicsInfo();
 
-	// 6) ImGui (en üstte overlay: olayları ilk o görür)
+	// 6) İş parçacıkları ve asset'ler (asset klasörü taranır; asset'ler ilk istendiğinde yüklenir)
+	m_jobs = std::make_unique<JobSystem>();
+	m_assets = std::make_unique<EditorAssetManager>(m_device.get(), m_jobs.get());
+	AssetManager::setCurrent(m_assets.get());
+	const std::filesystem::path assetRoot = FileSystem::resolve("project://") / m_specification.assetDirectory;
+	m_assets->openProject(assetRoot, FileSystem::resolve("project://Library"));
+	for (const std::filesystem::path& directory : { FileSystem::resolve("engine://"), assetRoot }) {
+		auto watcher = std::make_unique<FileWatcher>(directory);
+		if (watcher->isValid())
+			m_fileWatchers.push_back(std::move(watcher));
+	}
+
+	// 7) ImGui (en üstte overlay: olayları ilk o görür)
 	if (m_specification.enableImGui)
 		m_imguiLayer = static_cast<ImGuiLayer*>(pushOverlay(std::make_unique<ImGuiLayer>()));
 
@@ -153,6 +168,9 @@ void Application::shutdown() {
 			layer->onDetach();
 		}
 		m_imguiLayer = nullptr;
+		m_fileWatchers.clear();
+		m_assets.reset();
+		m_jobs.reset();
 		m_device.reset();
 		m_window.reset();
 		FileSystem::shutdown();
@@ -231,6 +249,9 @@ void Application::run() {
 		}
 
 		m_device->beginFrame();
+		// Değişen dosyalar (shader, texture, materyal, model) ve arka planda biten asset yüklemeleri GPU'ya.
+		processFileChanges();
+		m_assets->update();
 		// ImGui frame'i layer güncellemelerinden önce başlar: layer'lar onUpdate'te de ImGui'yi (ör. WantCaptureMouse) kullanabilir.
 		if (m_imguiLayer)
 			m_imguiLayer->begin(timestep.getSeconds());
@@ -319,8 +340,28 @@ void Application::applyPendingGraphicsAPIChange() {
 	const double milliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 	CATALYST_CORE_INFO("Grafik cihazı hazır: {0} ({1:.0f} ms)", toString(active), milliseconds);
 
+	// Dosyadan gelen büyük asset verileri (texture, model) yeniden yüklenir; handle'lar aynı kalır.
+	m_assets->onDeviceRecreated();
+
 	GraphicsDeviceRecreatedEvent event(previous, active);
 	dispatchToLayers(event);
+}
+
+void Application::processFileChanges() {
+	for (const std::unique_ptr<FileWatcher>& watcher : m_fileWatchers) {
+		const std::vector<FileChange> changes = watcher->poll();
+		if (changes.empty())
+			continue;
+		// Önce shader'lar (RHI), sonra onları kullanan materyaller ve diğer asset'ler.
+		const std::vector<RHI::ShaderHandle> reloaded = m_device->onFilesChanged(changes);
+		if (!reloaded.empty())
+			m_assets->onShadersReloaded(reloaded);
+		m_assets->onFilesChanged(changes);
+	}
+}
+
+AssetManager& Application::getAssetManager() {
+	return *m_assets;
 }
 
 void Application::updateWindowGraphicsInfo() {

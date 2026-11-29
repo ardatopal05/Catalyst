@@ -1,9 +1,10 @@
 #include "Renderer/SceneRenderer.h"
+#include "Asset/AssetManager.h"
 #include "Catalyst/Scene/Scene.h"
 #include "Math/MathInterop.h"
 #include "Renderer/DebugDraw.h"
 #include "Renderer/Image.h"
-#include "Renderer/Mesh.h"
+#include "Renderer/GpuMesh.h"
 #include "Renderer/RenderTarget.h"
 #include "Renderer/RenderView.h"
 #include "Renderer/TextureLoader.h"
@@ -71,22 +72,13 @@ namespace {
 	}
 }
 
-SceneRenderer::SceneRenderer(RHI::Device& device) : m_device(device) {
+SceneRenderer::SceneRenderer(RHI::Device& device, AssetManager& assets) : m_device(device), m_assets(assets) {
 	CATALYST_PROFILE_FUNCTION();
-
-	// Yerleşik texture'lar (Faz 6'da built-in asset'ler)
-	m_whiteTexture = TextureLoader::create(device, Image::createSolid(1, 1, { 255, 255, 255, 255 }), ColorSpace::SRGB, "Builtin.White", false);
-	m_flatNormalTexture = TextureLoader::create(device, Image::createSolid(1, 1, { 128, 128, 255, 255 }), ColorSpace::Linear, "Builtin.FlatNormal", false);
-	m_missingTexture = TextureLoader::create(device, TextureLoader::createMissingImage(), ColorSpace::SRGB, "Builtin.Missing", false);
-
-	m_materialSampler = device.createSampler({ .maxAnisotropy = 8.0f, .debugName = "Material" });
 	m_compositeSampler = device.createSampler({
 		.mipFilter = RHI::Filter::Nearest,
 		.addressU = RHI::AddressMode::ClampToEdge, .addressV = RHI::AddressMode::ClampToEdge, .addressW = RHI::AddressMode::ClampToEdge,
 		.debugName = "Composite",
 	});
-	m_materialDefaults = { m_whiteTexture, m_flatNormalTexture, m_materialSampler };
-	m_defaultMaterial.create(device, m_materialDefaults, { .specular = 0.3f, .shininess = 32.0f }, "Builtin.Default");
 
 	for (uint32_t frame = 0; frame < RHI::MaxFramesInFlight; ++frame) {
 		for (uint32_t view = 0; view < MaxViewsPerFrame; ++view) {
@@ -107,14 +99,12 @@ SceneRenderer::SceneRenderer(RHI::Device& device) : m_device(device) {
 }
 
 SceneRenderer::~SceneRenderer() {
-	m_defaultMaterial.destroy(m_device);
 	for (auto& [key, cached] : m_compositeSets)
 		m_device.destroyResourceSet(cached.set);
 	for (auto& [format, pipeline] : m_compositePipelines)
 		m_device.destroyPipeline(pipeline);
-	for (auto& variants : m_litPipelines)
-		for (RHI::PipelineHandle pipeline : variants)
-			m_device.destroyPipeline(pipeline);
+	for (auto& [key, pipeline] : m_materialPipelines)
+		m_device.destroyPipeline(pipeline);
 	m_device.destroyPipeline(m_debugPipeline);
 	for (uint32_t frame = 0; frame < RHI::MaxFramesInFlight; ++frame) {
 		m_device.destroyBuffer(m_debugVertexBuffers[frame]);
@@ -123,34 +113,14 @@ SceneRenderer::~SceneRenderer() {
 			m_device.destroyBuffer(m_frameBuffers[frame][view]);
 		}
 	}
-	m_device.destroyShader(m_litShader);
 	m_device.destroyShader(m_debugShader);
 	m_device.destroyShader(m_compositeShader);
-	m_device.destroySampler(m_materialSampler);
 	m_device.destroySampler(m_compositeSampler);
-	m_device.destroyTexture(m_whiteTexture);
-	m_device.destroyTexture(m_flatNormalTexture);
-	m_device.destroyTexture(m_missingTexture);
 }
 
 void SceneRenderer::createPipelines() {
-	m_litShader = m_device.createShader({ .path = "engine://shaders/Lit.hlsl", .debugName = "Lit" });
 	m_debugShader = m_device.createShader({ .path = "engine://shaders/DebugLines.hlsl", .debugName = "DebugLines" });
 	m_compositeShader = m_device.createShader({ .path = "engine://shaders/Composite.hlsl", .debugName = "Composite" });
-
-	for (int doubleSided = 0; doubleSided < 2; ++doubleSided) {
-		for (int wireframe = 0; wireframe < 2; ++wireframe) {
-			RHI::GraphicsPipelineDesc desc;
-			desc.shader = m_litShader;
-			desc.vertexLayouts = { Mesh::getVertexLayout() };
-			desc.rasterizer.cullMode = doubleSided ? RHI::CullMode::None : RHI::CullMode::Back;
-			desc.rasterizer.polygonMode = wireframe ? RHI::PolygonMode::Line : RHI::PolygonMode::Fill;
-			desc.colorFormats = { ColorFormat };
-			desc.depthFormat = DepthFormat;
-			desc.debugName = std::format("Lit{}{}", doubleSided ? ".DoubleSided" : "", wireframe ? ".Wireframe" : "");
-			m_litPipelines[doubleSided][wireframe] = m_device.createGraphicsPipeline(desc);
-		}
-	}
 
 	RHI::GraphicsPipelineDesc debug;
 	debug.shader = m_debugShader;
@@ -166,6 +136,24 @@ void SceneRenderer::createPipelines() {
 	debug.depthFormat = DepthFormat;
 	debug.debugName = "DebugLines";
 	m_debugPipeline = m_device.createGraphicsPipeline(debug);
+}
+
+RHI::PipelineHandle SceneRenderer::getMaterialPipeline(RHI::ShaderHandle shader, bool doubleSided, bool wireframe) {
+	const uint64_t key = (((static_cast<uint64_t>(shader.generation) << 32) | shader.index) << 2) | (doubleSided ? 2u : 0u) | (wireframe ? 1u : 0u);
+	if (const auto it = m_materialPipelines.find(key); it != m_materialPipelines.end())
+		return it->second;
+	// Materyal shader'ları sahne sözleşmesine uyar: standart vertex formatı, set 0 frame verisi, push constant'ta nesne.
+	RHI::GraphicsPipelineDesc desc;
+	desc.shader = shader;
+	desc.vertexLayouts = { GpuMesh::getVertexLayout() };
+	desc.rasterizer.cullMode = doubleSided ? RHI::CullMode::None : RHI::CullMode::Back;
+	desc.rasterizer.polygonMode = wireframe ? RHI::PolygonMode::Line : RHI::PolygonMode::Fill;
+	desc.colorFormats = { ColorFormat };
+	desc.depthFormat = DepthFormat;
+	desc.debugName = std::format("Material{}{}", doubleSided ? ".DoubleSided" : "", wireframe ? ".Wireframe" : "");
+	const RHI::PipelineHandle pipeline = m_device.createGraphicsPipeline(desc);
+	m_materialPipelines.emplace(key, pipeline);
+	return pipeline;
 }
 
 RHI::PipelineHandle SceneRenderer::getCompositePipeline(RHI::Format format) {
@@ -265,11 +253,19 @@ void SceneRenderer::extractDrawItems(Scene& scene, const RenderView& view) {
 	const entt::registry& registry = SceneHost::getRegistry(scene);
 	const Frustum frustum(view.getViewProjection());
 	m_drawItems.clear();
+	const GpuMaterial* defaultMaterial = m_assets.getMaterial(BuiltinAssets::DefaultMaterial);
 	for (const auto [entity, renderer, world] : registry.view<const MeshRenderer, const WorldTransformComponent>().each()) {
-		if (!renderer.enabled || !renderer.mesh || !world.activeInHierarchy || !renderer.mesh->isValid())
+		if (!renderer.enabled || !world.activeInHierarchy)
 			continue;
+		const GpuMesh* resolvedMesh = renderer.mesh.getID().isValid() ? m_assets.getMesh(renderer.mesh.getID()) : nullptr;
+		if (!resolvedMesh) {
+			// Yükleniyor (ya da bulunamadı): hazır olunca çizilir.
+			if (renderer.mesh.getID().isValid())
+				++m_stats.loading;
+			continue;
+		}
 		++m_stats.renderers;
-		const Mesh& mesh = *renderer.mesh;
+		const GpuMesh& mesh = *resolvedMesh;
 		glm::vec3 center(world.world[3]);
 		if (mesh.bounds.isValid()) {
 			const AABB bounds = mesh.bounds.transformed(world.world);
@@ -282,14 +278,17 @@ void SceneRenderer::extractDrawItems(Scene& scene, const RenderView& view) {
 		const glm::vec3 offset = center - view.cameraPosition;
 		const float distance = std::sqrt(glm::dot(offset, offset));
 		for (size_t i = 0; i < mesh.submeshes.size(); ++i) {
-			const Material* material = i < renderer.materials.size() ? renderer.materials[i] : (renderer.materials.empty() ? nullptr : renderer.materials.front());
+			const Material reference = i < renderer.materials.size() ? renderer.materials[i] : (renderer.materials.empty() ? Material() : renderer.materials.front());
+			const GpuMaterial* material = reference.getID().isValid() ? m_assets.getMaterial(reference.getID()) : nullptr;
 			if (!material || !material->isValid())
-				material = &m_defaultMaterial;
-			const MaterialProperties& properties = material->getProperties();
+				material = defaultMaterial;
+			if (!material || !material->isValid())
+				continue;
+			const RHI::PipelineHandle pipeline = getMaterialPipeline(material->getShader(), material->isDoubleSided(), m_settings.wireframe);
 			// Saydamlar (AlphaMode::Blend) şimdilik opak pipeline'la ama opaklardan sonra, arkadan öne çizilir (Faz 10).
-			const bool transparent = properties.alphaMode == AlphaMode::Blend;
-			m_drawItems.push_back({ makeSortKey(transparent, properties.doubleSided, material->getResourceSet().index, distance), &mesh,
-				&mesh.submeshes[i], material, &world.world, &world.normalMatrix });
+			const bool transparent = material->getAlphaMode() == AlphaMode::Blend;
+			m_drawItems.push_back({ makeSortKey(transparent, material->isDoubleSided(), material->getResourceSet().index, distance), &mesh,
+				&mesh.submeshes[i], material, pipeline, &world.world, &world.normalMatrix });
 		}
 	}
 	std::sort(m_drawItems.begin(), m_drawItems.end(), [](const DrawItem& a, const DrawItem& b) { return a.sortKey < b.sortKey; });
@@ -332,13 +331,11 @@ void SceneRenderer::render(RHI::CommandList& commandList, Scene& scene, const Re
 	commandList.bindResourceSet(0, m_frameSets[slot][m_viewIndex]);
 	RHI::PipelineHandle boundPipeline;
 	RHI::ResourceSetHandle boundMaterial;
-	const Mesh* boundMesh = nullptr;
+	const GpuMesh* boundMesh = nullptr;
 	for (const DrawItem& item : m_drawItems) {
-		const MaterialProperties& properties = item.material->getProperties();
-		const RHI::PipelineHandle pipeline = m_litPipelines[properties.doubleSided ? 1 : 0][m_settings.wireframe ? 1 : 0];
-		if (pipeline != boundPipeline) {
-			commandList.setPipeline(pipeline);
-			boundPipeline = pipeline;
+		if (item.pipeline != boundPipeline) {
+			commandList.setPipeline(item.pipeline);
+			boundPipeline = item.pipeline;
 		}
 		if (item.material->getResourceSet() != boundMaterial) {
 			commandList.bindResourceSet(1, item.material->getResourceSet());

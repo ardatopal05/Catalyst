@@ -82,6 +82,13 @@ namespace Catalyst {
 		ScriptComponent& operator=(const ScriptComponent&) = delete;
 	};
 
+	// Sahne dosyasından okunup tipi bulunamayan bileşen ve script'ler (ör. adı değişmiş ya da derlenmemiş bir script):
+	// veri kaybolmasın diye YAML metni olarak saklanır, sahne kaydedilince olduğu gibi geri yazılır.
+	struct UnresolvedDataComponent {
+		std::vector<std::pair<std::string, std::string>> components;	// tip adı, YAML
+		std::vector<std::string> behaviours;							// YAML (type alanı dahil)
+	};
+
 	struct SceneData {
 		Scene* owner = nullptr;
 		entt::registry registry;

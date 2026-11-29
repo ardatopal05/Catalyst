@@ -8,6 +8,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace Catalyst {
 	class Event;
@@ -17,6 +18,10 @@ namespace Catalyst {
 	class WindowMinimizeEvent;
 	class WindowLostFocusEvent;
 	class ImGuiLayer;
+	class AssetManager;
+	class EditorAssetManager;
+	class JobSystem;
+	class FileWatcher;
 	namespace RHI { class Device; }
 
 	struct ApplicationCommandLineArgs {
@@ -46,6 +51,8 @@ namespace Catalyst {
 		std::filesystem::path workingDirectory;
 		// project:// kökü (asset'ler, Library/ShaderCache, imgui.ini). Boşsa çalışma dizini. Faz 7'de proje sistemi.
 		std::filesystem::path projectDirectory;
+		// Projenin asset klasörü, project:// köküne göre (taranır, .meta'lar burada). Import önbelleği project://Library.
+		std::filesystem::path assetDirectory = "Assets";
 		// Dear ImGui (debug UI, ileride editör). Kapalıysa ImGui çağrıları yapılmamalı.
 		bool enableImGui = true;
 		std::filesystem::path logFile = "Catalyst.log";
@@ -56,7 +63,7 @@ namespace Catalyst {
 	// Layer'ları ekler ve run() çağırır.
 	//
 	// Başlatma sırası (ve kapanışta tersi):
-	//   çalışma dizini -> Log -> FileSystem -> Window -> RHI Device -> ImGui -> Layer'lar
+	//   çalışma dizini -> Log -> FileSystem -> Window -> RHI Device -> JobSystem + AssetManager -> ImGui -> Layer'lar
 	//
 	// Bir frame: olaylar -> Device::beginFrame -> ImGui frame'i başlar -> Layer::onUpdate -> Layer::onImGuiRender
 	//   -> ImGui swapchain'e çizilir -> Device::endFrame (present) -> (istenmişse) grafik API değişimi
@@ -96,6 +103,8 @@ namespace Catalyst {
 		RHI::Device& getGraphicsDevice() { return *m_device; }
 		// enableImGui kapalıysa nullptr.
 		ImGuiLayer* getImGuiLayer() { return m_imguiLayer; }
+		AssetManager& getAssetManager();
+		JobSystem& getJobSystem() { return *m_jobs; }
 		const ApplicationSpecification& getSpecification() const { return m_specification; }
 		bool isRunning() const { return m_running; }
 
@@ -105,6 +114,7 @@ namespace Catalyst {
 		void shutdown();
 		void applyPendingGraphicsAPIChange();
 		void updateWindowGraphicsInfo();
+		void processFileChanges();
 
 		void onEvent(Event& event);
 		void dispatchToLayers(Event& event);
@@ -116,6 +126,10 @@ namespace Catalyst {
 		ApplicationSpecification m_specification;
 		std::unique_ptr<Window> m_window;
 		std::unique_ptr<RHI::Device> m_device;
+		std::unique_ptr<JobSystem> m_jobs;
+		std::unique_ptr<EditorAssetManager> m_assets;
+		// Motorun asset klasörü (shader'lar) ve projenin asset klasörü: değişen dosyalar anında yeniden yüklenir.
+		std::vector<std::unique_ptr<FileWatcher>> m_fileWatchers;
 		LayerStack m_layerStack;
 		ImGuiLayer* m_imguiLayer = nullptr;	// layer yığınında (overlay)
 

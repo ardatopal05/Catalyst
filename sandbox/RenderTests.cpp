@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <format>
@@ -30,8 +31,14 @@ namespace {
 		return FileSystem::resolve("project://Library/RenderTests") / toString(api);
 	}
 
+	// Faz 4 referanslarındaki renkler linear yazılmıştı; materyaller artık renk seçicideki (sRGB) değeri saklar.
+	Vector4 srgbColor(float r, float g, float b) {
+		const auto convert = [](float value) { return value <= 0.0031308f ? value * 12.92f : 1.055f * std::pow(value, 1.0f / 2.4f) - 0.055f; };
+		return { convert(r), convert(g), convert(b), 1.0f };
+	}
+
 	std::filesystem::path referencePath(std::string_view scene) {
-		return FileSystem::resolve("project://assets/render-tests") / std::format("{}.png", scene);
+		return FileSystem::resolve("project://render-tests") / std::format("{}.png", scene);
 	}
 
 	bool writePng(const std::filesystem::path& path, const std::vector<uint8_t>& pixels) {
@@ -111,7 +118,8 @@ void RenderTestLayer::onAttach() {
 			m_apis.push_back(api);
 	m_results.resize(m_apis.size());
 
-	m_renderer = std::make_unique<SceneRenderer>(device);
+	AssetManager& assets = app.getAssetManager();
+	m_renderer = std::make_unique<SceneRenderer>(device, assets);
 	m_sceneTarget = RenderTarget({ .colorFormat = SceneRenderer::ColorFormat, .depthFormat = SceneRenderer::DepthFormat, .name = "RenderTest.Scene" });
 	m_displayTarget = RenderTarget({ .colorFormat = RHI::Format::R8G8B8A8_UNorm, .depthFormat = RHI::Format::Unknown, .name = "RenderTest.Display" });
 	m_sceneTarget.resize(device, Width, Height);
@@ -126,25 +134,35 @@ void RenderTestLayer::onAttach() {
 		}));
 	}
 
-	m_plane = Mesh::create(device, Primitives::plane(24.0f, 1, 12.0f), "Plane");
-	m_bigPlane = Mesh::create(device, Primitives::plane(80.0f, 1, 80.0f), "BigPlane");
-	m_cube = Mesh::create(device, Primitives::cube(), "Cube");
-	m_sphere = Mesh::create(device, Primitives::sphere(), "Sphere");
-	m_capsule = Mesh::create(device, Primitives::capsule(0.35f, 1.4f), "Capsule");
-	m_checker = TextureLoader::create(device, Image::createCheckerboard(256, 2, { 190, 190, 190, 255 }, { 140, 140, 140, 255 }), ColorSpace::SRGB, "Checker");
+	// Testlerin kendi (kodda oluşturulan, kaydedilmeyen) asset'leri: Faz 4'teki referanslarla aynı geometri ve değerler.
+	m_plane = Mesh(assets.createMesh(Primitives::plane(24.0f, 1, 12.0f), "RenderTest.Plane"));
+	m_bigPlane = Mesh(assets.createMesh(Primitives::plane(80.0f, 1, 80.0f), "RenderTest.BigPlane"));
+	m_cube = Mesh::primitive(PrimitiveType::Cube);
+	m_sphere = Mesh::primitive(PrimitiveType::Sphere);
+	m_capsule = Mesh(assets.createMesh(Primitives::capsule(0.35f, 1.4f), "RenderTest.Capsule"));
+	const UUID checker = assets.createTexture(Image::createCheckerboard(256, 2, { 190, 190, 190, 255 }, { 140, 140, 140, 255 }), true, "RenderTest.Checker");
 
-	const MaterialDefaults& defaults = m_renderer->getMaterialDefaults();
-	m_ground.create(device, defaults, { .specular = 0.08f, .shininess = 16.0f, .albedoMap = m_checker }, "Ground");
-	m_fineGround.create(device, defaults, { .specular = 0.0f, .albedoMap = m_checker }, "FineGround");
-	m_red.create(device, defaults, { .baseColor = { 0.75f, 0.12f, 0.08f, 1.0f }, .specular = 0.4f, .shininess = 24.0f }, "Red");
-	m_blue.create(device, defaults, { .baseColor = { 0.08f, 0.25f, 0.8f, 1.0f }, .specular = 0.9f, .shininess = 96.0f }, "Blue");
-	m_green.create(device, defaults, { .baseColor = { 0.15f, 0.6f, 0.2f, 1.0f }, .specular = 0.3f, .shininess = 32.0f }, "Green");
-	m_missing.create(device, defaults, { .specular = 0.2f, .albedoMap = m_renderer->getMissingTexture() }, "Missing");
+	const auto material = [&](const char* name, std::initializer_list<std::pair<const char*, Vector4>> parameters, UUID albedo = UUID::invalid()) {
+		MaterialDefinition definition;
+		for (const auto& [parameter, value] : parameters)
+			definition.parameters[parameter] = value;
+		if (albedo.isValid())
+			definition.textures["AlbedoMap"] = albedo;
+		return Material(assets.createMaterial(definition, name));
+	};
+	m_ground = material("Ground", { { "Specular", Vector4(0.08f, 0, 0, 0) }, { "Shininess", Vector4(16.0f, 0, 0, 0) } }, checker);
+	m_fineGround = material("FineGround", { { "Specular", Vector4(0.0f, 0, 0, 0) } }, checker);
+	m_red = material("Red", { { "BaseColor", srgbColor(0.75f, 0.12f, 0.08f) }, { "Specular", Vector4(0.4f, 0, 0, 0) }, { "Shininess", Vector4(24.0f, 0, 0, 0) } });
+	m_blue = material("Blue", { { "BaseColor", srgbColor(0.08f, 0.25f, 0.8f) }, { "Specular", Vector4(0.9f, 0, 0, 0) }, { "Shininess", Vector4(96.0f, 0, 0, 0) } });
+	m_green = material("Green", { { "BaseColor", srgbColor(0.15f, 0.6f, 0.2f) }, { "Specular", Vector4(0.3f, 0, 0, 0) }, { "Shininess", Vector4(32.0f, 0, 0, 0) } });
+	m_missing = material("Missing", { { "Specular", Vector4(0.2f, 0, 0, 0) } }, BuiltinAssets::MissingTexture);
 
-	std::string error;
-	if (!m_lantern.load(device, defaults, "project://assets/models/Lantern/Lantern.glb", &error))
-		CATALYST_ERROR("Render testleri: Lantern yüklenemedi: {0}", error);
+	m_lantern = assets.findByPath("models/Lantern/Lantern.glb");
+	if (!m_lantern.isValid())
+		CATALYST_ERROR("Render testleri: Lantern bulunamadı (sandbox/assets/models/Lantern/Lantern.glb).");
 	buildScenes();
+	// Her şey yüklensin: testler ilk frame'den itibaren tam sahneyi çizer.
+	assets.waitForLoads();
 
 	CATALYST_INFO("Render testleri: {0} sahne, {1}x{2}, API'ler: {3}{4}{5}", testCases().size(), Width, Height, toString(m_apis.front()),
 		m_apis.size() > 1 ? " -> " : "", m_apis.size() > 1 ? toString(m_apis[1]) : "");
@@ -153,13 +171,7 @@ void RenderTestLayer::onAttach() {
 void RenderTestLayer::onDetach() {
 	RHI::Device& device = Application::get().getGraphicsDevice();
 	for (auto& scene : m_scenes)
-		scene.reset();	// sahneler, gösterdikleri mesh/materyallerden önce
-	m_lantern.destroy(device);
-	for (Material* material : { &m_ground, &m_fineGround, &m_red, &m_blue, &m_green, &m_missing })
-		material->destroy(device);
-	for (Mesh* mesh : { &m_plane, &m_bigPlane, &m_cube, &m_sphere, &m_capsule })
-		mesh->destroy(device);
-	device.destroyTexture(m_checker);
+		scene.reset();
 	for (RHI::BufferHandle buffer : m_readbacks)
 		device.destroyBuffer(buffer);
 	m_displayTarget.destroy(device);
@@ -170,8 +182,7 @@ void RenderTestLayer::onDetach() {
 void RenderTestLayer::onEvent(Event& event) {
 	if (event.getEventType() != EventType::GraphicsDeviceRecreated)
 		return;
-	// Yeni API'de baştan: Lantern'in verisi dosyadan yeniden yüklenir (OwnerReuploads), gerisini RHI kurdu.
-	m_lantern.reupload(Application::get().getGraphicsDevice());
+	// Yeni API'de baştan (asset'leri asset yöneticisi yeniden yükledi).
 	m_sceneIndex = 0;
 	m_phase = Phase::Render;
 }
@@ -180,8 +191,8 @@ Entity RenderTestLayer::addShape(Scene& scene, const Mesh& mesh, const Material&
 	const Entity entity = scene.createEntity("Shape");
 	entity.getTransform().position = position;
 	MeshRenderer& renderer = entity.addComponent<MeshRenderer>();
-	renderer.mesh = &mesh;
-	renderer.materials = { &material };
+	renderer.mesh = mesh;
+	renderer.materials = { material };
 	return entity;
 }
 
@@ -191,11 +202,17 @@ const std::array<RenderTestLayer::TestCase, RenderTestLayer::SceneCount>& Render
 		{ "lantern", { 2.0f, 1.7f, 2.6f }, { 0.0f, 1.0f, 0.0f }, false, [](RenderTestLayer& layer, Scene& scene) {
 			layer.addShape(scene, layer.m_plane, layer.m_ground, Vector3::zero);
 			// ~2 birim boyunda, tabanı orijinde (sandbox'taki gibi).
-			const AABB& bounds = layer.m_lantern.getBounds();
+			AssetManager& assets = Application::get().getAssetManager();
+			assets.getModel(layer.m_lantern);
+			assets.waitForLoads();
+			const ModelAsset* model = assets.getModel(layer.m_lantern);
+			if (!model)
+				return;
+			const AABB& bounds = model->bounds;
 			const glm::vec3 size = bounds.max - bounds.min;
 			const Entity root = scene.createEntity("Lantern");
 			root.getTransform().scale = Vector3(2.0f / std::max({ size.x, size.y, size.z, 1.0e-4f }));
-			const Entity pivot = layer.m_lantern.instantiate(scene, root);
+			const Entity pivot = instantiateModel(assets, scene, layer.m_lantern, root);
 			const glm::vec3 center = bounds.getCenter();
 			pivot.getTransform().position = { -center.x, -bounds.min.y, -center.z };
 		}, nullptr },

@@ -15,7 +15,7 @@
 //   sandbox --render-tests                       karşılaştırır; çıkış kodu = başarısız karşılaştırma sayısı
 //   sandbox --render-tests --update-references   referansları ilk API'nin çıktısıyla yeniden yazar
 //
-// Referanslar: project://assets/render-tests/<sahne>.png (depoda). Çıktılar ve fark görüntüleri:
+// Referanslar: project://render-tests/<sahne>.png (depoda; asset klasörünün dışında, asset sayılmasınlar). Çıktılar ve fark görüntüleri:
 // project://Library/RenderTests/<api>/ (depoda değil).
 class RenderTestLayer : public Catalyst::Layer {
 public:
@@ -55,10 +55,10 @@ private:
 	std::array<std::unique_ptr<Catalyst::Scene>, SceneCount> m_scenes;
 	Catalyst::RenderTarget m_sceneTarget, m_displayTarget;
 	std::vector<Catalyst::RHI::BufferHandle> m_readbacks;
+	// Kodda oluşturulan asset'ler (asset yöneticisinde, kaydedilmez) ve projedeki Lantern modeli.
 	Catalyst::Mesh m_plane, m_bigPlane, m_cube, m_sphere, m_capsule;
-	Catalyst::RHI::TextureHandle m_checker;
 	Catalyst::Material m_ground, m_fineGround, m_red, m_blue, m_green, m_missing;
-	Catalyst::Model m_lantern;
+	Catalyst::UUID m_lantern = Catalyst::UUID::invalid();
 
 	static inline int s_exitCode = 0;
 };

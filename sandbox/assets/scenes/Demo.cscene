@@ -1,0 +1,328 @@
+# Catalyst sahnesi
+formatVersion: 1
+name: "Demo"
+environment:
+  ambientColor: [0.42, 0.46, 0.52, 1]
+  ambientIntensity: 0.35
+entities:
+  - id: "FC36678115B29527"
+    name: "Ana Kamera"
+    tag: ""
+    active: true
+    components:
+      Transform:
+        position: [4.5, 3.2, 7.5]
+        rotation: [-0.11837187, 0.23925225, 0.029400732, 0.9632664]
+        scale: [1, 1, 1]
+      Camera:
+        projection: Perspective
+        fieldOfView: 60
+        orthographicSize: 5
+        nearClip: 0.1
+        farClip: 1000
+        primary: true
+        backgroundColor: [0.36, 0.42, 0.5, 1]
+  - id: "4FDC0E2003AEA470"
+    name: "Güneş"
+    tag: ""
+    active: true
+    components:
+      Transform:
+        position: [0, 4, 0]
+        rotation: [-0.47517276, 0.2806124, 0.16303545, 0.8178551]
+        scale: [1, 1, 1]
+      Light:
+        type: Directional
+        color: [1, 0.97, 0.92, 1]
+        intensity: 2.5
+        range: 10
+        spotAngle: 30
+  - id: "B43DACCD2D02E37D"
+    name: "Zemin"
+    tag: ""
+    active: true
+    components:
+      Transform:
+        position: [0, 0, 0]
+        rotation: [0, 0, 0, 1]
+        scale: [2.4, 2.4, 2.4]
+      MeshRenderer:
+        mesh: "CA7A11570000B004"
+        materials: ["C5C93507BAD1D542"]
+        enabled: true
+  - id: "70A9E8EB63F9F39E"
+    name: "Model"
+    tag: ""
+    active: true
+    components:
+      Transform:
+        position: [0, 0, 0]
+        rotation: [0, 0, 0, 1]
+        scale: [0.07792951, 0.07792951, 0.07792951]
+    behaviours:
+      - type: Rotator
+        enabled: true
+        fields:
+          speed: 20
+          axis: [0, 1, 0]
+  - id: "2EA8ADB45906C235"
+    name: "Lantern"
+    tag: ""
+    active: true
+    parent: "70A9E8EB63F9F39E"
+    components:
+      Transform:
+        position: [-3.823154, -0.18392086, -0]
+        rotation: [0, 0, 0, 1]
+        scale: [1, 1, 1]
+  - id: "66E90885710C4DD6"
+    name: "LanternPole_Body"
+    tag: ""
+    active: true
+    parent: "2EA8ADB45906C235"
+    components:
+      Transform:
+        position: [3.8231542, 13.01603, 0]
+        rotation: [0, 1, 0, 0]
+        scale: [1, 1, 1]
+      MeshRenderer:
+        mesh: "A96CCC573D472360"
+        materials: ["C2C9C22B9D449F94"]
+        enabled: true
+  - id: "52090635BF0D39E5"
+    name: "LanternPole_Chain"
+    tag: ""
+    active: true
+    parent: "2EA8ADB45906C235"
+    components:
+      Transform:
+        position: [9.582001, 21.037872, 0]
+        rotation: [0, 1, 0, 0]
+        scale: [1, 1, 1]
+      MeshRenderer:
+        mesh: "39C18E7C647980EC"
+        materials: ["C2C9C22B9D449F94"]
+        enabled: true
+  - id: "287699FC44BA656E"
+    name: "LanternPole_Lantern"
+    tag: ""
+    active: true
+    parent: "2EA8ADB45906C235"
+    components:
+      Transform:
+        position: [9.582007, 18.009151, 0]
+        rotation: [0, 1, 0, 0]
+        scale: [1, 1, 1]
+      MeshRenderer:
+        mesh: "5005C0E7287371CB"
+        materials: ["C2C9C22B9D449F94"]
+        enabled: true
+  - id: "5FB55483BD0DFBB1"
+    name: "Kırmızı Küp"
+    tag: ""
+    active: true
+    components:
+      Transform:
+        position: [-2.6, 0.5, 0.4]
+        rotation: [0, 0, 0, 1]
+        scale: [1, 1, 1]
+      MeshRenderer:
+        mesh: "CA7A11570000B001"
+        materials: ["0AA69183F273C309"]
+        enabled: true
+  - id: "916ACE3703D8BFE0"
+    name: "Mavi Küre"
+    tag: ""
+    active: true
+    components:
+      Transform:
+        position: [2.5, 0.6, 0.6]
+        rotation: [0, 0, 0, 1]
+        scale: [1, 1, 1]
+      MeshRenderer:
+        mesh: "CA7A11570000B002"
+        materials: ["74514EBB3AB4F728"]
+        enabled: true
+    behaviours:
+      - type: Bobber
+        enabled: true
+        fields:
+          height: 0.25
+          speed: 2
+  - id: "E82B6C11B4887F44"
+    name: "Yeşil Kapsül"
+    tag: ""
+    active: true
+    components:
+      Transform:
+        position: [-1.4, 0.7, -2.2]
+        rotation: [0, 0, 0, 1]
+        scale: [0.7, 0.7, 0.7]
+      MeshRenderer:
+        mesh: "CA7A11570000B003"
+        materials: ["5A7C362DABC146B6"]
+        enabled: true
+  - id: "A59427EFDCBC2520"
+    name: "Eksik Texture"
+    tag: ""
+    active: true
+    components:
+      Transform:
+        position: [1.6, 0.4, -2.4]
+        rotation: [0, 0.25881904, 0, 0.9659258]
+        scale: [1.6, 0.8, 0.8]
+      MeshRenderer:
+        mesh: "CA7A11570000B001"
+        materials: ["ED8CC16D2501572E"]
+        enabled: true
+  - id: "F26476F4D2A8DB54"
+    name: "Döner Platform"
+    tag: ""
+    active: true
+    components:
+      Transform:
+        position: [-4.3, 0, -3.4]
+        rotation: [0, 0, 0, 1]
+        scale: [1, 1, 1]
+    behaviours:
+      - type: Rotator
+        enabled: true
+        fields:
+          speed: 45
+          axis: [0, 1, 0]
+  - id: "D272EE8A4BD16A0A"
+    name: "Taban"
+    tag: ""
+    active: true
+    parent: "F26476F4D2A8DB54"
+    components:
+      Transform:
+        position: [0, 0.1, 0]
+        rotation: [0, 0, 0, 1]
+        scale: [3.2, 0.2, 3.2]
+      MeshRenderer:
+        mesh: "CA7A11570000B001"
+        materials: ["E7E3C7A550C8FC68"]
+        enabled: true
+  - id: "7DBA6460320D30A9"
+    name: "Sütun 1"
+    tag: ""
+    active: true
+    parent: "F26476F4D2A8DB54"
+    components:
+      Transform:
+        position: [1.15, 0.9, 0]
+        rotation: [0, 0, 0, 1]
+        scale: [0.7, 0.7, 0.7]
+      MeshRenderer:
+        mesh: "CA7A11570000B003"
+        materials: ["0AA69183F273C309"]
+        enabled: true
+  - id: "E033E0C17AADA16E"
+    name: "Sütun 2"
+    tag: ""
+    active: true
+    parent: "F26476F4D2A8DB54"
+    components:
+      Transform:
+        position: [0, 0.9, -1.15]
+        rotation: [0, 0, 0, 1]
+        scale: [0.7, 0.7, 0.7]
+      MeshRenderer:
+        mesh: "CA7A11570000B003"
+        materials: ["74514EBB3AB4F728"]
+        enabled: true
+  - id: "B2932C6AEFFA1BF5"
+    name: "Sütun 3"
+    tag: ""
+    active: true
+    parent: "F26476F4D2A8DB54"
+    components:
+      Transform:
+        position: [-1.15, 0.9, 1.0053619e-07]
+        rotation: [0, 0, 0, 1]
+        scale: [0.7, 0.7, 0.7]
+      MeshRenderer:
+        mesh: "CA7A11570000B003"
+        materials: ["0AA69183F273C309"]
+        enabled: true
+  - id: "2CCDDC2473F8D42B"
+    name: "Sütun 4"
+    tag: ""
+    active: true
+    parent: "F26476F4D2A8DB54"
+    components:
+      Transform:
+        position: [0, 0.9, 1.15]
+        rotation: [0, 0, 0, 1]
+        scale: [0.7, 0.7, 0.7]
+      MeshRenderer:
+        mesh: "CA7A11570000B003"
+        materials: ["74514EBB3AB4F728"]
+        enabled: true
+  - id: "D899AC1D48103E2A"
+    name: "Kol"
+    tag: ""
+    active: true
+    parent: "F26476F4D2A8DB54"
+    components:
+      Transform:
+        position: [0, 2.1, 0]
+        rotation: [0, 0, 0, 1]
+        scale: [1, 1, 1]
+    behaviours:
+      - type: Rotator
+        enabled: true
+        fields:
+          speed: -120
+          axis: [0, 1, 0]
+  - id: "D2B2C576C39AEA5B"
+    name: "Uydu"
+    tag: ""
+    active: true
+    parent: "D899AC1D48103E2A"
+    components:
+      Transform:
+        position: [1, 0, 0]
+        rotation: [0, 0, 0, 1]
+        scale: [0.4, 0.4, 0.4]
+      MeshRenderer:
+        mesh: "CA7A11570000B002"
+        materials: ["5A7C362DABC146B6"]
+        enabled: true
+  - id: "0537A5C06AE208DD"
+    name: "Sıcak Işık"
+    tag: ""
+    active: true
+    components:
+      Transform:
+        position: [-1.2, 1.4, 1.2]
+        rotation: [0, 0, 0, 1]
+        scale: [1, 1, 1]
+      Light:
+        type: Point
+        color: [1, 0.5, 0, 1]
+        intensity: 3
+        range: 6
+        spotAngle: 30
+    behaviours:
+      - type: LightPulse
+        enabled: true
+        fields:
+          minimum: 0.4
+          speed: 3
+  - id: "EACBEFC4DEB7ACBF"
+    name: "Spot Işık"
+    tag: ""
+    active: true
+    components:
+      Transform:
+        position: [1.6, 3.5, -2.4]
+        rotation: [0, 0.7071068, 0.7071068, 0]
+        scale: [1, 1, 1]
+      Light:
+        type: Spot
+        color: [0.55, 0.75, 1, 1]
+        intensity: 4
+        range: 8
+        spotAngle: 45

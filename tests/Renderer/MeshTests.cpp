@@ -1,5 +1,5 @@
 #include <doctest/doctest.h>
-#include "Renderer/Mesh.h"
+#include "Renderer/GpuMesh.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 

@@ -4,6 +4,7 @@
 #include "RHI/CommandList.h"
 #include "RHI/GraphicsAPI.h"
 #include "RHI/RHITypes.h"
+#include "Platform/FileWatcher.h"
 #include "RHI/ShaderCompiler.h"
 
 #include <chrono>
@@ -81,6 +82,10 @@ namespace Catalyst::RHI {
 		const ShaderReflection* getShaderReflection(ShaderHandle shader) const;
 		// Dosyayı hemen yeniden derler ve shader'ı kullanan pipeline'ları yeniden kurar (hot reload'un elle tetiklenmesi).
 		bool reloadShader(ShaderHandle shader);
+		// Dosya değişiklikleri (FileWatcher): kaynağı değişen shader'lar yeniden derlenir, onları kullanan pipeline'lar
+		// yeniden kurulur. Derleme başarısızsa önceki sürüm kullanılmaya devam eder. Yeniden yüklenen shader'lar döner
+		// (materyaller arayüzlerini yeniden okusun diye).
+		std::vector<ShaderHandle> onFilesChanged(std::span<const FileChange> changes);
 		std::vector<ShaderStatus> getShaderStatuses() const;
 
 		// --- Pipeline ---
@@ -129,7 +134,6 @@ namespace Catalyst::RHI {
 		void recreateAllNatives();
 		// Yeni backend'in ilk frame'i: kaynaklar yeniden kurulurken pencerede boş bir yükleme ekranı görünsün.
 		void presentLoadingFrame();
-		void checkShaderHotReload();
 		void deferDestroy(std::unique_ptr<NativeObject> object);
 		void processDeferredDestroys(bool all);
 
@@ -156,6 +160,5 @@ namespace Catalyst::RHI {
 		CommandListStats m_lastFrameStats;
 		bool m_vsync = true;
 		uint32_t m_swapchainWidth = 0, m_swapchainHeight = 0;
-		std::chrono::steady_clock::time_point m_lastHotReloadCheck{};
 	};
 }

@@ -1,6 +1,9 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
+    <Filter Include="Asset">
+      <UniqueIdentifier>{15b81c76-28e3-5933-bd4c-62240fc9a874}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Core">
       <UniqueIdentifier>{20a83999-15ac-5e15-8eba-eb85216f27d5}</UniqueIdentifier>
     </Filter>
@@ -9,6 +12,9 @@
     </Filter>
     <Filter Include="Math">
       <UniqueIdentifier>{eeb21244-5515-528d-8f64-d70a881bb7ff}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Reflection">
+      <UniqueIdentifier>{43e2fbb5-f65a-536b-8f1c-5fcf6d891d1f}</UniqueIdentifier>
     </Filter>
     <Filter Include="Renderer">
       <UniqueIdentifier>{cbe0866f-e4c8-5696-9764-2d8ed246f911}</UniqueIdentifier>
@@ -19,12 +25,24 @@
     <Filter Include="Scene">
       <UniqueIdentifier>{5781c15d-b896-5e64-80ba-37ff91106e34}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Serialization">
+      <UniqueIdentifier>{33d6bc8c-05e2-51cb-b663-1eddcd50b866}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Tools">
+      <UniqueIdentifier>{4799c84b-759c-53eb-a02d-5f1692b6e407}</UniqueIdentifier>
+    </Filter>
     <Filter Include="UserApi">
       <UniqueIdentifier>{9c62e0aa-cd1a-5fdd-904d-53b4faed6f55}</UniqueIdentifier>
     </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="main.cpp" />
+    <ClCompile Include="Asset\AssetRegistryTests.cpp">
+      <Filter>Asset</Filter>
+    </ClCompile>
+    <ClCompile Include="Asset\MaterialTests.cpp">
+      <Filter>Asset</Filter>
+    </ClCompile>
     <ClCompile Include="Core\FileSystemTests.cpp">
       <Filter>Core</Filter>
     </ClCompile>
@@ -35,6 +53,9 @@
       <Filter>Core</Filter>
     </ClCompile>
     <ClCompile Include="Core\InputStateTests.cpp">
+      <Filter>Core</Filter>
+    </ClCompile>
+    <ClCompile Include="Core\JobSystemTests.cpp">
       <Filter>Core</Filter>
     </ClCompile>
     <ClCompile Include="Core\LayerStackTests.cpp">
@@ -57,6 +78,9 @@
     </ClCompile>
     <ClCompile Include="Math\TransformTests.cpp">
       <Filter>Math</Filter>
+    </ClCompile>
+    <ClCompile Include="Reflection\ReflectionTests.cpp">
+      <Filter>Reflection</Filter>
     </ClCompile>
     <ClCompile Include="Renderer\CameraTests.cpp">
       <Filter>Renderer</Filter>
@@ -96,6 +120,12 @@
     </ClCompile>
     <ClCompile Include="Scene\SceneTests.cpp">
       <Filter>Scene</Filter>
+    </ClCompile>
+    <ClCompile Include="Serialization\SceneSerializerTests.cpp">
+      <Filter>Serialization</Filter>
+    </ClCompile>
+    <ClCompile Include="Tools\HeaderParserTests.cpp">
+      <Filter>Tools</Filter>
     </ClCompile>
     <ClCompile Include="UserApi\UserApiTests.cpp">
       <Filter>UserApi</Filter>

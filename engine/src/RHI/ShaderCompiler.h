@@ -16,12 +16,29 @@ namespace Catalyst::RHI {
 		DXIL	// D3D12 (Faz 11)
 	};
 
+	// Uniform buffer üyesinin tipi (materyal parametreleri için; roadmap 6.4).
+	enum class ShaderValueType : uint8_t {
+		Unknown,	// dizi, struct, matris dışı karmaşık tipler: materyal parametresi olamaz
+		Float, Float2, Float3, Float4,
+		Int, Int2, Int3, Int4,
+		UInt, UInt2, UInt3, UInt4,
+		Float4x4,
+	};
+
+	struct UniformMemberReflection {
+		std::string name;		// HLSL'deki isim ("u_BaseColor")
+		ShaderValueType type = ShaderValueType::Unknown;
+		uint32_t offset = 0;	// bayt, D3D12 cbuffer kuralları
+		uint32_t size = 0;
+	};
+
 	struct UniformBufferReflection {
 		std::string name;
 		uint32_t set = 0;
 		uint32_t binding = 0;
 		uint32_t size = 0;
 		ShaderStage stages = ShaderStage::None;
+		std::vector<UniformMemberReflection> members;
 	};
 
 	// Texture (tN) ve sampler (sN) bağlamaları. binding, HLSL'deki register numarasıdır.

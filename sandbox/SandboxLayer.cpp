@@ -12,11 +12,11 @@ using namespace Catalyst;
 void SandboxLayer::onAttach() {
 	CATALYST_INFO("SandboxLayer: P: oynat/durdur | sağ tık + WASD/QE: kamera, tekerlek: hız | F1: sahne penceresi/tam ekran, "
 		"F2: arayüz, F3: başlık istatistikleri, F5: cihazı yeniden oluştur, F6: OpenGL <-> Vulkan, Shift+F6: API değiştirme testi, "
-		"F11: tam ekran, G: ızgara, F: frustum'u dondur, B: stres testi, V: vsync, Esc: çıkış");
+		"F11: tam ekran, G: ızgara, F: frustum'u dondur, B: stres testi, V: vsync, Ctrl+S: sahneyi kaydet, Esc: çıkış");
 	Application& app = Application::get();
 	RHI::Device& device = app.getGraphicsDevice();
 
-	m_renderer = std::make_unique<SceneRenderer>(device);
+	m_renderer = std::make_unique<SceneRenderer>(device, app.getAssetManager());
 	const RenderTarget::Desc hdr{ .colorFormat = SceneRenderer::ColorFormat, .depthFormat = SceneRenderer::DepthFormat };
 	const RenderTarget::Desc display{ .colorFormat = RHI::Format::R8G8B8A8_UNorm, .depthFormat = RHI::Format::Unknown };
 	m_sceneTarget = RenderTarget({ hdr.colorFormat, hdr.depthFormat, "SceneView" });
@@ -24,9 +24,8 @@ void SandboxLayer::onAttach() {
 	m_gameTarget = RenderTarget({ hdr.colorFormat, hdr.depthFormat, "GameView" });
 	m_gameDisplay = RenderTarget({ display.colorFormat, display.depthFormat, "GameView.Display" });
 
-	m_assets.create(device, *m_renderer);
-	m_editScene = std::make_unique<Scene>("Demo");
-	buildDemoScene(*m_editScene, m_assets);
+	// Kayıtlı sahne varsa o açılır (roadmap 6: sahne dosyası); yoksa koddan kurulup kaydedilir.
+	loadScene();
 	resetCamera();
 	// Demo açılışta oynar (script'ler çalışsın); P ile durdurulup düzenlenen sahneye dönülür.
 	setPlaying(true);
@@ -40,7 +39,6 @@ void SandboxLayer::onDetach() {
 	m_runtimeScene.reset();
 	m_stressScene.reset();
 	m_editScene.reset();
-	m_assets.destroy(device);
 	for (RenderTarget* target : { &m_sceneTarget, &m_sceneDisplay, &m_gameTarget, &m_gameDisplay })
 		target->destroy(device);
 	m_renderer.reset();
@@ -79,7 +77,7 @@ void SandboxLayer::toggleStressTest() {
 	}
 	else {
 		m_stressScene = std::make_unique<Scene>("Stres testi");
-		buildStressScene(*m_stressScene, m_assets, StressGridSize);
+		Demo::buildStressScene(*m_stressScene, StressGridSize);
 		CATALYST_INFO("Stres testi açık: {0} entity", m_stressScene->getEntityCount());
 	}
 	m_stressAccumulatedMs = 0.0;
@@ -87,15 +85,51 @@ void SandboxLayer::toggleStressTest() {
 	m_hierarchyPanel.setSelection({});
 }
 
-void SandboxLayer::reloadModel(size_t index) {
-	// Yalnızca düzenlenirken (Play kopyası da aynı modelin mesh'lerini gösterir).
+void SandboxLayer::changeModel(const char* path) {
+	// Yalnızca düzenlenirken (oyun düzenlenen sahnenin kopyasında çalışır).
 	if (m_runtimeScene)
 		return;
 	if (Entity old = m_editScene->findByName("Model"))
 		m_editScene->destroy(old);
 	m_hierarchyPanel.setSelection({});
-	if (m_assets.loadModel(Application::get().getGraphicsDevice(), index))
-		addModelToScene(*m_editScene, m_assets);
+	m_modelPath = path;
+	Demo::addModel(*m_editScene, Application::get().getAssetManager(), path);
+}
+
+void SandboxLayer::saveScene() {
+	std::string error;
+	const std::filesystem::path path = FileSystem::resolve(Demo::ScenePath);
+	if (SceneSerializer::save(*m_editScene, path, &error))
+		CATALYST_INFO("Sahne kaydedildi: {0}", path.string());
+	else
+		CATALYST_ERROR("Sahne kaydedilemedi ({0}): {1}", path.string(), error);
+}
+
+void SandboxLayer::loadScene() {
+	setPlaying(false);
+	std::string error;
+	const std::filesystem::path path = FileSystem::resolve(Demo::ScenePath);
+	std::unique_ptr<Scene> scene = FileSystem::exists(Demo::ScenePath) ? SceneSerializer::load(path, &error) : nullptr;
+	if (scene) {
+		m_editScene = std::move(scene);
+		CATALYST_INFO("Sahne açıldı: {0} ({1} entity)", path.string(), m_editScene->getEntityCount());
+	}
+	else {
+		if (!error.empty())
+			CATALYST_ERROR("Sahne açılamadı ({0}): {1}; koddan kuruluyor.", path.string(), error);
+		rebuildScene();
+		saveScene();
+	}
+	m_hierarchyPanel.setSelection({});
+	// Demo açılınca oynar (script'ler çalışsın); P ile durdurulup düzenlenen sahneye dönülür.
+	setPlaying(true);
+}
+
+void SandboxLayer::rebuildScene() {
+	setPlaying(false);
+	m_editScene = std::make_unique<Scene>("Demo");
+	Demo::buildScene(*m_editScene, Application::get().getAssetManager(), m_modelPath.c_str());
+	m_hierarchyPanel.setSelection({});
 }
 
 void SandboxLayer::resetCamera() {
@@ -216,8 +250,10 @@ void SandboxLayer::addSceneViewGizmos(Scene& scene) {
 			while (!stack.empty()) {
 				const Entity entity = stack.back();
 				stack.pop_back();
-				if (const MeshRenderer* renderer = entity.getComponent<MeshRenderer>(); renderer && renderer->mesh && renderer->mesh->bounds.isValid()) {
-					const AABB bounds = renderer->mesh->bounds.transformed(toGlm(entity.getTransform().getWorldMatrix()));
+				const MeshRenderer* renderer = entity.getComponent<MeshRenderer>();
+				const GpuMesh* mesh = renderer ? Application::get().getAssetManager().getMesh(renderer->mesh.getID()) : nullptr;
+				if (mesh && mesh->bounds.isValid()) {
+					const AABB bounds = mesh->bounds.transformed(toGlm(entity.getTransform().getWorldMatrix()));
 					DebugDraw::box(bounds.getCenter(), bounds.getExtents(), { 0.2f, 1.0f, 0.6f, 1.0f });
 				}
 				for (Entity child : entity.getChildren())
@@ -258,7 +294,6 @@ void SandboxLayer::onEvent(Event& event) {
 		// Bütün handle'larımız geçerli. Primitive'ler, materyaller ve küçük texture'lar RHI'nin tuttuğu kopyadan geri
 		// geldi; render target'lar her frame yeniden çiziliyor. Modelin büyük verisi (OwnerReuploads) dosyadan gelir.
 		CATALYST_INFO("{0}", event.toString());
-		m_assets.onDeviceRecreated(Application::get().getGraphicsDevice());
 		m_apiSwitchTest.onDeviceRecreated();
 	}
 }
@@ -295,6 +330,8 @@ void SandboxLayer::handleHotkeys(Application& app, RHI::Device& device) {
 		return;
 	if (Input::isKeyDown(Key::P))
 		setPlaying(!m_runtimeScene);
+	if (Input::isKeyDown(Key::S) && (Input::isKeyHeld(Key::LeftControl) || Input::isKeyHeld(Key::RightControl)))
+		saveScene();
 	if (Input::isKeyDown(Key::G))
 		m_showGrid = !m_showGrid;
 	if (Input::isKeyDown(Key::F)) {
@@ -326,6 +363,17 @@ void SandboxLayer::drawMenuBar() {
 		return;
 	if (ImGui::MenuItem(playing ? "Durdur (P)" : "Oynat (P)"))
 		setPlaying(!playing);
+	if (ImGui::BeginMenu("Sahne")) {
+		if (ImGui::MenuItem("Kaydet", "Ctrl+S"))
+			saveScene();
+		if (ImGui::MenuItem("Diskten yeniden aç"))
+			loadScene();
+		if (ImGui::MenuItem("Koddan yeniden kur"))
+			rebuildScene();
+		ImGui::Separator();
+		ImGui::TextDisabled("%s", Demo::ScenePath);
+		ImGui::EndMenu();
+	}
 	if (ImGui::BeginMenu("Görünüm")) {
 		ImGui::MenuItem("Sahne penceresi", "F1", &m_showSceneInWindow);
 		ImGui::MenuItem("Oyun", nullptr, &m_showGameView);
@@ -434,23 +482,23 @@ void SandboxLayer::drawSceneSettings() {
 		return;
 	}
 	ImGui::SeparatorText("Model");
-	const auto& models = m_assets.getModels();
+	AssetManager& assets = Application::get().getAssetManager();
+	const std::vector<Demo::ModelEntry> models = Demo::getAvailableModels(assets);
 	if (!models.empty()) {
+		const auto current = std::find_if(models.begin(), models.end(), [&](const Demo::ModelEntry& entry) { return m_modelPath == entry.path; });
 		ImGui::BeginDisabled(m_runtimeScene != nullptr);
-		if (ImGui::BeginCombo("glTF", models[m_assets.getModelIndex()].name)) {
-			for (size_t i = 0; i < models.size(); ++i) {
-				if (ImGui::Selectable(models[i].name, i == m_assets.getModelIndex()) && i != m_assets.getModelIndex())
-					reloadModel(i);
+		if (ImGui::BeginCombo("glTF", current != models.end() ? current->name : "-")) {
+			for (const Demo::ModelEntry& entry : models) {
+				if (ImGui::Selectable(entry.name, m_modelPath == entry.path) && m_modelPath != entry.path)
+					changeModel(entry.path);
 			}
 			ImGui::EndCombo();
 		}
 		ImGui::EndDisabled();
 		if (m_runtimeScene)
 			ImGui::TextDisabled("Model değiştirmek için durdurun (P).");
-		const Model& model = m_assets.getModel();
-		if (model.isValid())
-			ImGui::TextDisabled("%zu mesh, %zu örnek, %zu materyal, %zu texture, %u üçgen", model.getMeshes().size(), model.getInstances().size(),
-				model.getMaterials().size(), model.getTextureCount(), model.getTriangleCount());
+		if (const ModelAsset* model = assets.getModel(assets.findByPath(m_modelPath)))
+			ImGui::TextDisabled("%zu mesh, %zu örnek, %zu materyal", model->meshes.size(), model->instances.size(), model->materials.size());
 	}
 
 	ImGui::SeparatorText("Scene görünümünün kamerası");

@@ -54,6 +54,8 @@
       <PreprocessorDefinitions>GLM_FORCE_DEPTH_ZERO_TO_ONE;GLM_FORCE_RIGHT_HANDED;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <!-- ImGui: eskimiş API'ler derlenmez (her projede aynı olmalı: ImGui yapıları başlıktaki tanımlara göre değişir). -->
       <PreprocessorDefinitions>IMGUI_DISABLE_OBSOLETE_FUNCTIONS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <!-- yaml-cpp motorun içine kaynak olarak derlenir (statik): başlıkları dllimport/dllexport kullanmasın. -->
+      <PreprocessorDefinitions>YAML_CPP_STATIC_DEFINE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <Link>
       <GenerateDebugInformation>true</GenerateDebugInformation>

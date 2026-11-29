@@ -50,6 +50,7 @@ Dikkat:
 | Vulkan Memory Allocator | 3.5.0 | Header-only (`VMA_IMPLEMENTATION`: `RHI/Vulkan/VKMemoryAllocator.cpp`; ayarlar `RHI/Vulkan/VKCommon.h`'ta) | `include/vma/` | https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator/releases/tag/v3.5.0 | MIT (`include/vma/LICENSE.txt`) |
 | stb_image_write | 1.19 (master `6b5799b`) | Header-only (`STB_IMAGE_WRITE_IMPLEMENTATION`: `sandbox/RenderTests.cpp`) | `include/stb/` | https://github.com/nothings/stb | Public domain / MIT (dosya sonunda) |
 | EnTT | 3.16.0 | Header-only, tek başlık (yalnızca motorun içinde: `engine/src/Scene/SceneData.h`; kullanıcı başlıkları görmez) | `include/entt/entt.hpp` | https://github.com/skypjack/entt/releases/tag/v3.16.0 (`single_include/entt/entt.hpp`) | MIT (`include/entt/LICENSE`) |
+| yaml-cpp | 0.9.0 | Kaynak (`src/` altındaki bütün `.cpp`'ler engine projesinde, statik: `YAML_CPP_STATIC_DEFINE` `Catalyst.Common.props`'ta; yalnızca motorun içinde: `engine/src/Serialization`, `Asset`; kullanıcı başlıkları görmez) | `include/yaml-cpp/`, `src/yaml-cpp/` | https://github.com/jbeder/yaml-cpp/releases/tag/yaml-cpp-0.9.0 | MIT (`src/yaml-cpp/LICENSE`) |
 | DirectX 12 başlıkları | `D3D12_SDK_VERSION` 620 | Header-only | `include/d3dx12/` | Bkz. not | Bkz. not |
 
 Vulkan SDK (LunarG) derleme için **gerekmez**: başlıklar yukarıda, yükleyici (`vulkan-1.dll`) GPU sürücüsüyle gelir.

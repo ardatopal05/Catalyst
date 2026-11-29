@@ -19,7 +19,7 @@ namespace Catalyst {
 	public:
 		// Görüntüden texture; generateMips ise tam mip zinciri GPU'da üretilir. recreatePolicy: küçük/üretilmiş
 		// görüntüler RetainInitialData (RHI kopyayı tutar); dosyadan gelen büyük görüntüler OwnerReuploads (sahibi,
-		// cihaz yeniden kurulunca yeniden yükler; bkz. Model::reupload, docs/conventions.md §9).
+		// cihaz yeniden kurulunca yeniden yükler; bkz. EditorAssetManager::onDeviceRecreated, docs/conventions.md §9).
 		static RHI::TextureHandle create(RHI::Device& device, const Image& image, ColorSpace colorSpace, const std::string& name,
 			bool generateMips = true, RHI::RecreatePolicy recreatePolicy = RHI::RecreatePolicy::RetainInitialData);
 

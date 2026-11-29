@@ -34,6 +34,16 @@
 #include "RHI/RHIDevice.h"
 #include "RHI/CommandList.h"
 
+// Asset'ler, reflection ve serialization (roadmap 6)
+#include "Asset/AssetManager.h"
+#include "Asset/AssetRegistry.h"
+#include "Asset/EditorAssetManager.h"
+#include "Asset/MaterialFile.h"
+#include "Catalyst/Reflection.h"
+#include "Core/JobSystem.h"
+#include "Platform/FileWatcher.h"
+#include "Serialization/SceneSerializer.h"
+
 // Sahne (çalıştırma: Edit / Play, kopyalama; bileşen kayıt defteri)
 #include "Scene/ComponentRegistry.h"
 #include "Scene/SceneHost.h"
@@ -42,9 +52,8 @@
 #include "Renderer/DebugDraw.h"
 #include "Renderer/FlyCamera.h"
 #include "Renderer/Image.h"
-#include "Renderer/Material.h"
-#include "Renderer/Mesh.h"
-#include "Renderer/Model.h"
+#include "Renderer/GpuMaterial.h"
+#include "Renderer/GpuMesh.h"
 #include "Renderer/ModelLoader.h"
 #include "Renderer/RenderTarget.h"
 #include "Renderer/RenderView.h"

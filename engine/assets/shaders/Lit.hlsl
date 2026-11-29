@@ -1,9 +1,10 @@
 // Geçici aydınlatma: bir directional ışık + en fazla 16 nokta/spot ışık + ambient, Blinn-Phong (roadmap 3.6, 5.5).
 // PBR ve clustered forward Faz 10'da. Bütün hesaplar linear uzayda, çıktı HDR render target'a.
 //
-// Not: #include edilen dosyalar henüz shader önbelleğinin anahtarına girmiyor (Faz 6); o yüzden cbuffer'lar
-// her shader'da ayrı yazılıyor. C++ karşılıkları: Renderer/SceneRenderer.cpp (FrameUniforms, ObjectData),
-// Renderer/Material.h (MaterialUniforms).
+// Not: #include edilen dosyalar henüz shader önbelleğinin anahtarına ve hot reload'a girmiyor (Faz 10); o yüzden cbuffer'lar
+// her shader'da ayrı yazılıyor. C++ karşılıkları: Renderer/SceneRenderer.cpp (FrameUniforms, ObjectData). Materyal
+// parametreleri (space1) elle eşlenmez: reflection'dan okunur (Renderer/GpuMaterial.h, MaterialLayout). Adında "Color"
+// geçen parametreler renk olarak düzenlenir; u_Flags motora ayrılmıştır.
 
 struct LocalLight {
 	float4 position;	// xyz, w: menzil
@@ -25,11 +26,12 @@ cbuffer Frame : register(b0, space0) {
 
 cbuffer Material : register(b0, space1) {
 	float4 u_BaseColor;			// linear
-	float4 u_Emissive;			// rgb: linear
+	float4 u_EmissiveColor;		// rgb: linear
 	float u_NormalScale;
 	float u_Specular;
 	float u_Shininess;
 	float u_AlphaCutoff;
+	float2 u_Tiling;			// texture tekrarı (1, 1: bir kez). 8 bayta hizalı olmalı (GLSL std140): u_Flags'ten önce
 	uint u_Flags;
 };
 Texture2D u_AlbedoMap : register(t0, space1);		// sRGB
@@ -88,7 +90,8 @@ float rangeAttenuation(float distance, float range) {
 }
 
 float4 PSMain(VSOutput input, bool isFrontFace : SV_IsFrontFace) : SV_Target {
-	float4 albedo = u_AlbedoMap.Sample(u_Sampler, input.uv) * u_BaseColor;
+	const float2 uv = input.uv * u_Tiling;
+	float4 albedo = u_AlbedoMap.Sample(u_Sampler, uv) * u_BaseColor;
 	if ((u_Flags & FlagAlphaMask) != 0)
 		clip(albedo.a - u_AlphaCutoff);
 
@@ -101,7 +104,7 @@ float4 PSMain(VSOutput input, bool isFrontFace : SV_IsFrontFace) : SV_Target {
 		if (dot(T, T) > 1e-8) {
 			T = normalize(T);
 			const float3 B = cross(N, T) * input.tangent.w;
-			float3 n = u_NormalMap.Sample(u_Sampler, input.uv).xyz * 2.0 - 1.0;
+			float3 n = u_NormalMap.Sample(u_Sampler, uv).xyz * 2.0 - 1.0;
 			n.xy *= u_NormalScale;
 			N = normalize(T * n.x + B * n.y + N * n.z);
 		}
@@ -124,7 +127,7 @@ float4 PSMain(VSOutput input, bool isFrontFace : SV_IsFrontFace) : SV_Target {
 		color += shade(N, V, L, light.color.rgb * attenuation, albedo.rgb);
 	}
 
-	const float3 emissive = u_EmissiveMap.Sample(u_Sampler, input.uv).rgb * u_Emissive.rgb;
+	const float3 emissive = u_EmissiveMap.Sample(u_Sampler, uv).rgb * u_EmissiveColor.rgb;
 	color += emissive;
 	return float4(color, albedo.a);
 }

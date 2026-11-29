@@ -41,7 +41,7 @@ namespace Catalyst {
 		AABB transformed(const glm::mat4& matrix) const;
 	};
 
-	// CPU'daki mesh verisi (yükleyiciler ve primitive üreticileri bunu döner; GPU'ya Mesh::create ile çıkar).
+	// CPU'daki mesh verisi (yükleyiciler ve primitive üreticileri bunu döner; GPU'ya GpuMesh::create ile çıkar).
 	struct CATALYST_API MeshData {
 		std::vector<Vertex> vertices;
 		std::vector<uint32_t> indices;	// üçgen listesi, saat yönünün tersi ön yüz
@@ -68,8 +68,8 @@ namespace Catalyst {
 
 	// GPU'daki mesh: tek vertex/index buffer + submesh listesi. Faz 6'da mesh asset'leri.
 	// recreatePolicy: primitive'ler gibi küçük mesh'ler RetainInitialData (cihaz yeniden kurulunca kendiliğinden gelir);
-	// dosyadan gelen büyük mesh'ler OwnerReuploads (sahibi yeniden yükler, bkz. Model::reupload).
-	struct CATALYST_API Mesh {
+	// dosyadan gelen büyük mesh'ler OwnerReuploads (sahibi yeniden yükler, bkz. EditorAssetManager::onDeviceRecreated).
+	struct CATALYST_API GpuMesh {
 		RHI::BufferHandle vertexBuffer;
 		RHI::BufferHandle indexBuffer;
 		uint32_t vertexCount = 0;
@@ -82,7 +82,7 @@ namespace Catalyst {
 
 		// Standart vertex formatının düzeni (POSITION, NORMAL, TEXCOORD0, TANGENT).
 		static const RHI::VertexLayout& getVertexLayout();
-		static Mesh create(RHI::Device& device, const MeshData& data, const std::string& name,
+		static GpuMesh create(RHI::Device& device, const MeshData& data, const std::string& name,
 			RHI::RecreatePolicy recreatePolicy = RHI::RecreatePolicy::RetainInitialData);
 		// Aynı boyuttaki veriyi yeniden yükler (OwnerReuploads). Boyut farklıysa false.
 		bool upload(RHI::Device& device, const MeshData& data) const;

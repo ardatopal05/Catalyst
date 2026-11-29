@@ -25,6 +25,9 @@
     <Filter Include="src">
       <UniqueIdentifier>{ef05e5cb-5c38-54b1-9f6f-7bfbd8a5bbd4}</UniqueIdentifier>
     </Filter>
+    <Filter Include="src\Asset">
+      <UniqueIdentifier>{da8f8890-37aa-501e-9894-02cf1ece30e8}</UniqueIdentifier>
+    </Filter>
     <Filter Include="src\Core">
       <UniqueIdentifier>{a37990eb-c9a0-572e-9eca-71639d7d7433}</UniqueIdentifier>
     </Filter>
@@ -46,6 +49,9 @@
     <Filter Include="src\Platform">
       <UniqueIdentifier>{2d5a72d7-3c8e-51e7-9f29-227d73108fc8}</UniqueIdentifier>
     </Filter>
+    <Filter Include="src\Reflection">
+      <UniqueIdentifier>{ee3a3772-15a6-52b9-bdfd-c4c5cc488599}</UniqueIdentifier>
+    </Filter>
     <Filter Include="src\Renderer">
       <UniqueIdentifier>{2cbdf5ae-765a-532a-8613-53969b8f304d}</UniqueIdentifier>
     </Filter>
@@ -61,6 +67,9 @@
     <Filter Include="src\Scene">
       <UniqueIdentifier>{d553d436-b081-5004-886f-35c576950672}</UniqueIdentifier>
     </Filter>
+    <Filter Include="src\Serialization">
+      <UniqueIdentifier>{4218ee43-72b3-5b3c-b5c5-e6395df4a9d3}</UniqueIdentifier>
+    </Filter>
     <Filter Include="src\UI">
       <UniqueIdentifier>{23141728-2cae-5383-b0e6-a70cb45593bd}</UniqueIdentifier>
     </Filter>
@@ -71,6 +80,9 @@
   <ItemGroup>
     <ClInclude Include="include\Catalyst.h">
       <Filter>include</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Catalyst\Asset.h">
+      <Filter>include\Catalyst</Filter>
     </ClInclude>
     <ClInclude Include="include\Catalyst\Debug.h">
       <Filter>include\Catalyst</Filter>
@@ -111,6 +123,9 @@
     <ClInclude Include="include\Catalyst\MouseCodes.h">
       <Filter>include\Catalyst</Filter>
     </ClInclude>
+    <ClInclude Include="include\Catalyst\Reflection.h">
+      <Filter>include\Catalyst</Filter>
+    </ClInclude>
     <ClInclude Include="include\Catalyst\Scene\Behaviour.h">
       <Filter>include\Catalyst\Scene</Filter>
     </ClInclude>
@@ -135,6 +150,9 @@
     <ClInclude Include="include\Catalyst\Script.h">
       <Filter>include\Catalyst</Filter>
     </ClInclude>
+    <ClInclude Include="include\Catalyst\ScriptAttributes.h">
+      <Filter>include\Catalyst</Filter>
+    </ClInclude>
     <ClInclude Include="include\Catalyst\Time.h">
       <Filter>include\Catalyst</Filter>
     </ClInclude>
@@ -146,6 +164,24 @@
     </ClInclude>
     <ClInclude Include="include\Log.h">
       <Filter>include</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Asset\AssetManager.h">
+      <Filter>src\Asset</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Asset\AssetRegistry.h">
+      <Filter>src\Asset</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Asset\AssetTypes.h">
+      <Filter>src\Asset</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Asset\EditorAssetManager.h">
+      <Filter>src\Asset</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Asset\MaterialFile.h">
+      <Filter>src\Asset</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Asset\ModelImporter.h">
+      <Filter>src\Asset</Filter>
     </ClInclude>
     <ClInclude Include="src\Core\Application.h">
       <Filter>src\Core</Filter>
@@ -167,6 +203,9 @@
     </ClInclude>
     <ClInclude Include="src\Core\Input\InputState.h">
       <Filter>src\Core\Input</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Core\JobSystem.h">
+      <Filter>src\Core</Filter>
     </ClInclude>
     <ClInclude Include="src\Core\Layer.h">
       <Filter>src\Core</Filter>
@@ -207,11 +246,17 @@
     <ClInclude Include="src\Math\MathInterop.h">
       <Filter>src\Math</Filter>
     </ClInclude>
+    <ClInclude Include="src\Platform\FileWatcher.h">
+      <Filter>src\Platform</Filter>
+    </ClInclude>
     <ClInclude Include="src\Platform\ProcessMemory.h">
       <Filter>src\Platform</Filter>
     </ClInclude>
     <ClInclude Include="src\Platform\Window.h">
       <Filter>src\Platform</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Reflection\BuiltinTypes.h">
+      <Filter>src\Reflection</Filter>
     </ClInclude>
     <ClInclude Include="src\Renderer\DebugDraw.h">
       <Filter>src\Renderer</Filter>
@@ -219,16 +264,13 @@
     <ClInclude Include="src\Renderer\FlyCamera.h">
       <Filter>src\Renderer</Filter>
     </ClInclude>
+    <ClInclude Include="src\Renderer\GpuMaterial.h">
+      <Filter>src\Renderer</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Renderer\GpuMesh.h">
+      <Filter>src\Renderer</Filter>
+    </ClInclude>
     <ClInclude Include="src\Renderer\Image.h">
-      <Filter>src\Renderer</Filter>
-    </ClInclude>
-    <ClInclude Include="src\Renderer\Material.h">
-      <Filter>src\Renderer</Filter>
-    </ClInclude>
-    <ClInclude Include="src\Renderer\Mesh.h">
-      <Filter>src\Renderer</Filter>
-    </ClInclude>
-    <ClInclude Include="src\Renderer\Model.h">
       <Filter>src\Renderer</Filter>
     </ClInclude>
     <ClInclude Include="src\Renderer\ModelLoader.h">
@@ -306,6 +348,12 @@
     <ClInclude Include="src\Scene\SceneHost.h">
       <Filter>src\Scene</Filter>
     </ClInclude>
+    <ClInclude Include="src\Serialization\SceneSerializer.h">
+      <Filter>src\Serialization</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Serialization\Yaml.h">
+      <Filter>src\Serialization</Filter>
+    </ClInclude>
     <ClInclude Include="src\UI\DebugPanels.h">
       <Filter>src\UI</Filter>
     </ClInclude>
@@ -318,6 +366,24 @@
     <ClInclude Include="src\UI\ImGuiTextures.h">
       <Filter>src\UI</Filter>
     </ClInclude>
+    <ClCompile Include="src\Asset\AssetHandles.cpp">
+      <Filter>src\Asset</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Asset\AssetRegistry.cpp">
+      <Filter>src\Asset</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Asset\AssetTypes.cpp">
+      <Filter>src\Asset</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Asset\EditorAssetManager.cpp">
+      <Filter>src\Asset</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Asset\MaterialFile.cpp">
+      <Filter>src\Asset</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Asset\ModelImporter.cpp">
+      <Filter>src\Asset</Filter>
+    </ClCompile>
     <ClCompile Include="src\Core\Application.cpp">
       <Filter>src\Core</Filter>
     </ClCompile>
@@ -335,6 +401,9 @@
     </ClCompile>
     <ClCompile Include="src\Core\Input\InputState.cpp">
       <Filter>src\Core\Input</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Core\JobSystem.cpp">
+      <Filter>src\Core</Filter>
     </ClCompile>
     <ClCompile Include="src\Core\LayerStack.cpp">
       <Filter>src\Core</Filter>
@@ -360,11 +429,20 @@
     <ClCompile Include="src\Math\Quaternion.cpp">
       <Filter>src\Math</Filter>
     </ClCompile>
+    <ClCompile Include="src\Platform\FileWatcher.cpp">
+      <Filter>src\Platform</Filter>
+    </ClCompile>
     <ClCompile Include="src\Platform\ProcessMemory.cpp">
       <Filter>src\Platform</Filter>
     </ClCompile>
     <ClCompile Include="src\Platform\Window.cpp">
       <Filter>src\Platform</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Reflection\BuiltinTypes.cpp">
+      <Filter>src\Reflection</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Reflection\TypeRegistry.cpp">
+      <Filter>src\Reflection</Filter>
     </ClCompile>
     <ClCompile Include="src\Renderer\DebugDraw.cpp">
       <Filter>src\Renderer</Filter>
@@ -372,16 +450,13 @@
     <ClCompile Include="src\Renderer\FlyCamera.cpp">
       <Filter>src\Renderer</Filter>
     </ClCompile>
+    <ClCompile Include="src\Renderer\GpuMaterial.cpp">
+      <Filter>src\Renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Renderer\GpuMesh.cpp">
+      <Filter>src\Renderer</Filter>
+    </ClCompile>
     <ClCompile Include="src\Renderer\Image.cpp">
-      <Filter>src\Renderer</Filter>
-    </ClCompile>
-    <ClCompile Include="src\Renderer\Material.cpp">
-      <Filter>src\Renderer</Filter>
-    </ClCompile>
-    <ClCompile Include="src\Renderer\Mesh.cpp">
-      <Filter>src\Renderer</Filter>
-    </ClCompile>
-    <ClCompile Include="src\Renderer\Model.cpp">
       <Filter>src\Renderer</Filter>
     </ClCompile>
     <ClCompile Include="src\Renderer\ModelLoader.cpp">
@@ -450,6 +525,12 @@
     <ClCompile Include="src\Scene\TransformSystem.cpp">
       <Filter>src\Scene</Filter>
     </ClCompile>
+    <ClCompile Include="src\Serialization\SceneSerializer.cpp">
+      <Filter>src\Serialization</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Serialization\Yaml.cpp">
+      <Filter>src\Serialization</Filter>
+    </ClCompile>
     <ClCompile Include="src\UI\DebugPanels.cpp">
       <Filter>src\UI</Filter>
     </ClCompile>
@@ -514,6 +595,96 @@
       <Filter>third_party</Filter>
     </ClCompile>
     <ClCompile Include="..\third_party\src\volk\volk.c">
+      <Filter>third_party</Filter>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\binary.cpp">
+      <Filter>third_party</Filter>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\convert.cpp">
+      <Filter>third_party</Filter>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\depthguard.cpp">
+      <Filter>third_party</Filter>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\directives.cpp">
+      <Filter>third_party</Filter>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\emit.cpp">
+      <Filter>third_party</Filter>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\emitfromevents.cpp">
+      <Filter>third_party</Filter>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\emitter.cpp">
+      <Filter>third_party</Filter>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\emitterstate.cpp">
+      <Filter>third_party</Filter>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\emitterutils.cpp">
+      <Filter>third_party</Filter>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\exceptions.cpp">
+      <Filter>third_party</Filter>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\exp.cpp">
+      <Filter>third_party</Filter>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\fptostring.cpp">
+      <Filter>third_party</Filter>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\memory.cpp">
+      <Filter>third_party</Filter>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\node.cpp">
+      <Filter>third_party</Filter>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\node_data.cpp">
+      <Filter>third_party</Filter>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\nodebuilder.cpp">
+      <Filter>third_party</Filter>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\nodeevents.cpp">
+      <Filter>third_party</Filter>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\null.cpp">
+      <Filter>third_party</Filter>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\ostream_wrapper.cpp">
+      <Filter>third_party</Filter>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\parse.cpp">
+      <Filter>third_party</Filter>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\parser.cpp">
+      <Filter>third_party</Filter>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\regex_yaml.cpp">
+      <Filter>third_party</Filter>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\scanner.cpp">
+      <Filter>third_party</Filter>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\scanscalar.cpp">
+      <Filter>third_party</Filter>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\scantag.cpp">
+      <Filter>third_party</Filter>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\scantoken.cpp">
+      <Filter>third_party</Filter>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\simplekey.cpp">
+      <Filter>third_party</Filter>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\singledocparser.cpp">
+      <Filter>third_party</Filter>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\stream.cpp">
+      <Filter>third_party</Filter>
+    </ClCompile>
+    <ClCompile Include="..\third_party\src\yaml-cpp\tag.cpp">
       <Filter>third_party</Filter>
     </ClCompile>
     <None Include="..\build\Catalyst.Common.props">

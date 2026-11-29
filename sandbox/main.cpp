@@ -15,6 +15,8 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv) {
 	//specification.commandLineArgs = { argc, argv };
 	// project:// = sandbox klasörü (assets/, Library/ShaderCache, imgui.ini); exe nereden çalıştırılırsa çalıştırılsın.
 	specification.projectDirectory = CATALYST_SANDBOX_PROJECT_DIR;
+	// Asset'ler (texture, materyal, model, sahne; .meta'larıyla): sandbox/assets.
+	specification.assetDirectory = "assets";
 	// Komut satırı: --rhi=opengl|vulkan (başlangıç grafik API'si), --render-tests [--update-references],
 	// --api-switch-test=N.
 	specification.commandLineArgs = { argc, argv };

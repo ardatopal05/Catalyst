@@ -1,9 +1,10 @@
 #include "UI/DebugPanels.h"
+#include "Asset/AssetManager.h"
 #include "Core/Application.h"
 #include "Core/Log/Log.h"
 #include "Core/Time.h"
 #include "Catalyst/Scene/Scene.h"
-#include "Renderer/Mesh.h"
+#include "Renderer/GpuMesh.h"
 #include "Renderer/SceneRenderer.h"
 #include "RHI/RHIDevice.h"
 #include "Scene/SceneHost.h"
@@ -349,8 +350,22 @@ void SceneHierarchyPanel::drawInspector(Entity entity) {
 	}
 	if (MeshRenderer* renderer = entity.getComponent<MeshRenderer>(); renderer && ImGui::CollapsingHeader("MeshRenderer", ImGuiTreeNodeFlags_DefaultOpen)) {
 		ImGui::Checkbox("Çiz", &renderer->enabled);
-		if (renderer->mesh)
-			ImGui::TextDisabled("%u üçgen, %zu parça, %zu materyal", renderer->mesh->indexCount / 3, renderer->mesh->submeshes.size(), renderer->materials.size());
+		AssetManager& assets = Application::get().getAssetManager();
+		const GpuMesh* mesh = renderer->mesh.getID().isValid() ? assets.getMesh(renderer->mesh.getID()) : nullptr;
+		ImGui::Text("Mesh: %s", renderer->mesh.isValid() ? renderer->mesh.getName().c_str() : "(yok)");
+		if (mesh)
+			ImGui::TextDisabled("%u üçgen, %zu parça", mesh->indexCount / 3, mesh->submeshes.size());
+		else if (renderer->mesh.getID().isValid())
+			ImGui::TextDisabled(assets.isLoading(renderer->mesh.getID()) ? "yükleniyor..." : "bulunamadı");
+		for (size_t i = 0; i < renderer->materials.size(); ++i) {
+			const Material& material = renderer->materials[i];
+			ImGui::PushID(static_cast<int>(i));
+			if (ImGui::TreeNode("##material", "Materyal %zu: %s", i, material.isValid() ? material.getName().c_str() : "(varsayılan)")) {
+				drawMaterialEditor(assets, material.getID());
+				ImGui::TreePop();
+			}
+			ImGui::PopID();
+		}
 	}
 	// Behaviour'lar
 	const entt::registry& registry = SceneHost::getRegistry(*entity.getScene());
@@ -368,4 +383,68 @@ void SceneHierarchyPanel::drawInspector(Entity entity) {
 		}
 	}
 	ImGui::PopID();
+}
+
+// --- Materyal ---
+
+void UI::drawMaterialEditor(AssetManager& assets, UUID material) {
+	const MaterialDefinition* current = material.isValid() ? assets.getMaterialDefinition(material) : nullptr;
+	const MaterialLayout* layout = current ? assets.getMaterialLayout(material) : nullptr;
+	if (!current || !layout) {
+		ImGui::TextDisabled(material.isValid() && assets.isLoading(material) ? "yükleniyor..." : "materyal yok");
+		return;
+	}
+	MaterialDefinition definition = *current;
+	bool changed = false;
+
+	// Parametreler shader'dan (reflection) gelir: shader'a eklenen bir parametre burada kendiliğinden görünür.
+	for (const MaterialParameterInfo& parameter : layout->parameters) {
+		const auto it = definition.parameters.find(parameter.name);
+		Vector4 value = it != definition.parameters.end() ? it->second : parameter.defaultValue;
+		bool edited = false;
+		const char* name = parameter.name.c_str();
+		switch (parameter.type) {
+		case MaterialParameterType::Float: edited = ImGui::DragFloat(name, &value.x, 0.01f); break;
+		case MaterialParameterType::Float2: edited = ImGui::DragFloat2(name, &value.x, 0.01f); break;
+		case MaterialParameterType::Float3: edited = ImGui::DragFloat3(name, &value.x, 0.01f); break;
+		case MaterialParameterType::Float4: edited = ImGui::DragFloat4(name, &value.x, 0.01f); break;
+		case MaterialParameterType::Color3: edited = ImGui::ColorEdit3(name, &value.x); break;
+		case MaterialParameterType::Color4: edited = ImGui::ColorEdit4(name, &value.x); break;
+		case MaterialParameterType::Int:
+		case MaterialParameterType::UInt: {
+			int integer = static_cast<int>(value.x);
+			edited = ImGui::DragInt(name, &integer);
+			value.x = static_cast<float>(integer);
+			break;
+		}
+		}
+		if (edited) {
+			definition.parameters[parameter.name] = value;
+			changed = true;
+		}
+	}
+	for (const MaterialTextureInfo& slot : layout->textures) {
+		const auto it = definition.textures.find(slot.name);
+		const AssetMetadata* texture = it != definition.textures.end() ? assets.getMetadata(it->second) : nullptr;
+		ImGui::Text("%s: %s", slot.name.c_str(), texture ? texture->name.c_str() : (it != definition.textures.end() ? "(bulunamadı)" : "-"));
+	}
+	int alphaMode = static_cast<int>(definition.alphaMode);
+	if (ImGui::Combo("Alfa", &alphaMode, "Opaque\0Mask\0Blend\0")) {
+		definition.alphaMode = static_cast<AlphaMode>(alphaMode);
+		changed = true;
+	}
+	changed |= ImGui::Checkbox("Çift taraflı", &definition.doubleSided);
+	if (changed)
+		assets.setMaterialDefinition(material, definition);
+
+	const AssetMetadata* metadata = assets.getMetadata(material);
+	if (metadata && metadata->hasFile() && !metadata->parent.isValid()) {
+		if (ImGui::SmallButton("Kaydet"))
+			assets.saveMaterial(material);
+		ImGui::SameLine();
+		ImGui::TextDisabled("%s", metadata->path.c_str());
+	}
+	else if (metadata) {
+		ImGui::TextDisabled(metadata->builtin ? "motorun hazır materyali" : (metadata->parent.isValid() ? "modelin parçası (kaydedilmez)" : "kodda oluşturuldu (kaydedilmez)"));
+	}
 }

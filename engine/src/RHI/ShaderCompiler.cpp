@@ -110,6 +110,22 @@ namespace {
 		return true;
 	}
 
+	ShaderValueType classifyMember(const spirv_cross::SPIRType& type) {
+		if (!type.array.empty() || type.basetype == spirv_cross::SPIRType::Struct)
+			return ShaderValueType::Unknown;
+		if (type.columns == 4 && type.vecsize == 4 && type.basetype == spirv_cross::SPIRType::Float)
+			return ShaderValueType::Float4x4;
+		if (type.columns != 1 || type.vecsize < 1 || type.vecsize > 4)
+			return ShaderValueType::Unknown;
+		const uint32_t component = type.vecsize - 1;
+		switch (type.basetype) {
+		case spirv_cross::SPIRType::Float: return static_cast<ShaderValueType>(static_cast<uint32_t>(ShaderValueType::Float) + component);
+		case spirv_cross::SPIRType::Int: return static_cast<ShaderValueType>(static_cast<uint32_t>(ShaderValueType::Int) + component);
+		case spirv_cross::SPIRType::UInt: return static_cast<ShaderValueType>(static_cast<uint32_t>(ShaderValueType::UInt) + component);
+		default: return ShaderValueType::Unknown;
+		}
+	}
+
 	void mergeUniformBuffer(ShaderReflection& reflection, UniformBufferReflection ubo) {
 		for (auto& existing : reflection.uniformBuffers) {
 			if (existing.set == ubo.set && existing.binding == ubo.binding) {
@@ -313,9 +329,17 @@ ShaderCompileResult ShaderCompiler::compile(const std::filesystem::path& sourceP
 				uint32_t set = 0, binding = 0;
 				if (!resolveRegister(ubo, SpirvBindingShift::UniformBuffer, MaxUniformBuffersPerSet, 'b', set, binding))
 					return result;
-				mergeUniformBuffer(result.shader.reflection, {
-					hlslName(ubo), set, binding,
-					static_cast<uint32_t>(glsl.get_declared_struct_size(glsl.get_type(ubo.base_type_id))), stage });
+				const spirv_cross::SPIRType& blockType = glsl.get_type(ubo.base_type_id);
+				UniformBufferReflection reflected{ hlslName(ubo), set, binding, static_cast<uint32_t>(glsl.get_declared_struct_size(blockType)), stage, {} };
+				for (uint32_t member = 0; member < static_cast<uint32_t>(blockType.member_types.size()); ++member) {
+					reflected.members.push_back({
+						glsl.get_member_name(blockType.self, member),
+						classifyMember(glsl.get_type(blockType.member_types[member])),
+						glsl.type_struct_member_offset(blockType, member),
+						static_cast<uint32_t>(glsl.get_declared_struct_member_size(blockType, member)),
+					});
+				}
+				mergeUniformBuffer(result.shader.reflection, std::move(reflected));
 
 				if (target == ShaderTarget::GLSL) {
 					glsl.unset_decoration(ubo.id, spv::DecorationDescriptorSet);
@@ -399,6 +423,9 @@ ShaderCompileResult ShaderCompiler::compile(const std::filesystem::path& sourceP
 		}
 		catch (const std::exception& e) {
 			result.errors += std::format("SPIRV-Cross hatası ({}, {}): {}\n", sourcePath.filename().string(), *entryPoint, e.what());
+			if (std::string_view(e.what()).find("cannot be expressed") != std::string_view::npos)
+				result.errors += "  Açıklama: bir cbuffer üyesi OpenGL'in (std140) hizalamasına uymuyor. float2 üyeler 8, float3/float4 üyeler 16 baytın "
+					"katında başlamalı: üyelerin sırasını değiştirin (ör. float3'ü bir float4'ün hemen ardına, tek float'ları sona koyun).\n";
 			return result;
 		}
 

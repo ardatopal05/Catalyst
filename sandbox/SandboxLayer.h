@@ -7,6 +7,7 @@
 #include <chrono>
 #include <memory>
 #include <optional>
+#include <string>
 
 // Motor geliştirme / test alanı; oyun kodu değil (oyun kodu scripts/ altındaki Behaviour'lar). Faz 7'deki editörün
 // küçük bir provası: düzenlenen sahne + Play'de onun kopyası (roadmap ilke 6), aynı frame'de iki görünüm:
@@ -28,7 +29,10 @@ private:
 	Catalyst::Scene& getActiveScene();
 	void setPlaying(bool playing);
 	void toggleStressTest();
-	void reloadModel(size_t index);
+	void changeModel(const char* path);
+	void saveScene();
+	void loadScene();
+	void rebuildScene();
 	void resetCamera();
 	void handleHotkeys(Catalyst::Application& app, Catalyst::RHI::Device& device);
 	void addSceneViewGizmos(Catalyst::Scene& scene);
@@ -41,7 +45,7 @@ private:
 	void drawSceneSettings();
 
 	std::unique_ptr<Catalyst::SceneRenderer> m_renderer;
-	DemoAssets m_assets;
+	std::string m_modelPath = Demo::Models[0].path;
 	std::unique_ptr<Catalyst::Scene> m_editScene;		// düzenlenen sahne (script'ler çalışmaz)
 	std::unique_ptr<Catalyst::Scene> m_runtimeScene;	// Play'deyken düzenlenen sahnenin kopyası
 	std::unique_ptr<Catalyst::Scene> m_stressScene;		// stres testi açıkken gösterilen sahne

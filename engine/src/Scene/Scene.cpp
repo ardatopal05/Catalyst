@@ -1,9 +1,12 @@
 #include "Catalyst/Scene/Scene.h"
+#include "Catalyst/Reflection.h"
 #include "Core/Log/EngineLog.h"
 #include "Core/Profiler.h"
 #include "Scene/ComponentRegistry.h"
 #include "Scene/SceneHost.h"
 
+#include <functional>
+#include <iterator>
 #include <unordered_map>
 
 using namespace Catalyst;
@@ -33,6 +36,8 @@ namespace {
 			if (type.has(source.registry, from))
 				type.copy(source.registry, from, destination.registry, to);
 		}
+		if (const UnresolvedDataComponent* unresolved = source.registry.try_get<UnresolvedDataComponent>(from))
+			destination.registry.emplace_or_replace<UnresolvedDataComponent>(to, *unresolved);
 		if (const ScriptComponent* scripts = source.registry.try_get<ScriptComponent>(from)) {
 			ScriptComponent copy;
 			for (const ScriptInstance& instance : scripts->scripts) {
@@ -48,6 +53,31 @@ namespace {
 			}
 			if (!copy.scripts.empty())
 				destination.registry.emplace<ScriptComponent>(to, std::move(copy));
+		}
+	}
+
+	// Bir entity'nin Behaviour'larındaki Entity alanlarını (ve Entity dizilerini) map'ler (reflection ile).
+	void remapEntityFields(SceneData& data, entt::entity entity, const std::function<Entity(const Entity&)>& map) {
+		ScriptComponent* scripts = data.registry.try_get<ScriptComponent>(entity);
+		if (!scripts)
+			return;
+		for (ScriptInstance& instance : scripts->scripts) {
+			const Reflection::TypeInfo* type = instance.behaviour ? Reflection::findType(instance.type->name) : nullptr;
+			if (!type)
+				continue;
+			for (const Reflection::FieldInfo& field : type->fields) {
+				void* address = field.getAddress(static_cast<Behaviour*>(instance.behaviour.get()));
+				if (field.kind == Reflection::FieldKind::Entity) {
+					Entity& reference = *static_cast<Entity*>(address);
+					reference = map(reference);
+				}
+				else if (field.kind == Reflection::FieldKind::Array && field.elementKind == Reflection::FieldKind::Entity) {
+					for (size_t i = 0, count = field.array.getSize(address); i < count; ++i) {
+						Entity& reference = *static_cast<Entity*>(field.array.getElement(address, i));
+						reference = map(reference);
+					}
+				}
+			}
 		}
 	}
 }
@@ -90,6 +120,16 @@ Entity Scene::createEntity(std::string_view name, Entity parent) {
 	return SceneHost::makeEntity(*this, entity);
 }
 
+Entity Scene::createPrimitive(PrimitiveType type, Entity parent) {
+	static constexpr const char* Names[] = { "Cube", "Sphere", "Capsule", "Plane", "Quad" };
+	const auto index = static_cast<size_t>(type);
+	const Entity entity = createEntity(index < std::size(Names) ? Names[index] : "Primitive", parent);
+	MeshRenderer& renderer = entity.addComponent<MeshRenderer>();
+	renderer.mesh = Mesh::primitive(type);
+	renderer.materials = { Material::defaultMaterial() };
+	return entity;
+}
+
 void Scene::destroy(Entity entity) {
 	if (!entity.isValid() || entity.m_scene != this)
 		return;
@@ -122,6 +162,16 @@ Entity Scene::instantiate(Entity original) {
 		const auto parent = mapping.find(sourceParent);
 		attachToParent(data, copy, source == subtree.front() ? sourceParent : (parent != mapping.end() ? parent->second : entt::null));
 		created.push_back(copy);
+	}
+
+	// Kopyaların script'leri asıl alt ağaçtaki bir entity'yi gösteriyorsa kopyasını göstersin (Unity'deki Instantiate gibi).
+	for (const entt::entity entity : created) {
+		remapEntityFields(data, entity, [&](const Entity& reference) {
+			if (reference.getScene() != this || !reference.isValid())
+				return reference;
+			const auto it = mapping.find(SceneHost::getHandle(reference));
+			return it != mapping.end() ? SceneHost::makeEntity(*this, it->second) : reference;
+		});
 	}
 
 	// Oyun çalışıyorsa yeni Behaviour'lar hemen oluşturulur (Unity'deki Awake); onStart bir sonraki güncellemede.
@@ -204,6 +254,15 @@ std::vector<Entity> Scene::getEntitiesWithBehaviours() const {
 
 // --- SceneHost ---
 
+Entity SceneHost::createEntity(Scene& scene, UUID id, std::string_view name, Entity parent) {
+	SceneData& data = *scene.m_data;
+	if (!id.isValid() || data.entitiesByID.contains(id))
+		return {};
+	const entt::entity entity = createEntityRecord(data, id, name);
+	attachToParent(data, entity, parent.isValid() && parent.getScene() == &scene ? getHandle(parent) : entt::null);
+	return makeEntity(scene, entity);
+}
+
 void SceneHost::bindTransform(Transform& transform, Scene& scene, entt::entity entity) {
 	transform.m_scene = &scene;
 	transform.m_entity = static_cast<uint32_t>(entity);
@@ -234,6 +293,14 @@ std::unique_ptr<Scene> SceneHost::copy(const Scene& source) {
 		copyComponents(from, entity, to, copy);
 		const entt::entity parent = from.registry.get<RelationshipComponent>(entity).parent;
 		attachToParent(to, copy, parent != entt::null ? mapping.at(parent) : entt::null);
+	}
+	// Script'lerin Entity alanları kopyada kopya sahnedeki entity'yi göstersin (yoksa Play kopyası düzenlenen sahneyi değiştirirdi).
+	for (const auto& [original, copy] : mapping) {
+		remapEntityFields(to, copy, [&](const Entity& reference) {
+			if (reference.getScene() != &source)
+				return reference;
+			return reference.isValid() ? result->findByID(reference.getID()) : Entity();
+		});
 	}
 	updateWorldTransforms(to);
 	return result;

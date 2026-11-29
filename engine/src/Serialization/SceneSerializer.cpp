@@ -1,0 +1,474 @@
+#include "Serialization/SceneSerializer.h"
+#include "Catalyst/Scene/Scene.h"
+#include "Catalyst/Scene/Transform.h"
+#include "Core/Log/EngineLog.h"
+#include "Core/Profiler.h"
+#include "Scene/ComponentRegistry.h"
+#include "Scene/SceneHost.h"
+#include "Serialization/Yaml.h"
+
+#include <format>
+#include <fstream>
+#include <map>
+#include <mutex>
+#include <sstream>
+#include <vector>
+
+using namespace Catalyst;
+using namespace Catalyst::Reflection;
+
+namespace {
+	constexpr const char* VersionKey = "_version";
+
+	struct MigrationRegistry {
+		std::mutex mutex;
+		std::map<std::string, std::vector<SceneSerializer::Migration>, std::less<>> migrations;
+	};
+
+	MigrationRegistry& migrations() {
+		static MigrationRegistry registry;
+		return registry;
+	}
+
+	// --- Tek bir değer (alan ya da dizi elemanı) ---
+
+	UUID assetID(FieldKind kind, const void* value) {
+		switch (kind) {
+		case FieldKind::Texture: return static_cast<const Texture*>(value)->getID();
+		case FieldKind::Mesh: return static_cast<const Mesh*>(value)->getID();
+		case FieldKind::Material: return static_cast<const Material*>(value)->getID();
+		default: return UUID::invalid();
+		}
+	}
+
+	int64_t readEnumValue(const void* value, size_t size) {
+		switch (size) {
+		case 1: return *static_cast<const int8_t*>(value);
+		case 2: return *static_cast<const int16_t*>(value);
+		case 4: return *static_cast<const int32_t*>(value);
+		default: return *static_cast<const int64_t*>(value);
+		}
+	}
+
+	void writeEnumValue(void* value, size_t size, int64_t number) {
+		switch (size) {
+		case 1: *static_cast<int8_t*>(value) = static_cast<int8_t>(number); break;
+		case 2: *static_cast<int16_t*>(value) = static_cast<int16_t>(number); break;
+		case 4: *static_cast<int32_t*>(value) = static_cast<int32_t>(number); break;
+		default: *static_cast<int64_t*>(value) = number; break;
+		}
+	}
+
+	void writeValue(YAML::Emitter& out, FieldKind kind, const void* value, size_t size, const std::string& enumName) {
+		switch (kind) {
+		case FieldKind::Bool: out << *static_cast<const bool*>(value); break;
+		case FieldKind::Int: out << *static_cast<const int32_t*>(value); break;
+		case FieldKind::UInt: out << *static_cast<const uint32_t*>(value); break;
+		case FieldKind::Int64: out << *static_cast<const int64_t*>(value); break;
+		case FieldKind::UInt64: out << *static_cast<const uint64_t*>(value); break;
+		case FieldKind::Float: out << *static_cast<const float*>(value); break;
+		case FieldKind::Double: out << *static_cast<const double*>(value); break;
+		case FieldKind::String: out << YAML::DoubleQuoted << *static_cast<const std::string*>(value); break;
+		case FieldKind::Vector2: Yaml::write(out, *static_cast<const Vector2*>(value)); break;
+		case FieldKind::Vector3: Yaml::write(out, *static_cast<const Vector3*>(value)); break;
+		case FieldKind::Vector4: Yaml::write(out, *static_cast<const Vector4*>(value)); break;
+		case FieldKind::Quaternion: Yaml::write(out, *static_cast<const Quaternion*>(value)); break;
+		case FieldKind::Color: Yaml::write(out, *static_cast<const Color*>(value)); break;
+		case FieldKind::UUID: Yaml::write(out, *static_cast<const UUID*>(value)); break;
+		case FieldKind::Enum: {
+			const int64_t number = readEnumValue(value, size);
+			const EnumInfo* info = findEnum(enumName);
+			const EnumValue* entry = info ? info->find(number) : nullptr;
+			if (entry)
+				out << entry->name;
+			else
+				out << number;
+			break;
+		}
+		case FieldKind::Entity: {
+			const Entity& entity = *static_cast<const Entity*>(value);
+			if (entity.isValid())
+				Yaml::write(out, entity.getID());
+			else
+				out << YAML::Null;
+			break;
+		}
+		case FieldKind::Texture:
+		case FieldKind::Mesh:
+		case FieldKind::Material: {
+			const UUID id = assetID(kind, value);
+			if (id.isValid())
+				Yaml::write(out, id);
+			else
+				out << YAML::Null;
+			break;
+		}
+		case FieldKind::Array:
+			out << YAML::Null;	// dizi içinde dizi yok
+			break;
+		}
+	}
+
+	bool isNull(const YAML::Node& node) {
+		return node.IsNull() || (node.IsScalar() && (node.Scalar().empty() || node.Scalar() == "~" || node.Scalar() == "null"));
+	}
+
+	void readValue(const YAML::Node& node, FieldKind kind, void* value, size_t size, const std::string& enumName, const Scene* scene) {
+		switch (kind) {
+		case FieldKind::Bool: Yaml::read(node, *static_cast<bool*>(value)); break;
+		case FieldKind::Int: {
+			int64_t number = 0;
+			if (Yaml::read(node, number))
+				*static_cast<int32_t*>(value) = static_cast<int32_t>(number);
+			break;
+		}
+		case FieldKind::UInt: {
+			uint64_t number = 0;
+			if (Yaml::read(node, number))
+				*static_cast<uint32_t*>(value) = static_cast<uint32_t>(number);
+			break;
+		}
+		case FieldKind::Int64: Yaml::read(node, *static_cast<int64_t*>(value)); break;
+		case FieldKind::UInt64: Yaml::read(node, *static_cast<uint64_t*>(value)); break;
+		case FieldKind::Float: Yaml::read(node, *static_cast<float*>(value)); break;
+		case FieldKind::Double: Yaml::read(node, *static_cast<double*>(value)); break;
+		case FieldKind::String: Yaml::read(node, *static_cast<std::string*>(value)); break;
+		case FieldKind::Vector2: Yaml::read(node, *static_cast<Vector2*>(value)); break;
+		case FieldKind::Vector3: Yaml::read(node, *static_cast<Vector3*>(value)); break;
+		case FieldKind::Vector4: Yaml::read(node, *static_cast<Vector4*>(value)); break;
+		case FieldKind::Quaternion: Yaml::read(node, *static_cast<Quaternion*>(value)); break;
+		case FieldKind::Color: Yaml::read(node, *static_cast<Color*>(value)); break;
+		case FieldKind::UUID: Yaml::read(node, *static_cast<UUID*>(value)); break;
+		case FieldKind::Enum: {
+			std::string name;
+			int64_t number = 0;
+			const EnumInfo* info = findEnum(enumName);
+			if (Yaml::read(node, name) && info && info->find(name))
+				writeEnumValue(value, size, info->find(name)->value);
+			else if (Yaml::read(node, number))
+				writeEnumValue(value, size, number);
+			break;
+		}
+		case FieldKind::Entity: {
+			Entity& entity = *static_cast<Entity*>(value);
+			UUID id = UUID::invalid();
+			entity = !isNull(node) && Yaml::read(node, id) && scene ? scene->findByID(id) : Entity();
+			break;
+		}
+		case FieldKind::Texture:
+		case FieldKind::Mesh:
+		case FieldKind::Material: {
+			UUID id = UUID::invalid();
+			if (!isNull(node))
+				Yaml::read(node, id);
+			if (kind == FieldKind::Texture)
+				*static_cast<Texture*>(value) = Texture(id);
+			else if (kind == FieldKind::Mesh)
+				*static_cast<Mesh*>(value) = Mesh(id);
+			else
+				*static_cast<Material*>(value) = Material(id);
+			break;
+		}
+		case FieldKind::Array:
+			break;
+		}
+	}
+
+	// Kayıtlı yükseltmeleri sırayla uygular (dosyadaki sürümden güncel sürüme).
+	void migrate(YAML::Node& data, std::string_view typeName, uint32_t fileVersion, uint32_t currentVersion) {
+		if (fileVersion >= currentVersion)
+			return;
+		std::vector<SceneSerializer::Migration> steps;
+		{
+			MigrationRegistry& registry = migrations();
+			std::lock_guard lock(registry.mutex);
+			if (const auto it = registry.migrations.find(typeName); it != registry.migrations.end())
+				steps = it->second;
+		}
+		for (uint32_t version = fileVersion; version < currentVersion; ++version) {
+			for (const SceneSerializer::Migration& step : steps)
+				step(data, version);
+		}
+	}
+
+	uint32_t readVersion(const YAML::Node& node) {
+		int64_t version = 1;
+		if (node.IsMap() && node[VersionKey])
+			Yaml::read(node[VersionKey], version);
+		return static_cast<uint32_t>(version > 0 ? version : 1);
+	}
+
+	void writeEntity(YAML::Emitter& out, const Scene& scene, Entity entity) {
+		const entt::registry& registry = SceneHost::getRegistry(scene);
+		const entt::entity handle = SceneHost::getHandle(entity);
+		out << YAML::BeginMap;
+		out << YAML::Key << "id" << YAML::Value;
+		Yaml::write(out, entity.getID());
+		out << YAML::Key << "name" << YAML::Value << YAML::DoubleQuoted << entity.getName();
+		out << YAML::Key << "tag" << YAML::Value << YAML::DoubleQuoted << entity.getTag();
+		out << YAML::Key << "active" << YAML::Value << entity.isActive();
+		if (const Entity parent = entity.getParent()) {
+			out << YAML::Key << "parent" << YAML::Value;
+			Yaml::write(out, parent.getID());
+		}
+
+		// Bileşenler (kayıt defteri sırasıyla; dosyalar arası fark sıradan doğmasın)
+		out << YAML::Key << "components" << YAML::Value << YAML::BeginMap;
+		for (const ComponentType& component : ComponentRegistry::getBuiltinTypes()) {
+			if (!component.has(registry, handle))
+				continue;
+			const TypeInfo* type = findType(component.name);
+			if (!type)
+				continue;
+			out << YAML::Key << std::string(component.name) << YAML::Value;
+			ReflectionSerializer::write(out, *type, component.get(const_cast<entt::registry&>(registry), handle));
+		}
+		const UnresolvedDataComponent* unresolved = registry.try_get<UnresolvedDataComponent>(handle);
+		if (unresolved) {
+			for (const auto& [name, yaml] : unresolved->components) {
+				if (const std::optional<YAML::Node> data = Yaml::loadString(yaml))
+					out << YAML::Key << name << YAML::Value << *data;
+			}
+		}
+		out << YAML::EndMap;
+
+		// Behaviour'lar (eklenme sırasıyla)
+		const ScriptComponent* scripts = registry.try_get<ScriptComponent>(handle);
+		const bool hasScripts = (scripts && !scripts->scripts.empty()) || (unresolved && !unresolved->behaviours.empty());
+		if (hasScripts) {
+			out << YAML::Key << "behaviours" << YAML::Value << YAML::BeginSeq;
+			if (scripts) {
+				for (const ScriptInstance& instance : scripts->scripts) {
+					if (instance.pendingRemoval || !instance.behaviour)
+						continue;
+					out << YAML::BeginMap;
+					out << YAML::Key << "type" << YAML::Value << instance.type->name;
+					out << YAML::Key << "enabled" << YAML::Value << instance.behaviour->isEnabled();
+					if (const TypeInfo* type = findType(instance.type->name); type && !type->fields.empty()) {
+						out << YAML::Key << "fields" << YAML::Value;
+						ReflectionSerializer::write(out, *type, instance.behaviour.get());
+					}
+					out << YAML::EndMap;
+				}
+			}
+			if (unresolved) {
+				for (const std::string& yaml : unresolved->behaviours) {
+					if (const std::optional<YAML::Node> data = Yaml::loadString(yaml))
+						out << *data;
+				}
+			}
+			out << YAML::EndSeq;
+		}
+		out << YAML::EndMap;
+	}
+}
+
+// --- ReflectionSerializer ---
+
+void ReflectionSerializer::write(YAML::Emitter& out, const TypeInfo& type, const void* object) {
+	out << YAML::BeginMap;
+	if (type.version > 1)
+		out << YAML::Key << VersionKey << YAML::Value << type.version;
+	for (const FieldInfo& field : type.fields) {
+		out << YAML::Key << field.name << YAML::Value;
+		const void* value = field.getAddress(object);
+		if (field.kind == FieldKind::Array) {
+			const size_t count = field.array.getSize(value);
+			const bool flow = field.elementKind != FieldKind::String;
+			if (flow)
+				out << YAML::Flow;
+			out << YAML::BeginSeq;
+			for (size_t i = 0; i < count; ++i)
+				writeValue(out, field.elementKind, field.array.getElementConst(value, i), field.elementSize, field.enumName);
+			out << YAML::EndSeq;
+		}
+		else {
+			writeValue(out, field.kind, value, field.size, field.enumName);
+		}
+	}
+	out << YAML::EndMap;
+}
+
+void ReflectionSerializer::read(const YAML::Node& node, const TypeInfo& type, void* object, const Scene* scene) {
+	if (!node.IsMap())
+		return;
+	YAML::Node data = YAML::Clone(node);
+	migrate(data, type.name, readVersion(data), type.version);
+	for (const FieldInfo& field : type.fields) {
+		const YAML::Node value = data[field.name];
+		if (!value)
+			continue;
+		void* address = field.getAddress(object);
+		if (field.kind == FieldKind::Array) {
+			if (!value.IsSequence())
+				continue;
+			field.array.resize(address, value.size());
+			for (size_t i = 0; i < value.size(); ++i)
+				readValue(value[i], field.elementKind, field.array.getElement(address, i), field.elementSize, field.enumName, scene);
+		}
+		else {
+			readValue(value, field.kind, address, field.size, field.enumName, scene);
+		}
+	}
+}
+
+// --- SceneSerializer ---
+
+void SceneSerializer::registerMigration(std::string_view typeName, Migration migration) {
+	MigrationRegistry& registry = migrations();
+	std::lock_guard lock(registry.mutex);
+	registry.migrations[std::string(typeName)].push_back(std::move(migration));
+}
+
+std::string SceneSerializer::serialize(const Scene& scene) {
+	CATALYST_PROFILE_FUNCTION();
+	YAML::Emitter out;
+	out << YAML::Comment("Catalyst sahnesi");
+	out << YAML::BeginMap;
+	out << YAML::Key << "formatVersion" << YAML::Value << FormatVersion;
+	out << YAML::Key << "name" << YAML::Value << YAML::DoubleQuoted << scene.getName();
+	if (const TypeInfo* environment = findType("Environment")) {
+		out << YAML::Key << "environment" << YAML::Value;
+		ReflectionSerializer::write(out, *environment, &scene.getEnvironment());
+	}
+	out << YAML::Key << "entities" << YAML::Value << YAML::BeginSeq;
+	// Hiyerarşi sırasıyla (önce parent): yüklerken parent hep önce oluşur, kardeş sırası korunur.
+	std::vector<Entity> stack;
+	const std::vector<Entity> roots = scene.getRootEntities();
+	stack.assign(roots.rbegin(), roots.rend());
+	while (!stack.empty()) {
+		const Entity entity = stack.back();
+		stack.pop_back();
+		writeEntity(out, scene, entity);
+		const std::vector<Entity> children = entity.getChildren();
+		stack.insert(stack.end(), children.rbegin(), children.rend());
+	}
+	out << YAML::EndSeq;
+	out << YAML::EndMap;
+	return out.c_str();
+}
+
+bool SceneSerializer::deserialize(Scene& scene, std::string_view text, std::string* error) {
+	CATALYST_PROFILE_FUNCTION();
+	const std::optional<YAML::Node> root = Yaml::loadString(text, error);
+	if (!root)
+		return false;
+	if (!root->IsMap()) {
+		if (error)
+			*error = "sahne dosyası bir YAML map'i değil";
+		return false;
+	}
+	int64_t version = 0;
+	Yaml::readKey(*root, "formatVersion", version);
+	if (version > FormatVersion) {
+		if (error)
+			*error = std::format("sahne dosyası daha yeni bir sürümle kaydedilmiş ({} > {})", version, FormatVersion);
+		return false;
+	}
+	std::string name;
+	if (Yaml::readKey(*root, "name", name))
+		scene.setName(name);
+	if (const TypeInfo* environment = findType("Environment"); environment && (*root)["environment"])
+		ReflectionSerializer::read((*root)["environment"], *environment, &scene.getEnvironment(), &scene);
+
+	const YAML::Node entities = (*root)["entities"];
+	if (!entities)
+		return true;
+	if (!entities.IsSequence()) {
+		if (error)
+			*error = "'entities' bir liste değil";
+		return false;
+	}
+
+	// 1) Entity'ler ve hiyerarşi: bileşenlerdeki entity referansları ikinci adımda bulunabilsin.
+	std::vector<std::pair<Entity, YAML::Node>> created;
+	created.reserve(entities.size());
+	for (const YAML::Node& node : entities) {
+		UUID id = UUID::invalid();
+		std::string entityName = "Entity";
+		if (!Yaml::readKey(node, "id", id) || !id.isValid()) {
+			CATALYST_CORE_WARN("Sahne dosyası: kimliği olmayan bir entity atlandı.");
+			continue;
+		}
+		Yaml::readKey(node, "name", entityName);
+		UUID parentID = UUID::invalid();
+		Entity parent;
+		if (Yaml::readKey(node, "parent", parentID) && parentID.isValid()) {
+			parent = scene.findByID(parentID);
+			if (!parent)
+				CATALYST_CORE_WARN("Sahne dosyası: '{0}' entity'sinin parent'ı bulunamadı; kök olarak eklendi.", entityName);
+		}
+		const Entity entity = SceneHost::createEntity(scene, id, entityName, parent);
+		if (!entity) {
+			CATALYST_CORE_WARN("Sahne dosyası: '{0}' kimliği iki kez kullanılmış; ikincisi atlandı.", entityName);
+			continue;
+		}
+		std::string tag;
+		bool active = true;
+		if (Yaml::readKey(node, "tag", tag))
+			entity.setTag(tag);
+		if (Yaml::readKey(node, "active", active))
+			entity.setActive(active);
+		created.emplace_back(entity, node);
+	}
+
+	// 2) Bileşenler ve Behaviour'lar
+	entt::registry& registry = SceneHost::getRegistry(scene);
+	for (const auto& [entity, node] : created) {
+		const entt::entity handle = SceneHost::getHandle(entity);
+		if (const YAML::Node components = node["components"]; components && components.IsMap()) {
+			for (const auto& entry : components) {
+				std::string typeName;
+				if (!Yaml::read(entry.first, typeName))
+					continue;
+				const ComponentType* component = ComponentRegistry::find(typeName);
+				const TypeInfo* type = findType(typeName);
+				if (!component || !type) {
+					CATALYST_CORE_WARN("Sahne dosyası: '{0}' üzerindeki '{1}' bileşeni bilinmiyor; verisi korunuyor.", entity.getName(), typeName);
+					registry.get_or_emplace<UnresolvedDataComponent>(handle).components.emplace_back(typeName, YAML::Dump(entry.second));
+					continue;
+				}
+				ReflectionSerializer::read(entry.second, *type, component->add(registry, handle), &scene);
+			}
+		}
+		if (const YAML::Node behaviours = node["behaviours"]; behaviours && behaviours.IsSequence()) {
+			for (const YAML::Node& script : behaviours) {
+				std::string typeName;
+				Yaml::readKey(script, "type", typeName);
+				const Detail::BehaviourType* behaviourType = ComponentRegistry::findBehaviourType(typeName);
+				if (!behaviourType) {
+					CATALYST_CORE_WARN("Sahne dosyası: '{0}' üzerindeki '{1}' script'i bulunamadı (adı değişmiş ya da derlenmemiş olabilir); verisi korunuyor.",
+						entity.getName(), typeName);
+					registry.get_or_emplace<UnresolvedDataComponent>(handle).behaviours.push_back(YAML::Dump(script));
+					continue;
+				}
+				Behaviour& behaviour = SceneHost::addBehaviour(entity, *behaviourType);
+				bool enabled = true;
+				if (Yaml::readKey(script, "enabled", enabled))
+					behaviour.setEnabled(enabled);
+				if (const TypeInfo* type = findType(typeName); type && script["fields"])
+					ReflectionSerializer::read(script["fields"], *type, &behaviour, &scene);
+			}
+		}
+	}
+	return true;
+}
+
+bool SceneSerializer::save(const Scene& scene, const std::filesystem::path& path, std::string* error) {
+	return Yaml::writeFile(path, serialize(scene), error);
+}
+
+std::unique_ptr<Scene> SceneSerializer::load(const std::filesystem::path& path, std::string* error) {
+	std::ifstream file(path, std::ios::binary);
+	if (!file) {
+		if (error)
+			*error = "dosya açılamadı";
+		return nullptr;
+	}
+	std::ostringstream text;
+	text << file.rdbuf();
+	auto scene = std::make_unique<Scene>(path.stem().string());
+	if (!deserialize(*scene, text.str(), error))
+		return nullptr;
+	return scene;
+}

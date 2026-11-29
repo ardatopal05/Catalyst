@@ -28,6 +28,11 @@ namespace Catalyst {
 		static void bindTransform(Transform& transform, Scene& scene, entt::entity entity);
 		static void bindBehaviour(Behaviour& behaviour, Scene& scene, entt::entity entity);
 
+		// Kimliği verilen entity (sahne dosyası yüklenirken). Kimlik sahnede varsa geçersiz entity döner.
+		static Entity createEntity(Scene& scene, UUID id, std::string_view name, Entity parent);
+		// Tipi isimle bilinen bir Behaviour ekler (sahne dosyası, ileride editör). Oyun çalışıyorsa onCreate çağrılır.
+		static Behaviour& addBehaviour(Entity entity, const Detail::BehaviourType& type) { return entity.addBehaviour(type); }
+
 		// Bütün entity'leri, bileşenleri, hiyerarşiyi ve UUID'leri koruyarak bağımsız bir kopya. Behaviour'lar
 		// kopyalanır (alanlarıyla) ama kopyada henüz hiçbiri başlamamıştır.
 		static std::unique_ptr<Scene> copy(const Scene& source);

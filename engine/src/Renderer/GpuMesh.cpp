@@ -1,4 +1,4 @@
-#include "Renderer/Mesh.h"
+#include "Renderer/GpuMesh.h"
 #include "Core/Log/EngineLog.h"
 #include "RHI/RHIDevice.h"
 
@@ -234,9 +234,9 @@ MeshData Primitives::capsule(float radius, float height, uint32_t segments, uint
 	return finish(std::move(mesh));
 }
 
-// --- Mesh (GPU) ---
+// --- GpuMesh (GPU) ---
 
-const RHI::VertexLayout& Mesh::getVertexLayout() {
+const RHI::VertexLayout& GpuMesh::getVertexLayout() {
 	static const RHI::VertexLayout layout = {
 		{ RHI::ShaderDataType::Float3, "POSITION" },
 		{ RHI::ShaderDataType::Float3, "NORMAL" },
@@ -246,8 +246,8 @@ const RHI::VertexLayout& Mesh::getVertexLayout() {
 	return layout;
 }
 
-Mesh Mesh::create(RHI::Device& device, const MeshData& data, const std::string& name, RHI::RecreatePolicy recreatePolicy) {
-	Mesh mesh;
+GpuMesh GpuMesh::create(RHI::Device& device, const MeshData& data, const std::string& name, RHI::RecreatePolicy recreatePolicy) {
+	GpuMesh mesh;
 	if (data.vertices.empty() || data.indices.empty()) {
 		CATALYST_CORE_ERROR("Mesh '{0}': boş veri.", name);
 		return mesh;
@@ -272,7 +272,7 @@ Mesh Mesh::create(RHI::Device& device, const MeshData& data, const std::string& 
 	return mesh;
 }
 
-bool Mesh::upload(RHI::Device& device, const MeshData& data) const {
+bool GpuMesh::upload(RHI::Device& device, const MeshData& data) const {
 	if (data.vertices.size() != vertexCount || data.indices.size() != indexCount)
 		return false;
 	device.updateBuffer(vertexBuffer, std::as_bytes(std::span(data.vertices)));
@@ -280,7 +280,7 @@ bool Mesh::upload(RHI::Device& device, const MeshData& data) const {
 	return true;
 }
 
-void Mesh::destroy(RHI::Device& device) {
+void GpuMesh::destroy(RHI::Device& device) {
 	device.destroyBuffer(vertexBuffer);
 	device.destroyBuffer(indexBuffer);
 	*this = {};

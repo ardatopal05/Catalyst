@@ -57,6 +57,8 @@
   <ItemDefinitionGroup>
     <ClCompile>
       <PreprocessorDefinitions>CATALYST_TEST_REPO_DIR="$(CatalystTestRepoDir)";%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <!-- Araçların test edilen kaynakları (ör. HeaderTool/HeaderParser.h) -->
+      <AdditionalIncludeDirectories>$(CatalystRoot)tools;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
@@ -64,10 +66,13 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="main.cpp" />
+    <ClCompile Include="Asset\AssetRegistryTests.cpp" />
+    <ClCompile Include="Asset\MaterialTests.cpp" />
     <ClCompile Include="Core\FileSystemTests.cpp" />
     <ClCompile Include="Core\FrameStatsTests.cpp" />
     <ClCompile Include="Core\HandleTests.cpp" />
     <ClCompile Include="Core\InputStateTests.cpp" />
+    <ClCompile Include="Core\JobSystemTests.cpp" />
     <ClCompile Include="Core\LayerStackTests.cpp" />
     <ClCompile Include="Core\LogBufferTests.cpp" />
     <ClCompile Include="Core\ResourcePoolTests.cpp" />
@@ -75,6 +80,7 @@
     <ClCompile Include="Events\EventTests.cpp" />
     <ClCompile Include="Math\MathTypesTests.cpp" />
     <ClCompile Include="Math\TransformTests.cpp" />
+    <ClCompile Include="Reflection\ReflectionTests.cpp" />
     <ClCompile Include="Renderer\CameraTests.cpp" />
     <ClCompile Include="Renderer\DebugDrawTests.cpp" />
     <ClCompile Include="Renderer\ImageTests.cpp" />
@@ -88,10 +94,13 @@
     <ClCompile Include="Scene\HierarchyTests.cpp" />
     <ClCompile Include="Scene\SceneCopyTests.cpp" />
     <ClCompile Include="Scene\SceneTests.cpp" />
+    <ClCompile Include="Serialization\SceneSerializerTests.cpp" />
+    <ClCompile Include="Tools\HeaderParserTests.cpp" />
     <ClCompile Include="UserApi\UserApiTests.cpp">
       <!-- Sızıntı kontrolü (roadmap ilke 12): yalnızca kullanıcı başlıklarıyla derlenir. -->
       <AdditionalIncludeDirectories>$(CatalystRoot)engine\include</AdditionalIncludeDirectories>
     </ClCompile>
+    <ClCompile Include="..\tools\HeaderTool\HeaderParser.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\engine\Catalyst.vcxproj">

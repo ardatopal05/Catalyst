@@ -8,6 +8,7 @@
 #include "Core/Profiler.h"
 
 #include <algorithm>
+#include <cwctype>
 #include <cstring>
 #include <format>
 
@@ -15,7 +16,6 @@ using namespace Catalyst;
 using namespace Catalyst::RHI;
 
 namespace {
-	constexpr auto HotReloadCheckInterval = std::chrono::milliseconds(500);
 
 	// Dosya o an yoksa (editör kaydederken silip yeniden yazıyorsa) exception yerine min() döner.
 	std::filesystem::file_time_type lastWriteTimeOrMin(const std::filesystem::path& path) {
@@ -436,12 +436,6 @@ CommandList& Device::beginFrame() {
 	m_commandList = &m_backend->beginFrame(getFrameIndex());
 	m_commandList->resetStats();
 	processDeferredDestroys(false);
-
-	const auto now = std::chrono::steady_clock::now();
-	if (now - m_lastHotReloadCheck >= HotReloadCheckInterval) {
-		m_lastHotReloadCheck = now;
-		checkShaderHotReload();
-	}
 	return *m_commandList;
 }
 
@@ -477,12 +471,27 @@ void Device::waitIdle() {
 		m_backend->waitIdle();
 }
 
-void Device::checkShaderHotReload() {
+std::vector<ShaderHandle> Device::onFilesChanged(std::span<const FileChange> changes) {
 	CATALYST_PROFILE_FUNCTION();
+	const auto key = [](const std::filesystem::path& path) {
+		std::wstring text = path.lexically_normal().native();
+		for (wchar_t& c : text)
+			c = static_cast<wchar_t>(std::towlower(c));
+		return text;
+	};
+	std::vector<std::wstring> changed;
+	for (const FileChange& change : changes) {
+		if (change.action == FileChange::Action::Modified || change.action == FileChange::Action::Added || change.action == FileChange::Action::Renamed)
+			changed.push_back(key(change.path));
+	}
 	std::vector<ShaderHandle> reloaded;
+	if (changed.empty())
+		return reloaded;
 	m_shaders.forEach([&](ShaderHandle handle, Shader& shader) {
+		if (std::find(changed.begin(), changed.end(), key(shader.sourcePath)) == changed.end())
+			return;
 		const auto writeTime = lastWriteTimeOrMin(shader.sourcePath);
-		// Dosya o an erişilemiyorsa (kaydetme sırasında) bir sonraki kontrolde tekrar bakılır.
+		// Aynı içerik için ikinci olay (editörler dosyayı birkaç adımda yazar) yeniden derletmesin.
 		if (writeTime == std::filesystem::file_time_type::min() || writeTime == shader.lastWriteTime)
 			return;
 		shader.lastWriteTime = writeTime;
@@ -497,9 +506,9 @@ void Device::checkShaderHotReload() {
 			CATALYST_CORE_ERROR("Shader yeniden derlenemedi, önceki sürüm kullanılmaya devam ediyor: {0}", name);
 		}
 	});
-
 	for (ShaderHandle shader : reloaded)
 		rebuildPipelinesUsing(shader);
+	return reloaded;
 }
 
 void Device::rebuildPipelinesUsing(ShaderHandle shader) {

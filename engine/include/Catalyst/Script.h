@@ -23,6 +23,10 @@
 #include "Catalyst/Math/Vector3.h"
 #include "Catalyst/Math/Vector4.h"
 
+// Asset'ler (Mesh, Material, Texture) ve script alanlarının özellikleri (CATALYST_RANGE...)
+#include "Catalyst/Asset.h"
+#include "Catalyst/ScriptAttributes.h"
+
 // Sahne ve bileşenler
 #include "Catalyst/Scene/Behaviour.h"
 #include "Catalyst/Scene/Camera.h"

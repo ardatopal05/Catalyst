@@ -87,7 +87,28 @@
     <ProjectReference Include="..\engine\Catalyst.vcxproj">
       <Project>{57a1fa62-836f-44ea-b5ae-218c1d779d90}</Project>
     </ProjectReference>
+    <!-- Yalnızca derleme sırası: script'lerin kayıt kodunu üreten araç önce derlensin. -->
+    <ProjectReference Include="..\tools\HeaderTool\HeaderTool.vcxproj">
+      <Project>{4e2b7c91-8d3a-4f6e-b15c-7a9d2e0f3c48}</Project>
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+      <LinkLibraryDependencies>false</LinkLibraryDependencies>
+    </ProjectReference>
   </ItemGroup>
+  <!-- Script'lerin alanları (roadmap 6.1): CatalystHeaderTool scripts/ altındaki başlıkları tarar ve public alanları kaydeden
+       kodu üretir; üretilen dosya oyun kodunun ortamında (yalnızca kullanıcı başlıkları) derlenir. Kullanıcı kayıt kodu yazmaz. -->
+  <PropertyGroup>
+    <CatalystScriptsDir>$(MSBuildProjectDirectory)\scripts</CatalystScriptsDir>
+    <CatalystScriptReflection>$(IntDir)Generated\ScriptReflection.generated.cpp</CatalystScriptReflection>
+    <CatalystHeaderTool>$(CatalystRoot)bin\$(Configuration)\HeaderTool\CatalystHeaderTool.exe</CatalystHeaderTool>
+  </PropertyGroup>
+  <Target Name="CatalystGenerateScriptReflection" BeforeTargets="ClCompile">
+    <Exec Command="&quot;$(CatalystHeaderTool)&quot; --output &quot;$(CatalystScriptReflection)&quot; &quot;$(CatalystScriptsDir)&quot;" />
+    <ItemGroup>
+      <ClCompile Include="$(CatalystScriptReflection)">
+        <AdditionalIncludeDirectories>$(CatalystRoot)engine\include;$(CatalystScriptsDir)</AdditionalIncludeDirectories>
+      </ClCompile>
+    </ItemGroup>
+  </Target>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>

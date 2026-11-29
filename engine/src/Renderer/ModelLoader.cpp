@@ -252,16 +252,18 @@ std::optional<ModelData> ModelLoader::loadGLTF(const std::filesystem::path& path
 		const std::filesystem::path baseDirectory = path.parent_path();
 		model.images.resize(data->images_count);
 		model.imageNames.resize(data->images_count);
+		model.encodedImages.resize(data->images_count);
 		std::vector<size_t> indices(data->images_count);
 		std::iota(indices.begin(), indices.end(), size_t{ 0 });
 		std::vector<std::string> errors(data->images_count);
 		std::for_each(std::execution::par, indices.begin(), indices.end(), [&](size_t i) {
 			const cgltf_image& image = data->images[i];
-			const std::vector<std::byte> bytes = readImageBytes(options, image, baseDirectory, errors[i]);
+			std::vector<std::byte> bytes = readImageBytes(options, image, baseDirectory, errors[i]);
 			if (bytes.empty())
 				return;
 			if (std::optional<Image> decoded = Image::loadFromMemory(bytes, &errors[i]))
 				model.images[i] = std::move(*decoded);
+			model.encodedImages[i] = std::move(bytes);	// import önbelleği için (Asset/ModelImporter)
 		});
 		for (size_t i = 0; i < data->images_count; ++i) {
 			model.imageNames[i] = data->images[i].name ? data->images[i].name : (data->images[i].uri ? data->images[i].uri : std::format("image{}", i));
@@ -340,6 +342,7 @@ std::optional<ModelData> ModelLoader::loadGLTF(const std::filesystem::path& path
 			}
 			mesh.computeBounds();
 			model.meshes.push_back(std::move(mesh));
+			model.meshNames.push_back(source.name ? source.name : std::format("Mesh {}", m));
 		}
 	}
 	if (usesDefaultMaterial || model.materials.empty())

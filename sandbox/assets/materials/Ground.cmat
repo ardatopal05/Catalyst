@@ -1,0 +1,10 @@
+formatVersion: 1
+shader: "CA7A11570000D001"
+alphaMode: Opaque
+doubleSided: false
+parameters:
+  Specular: 0.08
+  Shininess: 16
+  Tiling: [12, 12]
+textures:
+  AlbedoMap: "A452E9A979493700"

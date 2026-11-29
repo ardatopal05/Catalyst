@@ -11,6 +11,8 @@ Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "tests", "tests\tests.vcxpro
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "ShaderCompiler", "tools\ShaderCompiler\ShaderCompiler.vcxproj", "{C3703DF7-F705-415E-97DB-46D01213CA85}"
 EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "HeaderTool", "tools\HeaderTool\HeaderTool.vcxproj", "{4E2B7C91-8D3A-4F6E-B15C-7A9D2E0F3C48}"
+EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tools", "tools", "{6B9A3F7E-2C41-4E8B-9D5A-1F0C7E3B2A10}"
 EndProject
 Global
@@ -44,12 +46,19 @@ Global
 		{C3703DF7-F705-415E-97DB-46D01213CA85}.Release|x64.Build.0 = Release|x64
 		{C3703DF7-F705-415E-97DB-46D01213CA85}.Dist|x64.ActiveCfg = Dist|x64
 		{C3703DF7-F705-415E-97DB-46D01213CA85}.Dist|x64.Build.0 = Dist|x64
+		{4E2B7C91-8D3A-4F6E-B15C-7A9D2E0F3C48}.Debug|x64.ActiveCfg = Debug|x64
+		{4E2B7C91-8D3A-4F6E-B15C-7A9D2E0F3C48}.Debug|x64.Build.0 = Debug|x64
+		{4E2B7C91-8D3A-4F6E-B15C-7A9D2E0F3C48}.Release|x64.ActiveCfg = Release|x64
+		{4E2B7C91-8D3A-4F6E-B15C-7A9D2E0F3C48}.Release|x64.Build.0 = Release|x64
+		{4E2B7C91-8D3A-4F6E-B15C-7A9D2E0F3C48}.Dist|x64.ActiveCfg = Dist|x64
+		{4E2B7C91-8D3A-4F6E-B15C-7A9D2E0F3C48}.Dist|x64.Build.0 = Dist|x64
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
 	EndGlobalSection
 	GlobalSection(NestedProjects) = preSolution
 		{C3703DF7-F705-415E-97DB-46D01213CA85} = {6B9A3F7E-2C41-4E8B-9D5A-1F0C7E3B2A10}
+		{4E2B7C91-8D3A-4F6E-B15C-7A9D2E0F3C48} = {6B9A3F7E-2C41-4E8B-9D5A-1F0C7E3B2A10}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {929CD41B-950D-4FFF-AFC7-FFC3971C2CA6}
