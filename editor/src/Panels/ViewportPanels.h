@@ -1,4 +1,5 @@
 #pragma once
+#include "Commands/SceneCommands.h"
 #include "EditorCamera.h"
 #include "Panels/Panel.h"
 
@@ -7,9 +8,16 @@
 #include <glm/glm.hpp>
 #include <imgui/imgui.h>
 
+#include <optional>
+#include <vector>
+
 namespace Catalyst::Editor {
 	// Scene görünümü (roadmap 7.3, 7.4): sahne editör kamerasıyla, debug çizimleriyle (ızgara, ışıklar, kameralar,
 	// seçimin sınırları). Çizim EditorLayer::onUpdate'te, panel boyutu bir önceki frame'den.
+	//   - Tıklayınca seçme: tıklanan piksel kimlik geçişiyle (SceneRenderer::renderEntityIds) çizilir ve birkaç frame
+	//     sonra GPU'dan okunur (senkron okuma pipeline'ı durdururdu).
+	//   - Gizmo'lar (ImGuizmo): taşı / döndür / ölçekle; bir sürükleme tek undo adımı, çoklu seçimde ortak pivot.
+	//   - Sürükle-bırak: model / mesh zemine yerleşir, materyal bırakıldığı nesneye atanır, sahne açılır.
 	class SceneViewPanel final : public Panel {
 	public:
 		SceneViewPanel();
@@ -21,12 +29,42 @@ namespace Catalyst::Editor {
 		EditorCamera& getCamera() { return m_camera; }
 		bool isHovered() const { return m_hovered; }
 		void focusSelection(EditorContext& context);
+
+		// Görünümdeki bir pikselde seçim (material geçerliyse o nesneye materyal atama). Sonuç birkaç frame sonra.
+		void requestPick(const ImVec2& pixel, UUID material = UUID::invalid());
+		bool isPickPending() const { return m_pick.has_value(); }
+		// Dünyadaki bir noktanın görünümdeki pikseli (son çizimin kamerasıyla); görünmüyorsa boş.
+		std::optional<ImVec2> worldToPixel(const Vector3& world) const;
+		ImVec2 getViewSize() const { return m_size; }
 	private:
+		struct PickRequest {
+			uint32_t x = 0, y = 0;
+			bool additive = false;				// Ctrl: seçime ekle/çıkar
+			UUID material = UUID::invalid();	// geçerliyse: tıklanan nesneye bu materyal atanır (sürükle-bırak)
+			bool issued = false;
+			uint64_t frame = 0;
+		};
 		void addSceneGizmos(EditorContext& context);
 		void drawOverlay(EditorContext& context, const ImVec2& imageMin, const ImVec2& imageSize);
 		void drawToolbar(EditorContext& context);
+		void handleClicks(EditorContext& context, const ImVec2& imageMin);
+		void drawGizmo(EditorContext& context, const ImVec2& imageMin);
+		void handleDrop(EditorContext& context, const ImVec2& imageMin);
+		void processPick(EditorContext& context, RHI::Device& device, RHI::CommandList& commandList);
+		void applyPick(EditorContext& context, uint32_t id, const PickRequest& request);
+		glm::mat4 getViewMatrix() const;
+		glm::mat4 getProjectionMatrix() const;
+		// Görünümdeki bir pikselden çıkan ışının zeminle (y = 0) kesiştiği nokta; yoksa kameranın odak noktası.
+		Vector3 groundPoint(const ImVec2& pixel) const;
 
-		RenderTarget m_target, m_display;
+		RenderTarget m_target, m_display, m_idTarget;
+		RHI::BufferHandle m_readback;
+		std::optional<PickRequest> m_pick;
+		bool m_clickStarted = false;
+		bool m_iconClicked = false;	// bu frame bir ışık/kamera ikonuna tıklandı: seçim okuması başlamaz
+		ImVec2 m_clickPosition{ 0.0f, 0.0f };
+		bool m_gizmoActive = false;
+		std::vector<TransformsCommand::Change> m_gizmoBefore;
 		EditorCamera m_camera;
 		glm::mat4 m_viewProjection{ 1.0f };
 		ImVec2 m_size{ 0.0f, 0.0f };

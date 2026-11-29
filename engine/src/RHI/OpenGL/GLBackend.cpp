@@ -33,6 +33,12 @@ namespace {
 		// texture -> buffer kopyası (copyTextureToBuffer, render testleri) çizimin bitmesini beklemek zorunda; hata değil.
 		if (id == 131154)
 			return;
+		// NVIDIA 131218: "vertex shader is being recompiled based on GL state". Aynı program farklı formatlı hedeflere
+		// (ör. editörün önizlemeleri, kimlik geçişi) ilk kez çizilince sürücü bir kez daha derler; bilgi amaçlı.
+		if (id == 131218) {
+			CATALYST_CORE_TRACE("OpenGL [{0}, id={1}]: {2}", debugSourceName(source), id, message);
+			return;
+		}
 		switch (severity) {
 		case GL_DEBUG_SEVERITY_HIGH:
 			CATALYST_CORE_ERROR("OpenGL [{0}, id={1}]: {2}", debugSourceName(source), id, message);

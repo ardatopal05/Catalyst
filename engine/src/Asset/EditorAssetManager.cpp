@@ -748,13 +748,21 @@ void EditorAssetManager::onShadersReloaded(std::span<const RHI::ShaderHandle> sh
 void EditorAssetManager::onFilesChanged(std::span<const FileChange> changes) {
 	CATALYST_PROFILE_FUNCTION();
 	std::vector<UUID> reload;
+	bool rescan = false;
 	for (const FileChange& change : changes) {
 		std::filesystem::path path = change.path;
 		const bool isMeta = path.extension() == AssetRegistry::MetaExtension;
 		if (isMeta)
 			path.replace_extension();	// "x.png.meta" -> "x.png": import ayarları değişti
-		if (assetTypeFromExtension(path.extension().string()) == AssetType::None)
+		if (assetTypeFromExtension(path.extension().string()) == AssetType::None) {
+			// Bir klasör taşındı, adı değişti ya da silindi: içindeki asset'lerin yolları değişti (izleyici yalnızca
+			// klasörü bildirir). Registry yeniden taranır; kimlikler .meta'lardan korunur.
+			std::error_code ec;
+			const bool moved = change.action == FileChange::Action::Added || change.action == FileChange::Action::Renamed;
+			if (!isMeta && (change.action == FileChange::Action::Removed || (moved && std::filesystem::is_directory(change.path, ec))))
+				rescan = true;
 			continue;
+		}
 		switch (change.action) {
 		case FileChange::Action::Removed:
 			if (!isMeta)
@@ -777,6 +785,8 @@ void EditorAssetManager::onFilesChanged(std::span<const FileChange> changes) {
 		}
 		}
 	}
+	if (rescan)
+		m_registry.scan(m_registry.getRoot());
 	std::sort(reload.begin(), reload.end(), [](UUID a, UUID b) { return a.getValue() < b.getValue(); });
 	reload.erase(std::unique(reload.begin(), reload.end()), reload.end());
 	for (UUID id : reload) {

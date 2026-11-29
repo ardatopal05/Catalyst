@@ -7,6 +7,8 @@ namespace Catalyst::Editor::Actions {
 	// Menülerden ve kısayollardan çağrılan editör işlemleri. Hepsi komutla yapılır (undo'lu); Play'de yapı değişiklikleri
 	// (oluştur, sil, taşı) kapalıdır.
 	Entity createEntity(EditorContext& context, CreateKind kind, Entity parent = {});
+	// Yeni sahnenin içeriği (Unity'deki gibi): bir kamera ve bir güneş.
+	void populateDefaultScene(Scene& scene);
 	// "Oluştur" menüsünün öğeleri (Hierarchy'nin sağ tık menüsü ve ana menü).
 	void drawCreateMenuItems(EditorContext& context, Entity parent = {});
 

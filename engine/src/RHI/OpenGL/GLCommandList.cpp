@@ -175,8 +175,20 @@ void GLCommandList::beginRendering(const RenderingInfo& info) {
 		const ColorAttachment& attachment = info.colorAttachments[i];
 		if (attachment.loadOp != LoadOp::Clear)
 			continue;
-		const GLfloat color[4] = { attachment.clearColor.r, attachment.clearColor.g, attachment.clearColor.b, attachment.clearColor.a };
-		glClearNamedFramebufferfv(framebuffer, GL_COLOR, static_cast<GLint>(i), color);
+		const ClearColor& clear = attachment.clearColor;
+		const TextureDesc* desc = toSwapchain ? nullptr : m_device.getTextureDesc(attachment.texture);
+		if (desc && desc->format == Format::R32_UInt) {
+			const GLuint color[4] = { static_cast<GLuint>(clear.r), static_cast<GLuint>(clear.g), static_cast<GLuint>(clear.b), static_cast<GLuint>(clear.a) };
+			glClearNamedFramebufferuiv(framebuffer, GL_COLOR, static_cast<GLint>(i), color);
+		}
+		else if (desc && desc->format == Format::R32_SInt) {
+			const GLint color[4] = { static_cast<GLint>(clear.r), static_cast<GLint>(clear.g), static_cast<GLint>(clear.b), static_cast<GLint>(clear.a) };
+			glClearNamedFramebufferiv(framebuffer, GL_COLOR, static_cast<GLint>(i), color);
+		}
+		else {
+			const GLfloat color[4] = { clear.r, clear.g, clear.b, clear.a };
+			glClearNamedFramebufferfv(framebuffer, GL_COLOR, static_cast<GLint>(i), color);
+		}
 	}
 	m_discardDepth = false;
 	if (info.hasDepth) {

@@ -68,6 +68,12 @@ namespace Catalyst {
 
 		// HDR kaynağı UNorm bir hedefe kopyalar: pozlama + linear -> sRGB. output geçersizse swapchain'e.
 		void composite(RHI::CommandList& commandList, RHI::TextureHandle source, RHI::TextureHandle output = {});
+
+		// Editör (fareyle seçme, roadmap 7.4): görünümdeki nesneler kendi entity kimliklerini (entt handle + 1; 0 boş)
+		// R32_UInt renk + derinlikli bir hedefe yazar. Bir görünüm yuvası kullanır (MaxViewsPerFrame). Sonuç
+		// SceneHost::makeEntity(scene, id - 1) ile entity'ye çevrilir.
+		static constexpr RHI::Format EntityIdFormat = RHI::Format::R32_UInt;
+		void renderEntityIds(RHI::CommandList& commandList, Scene& scene, const RenderView& view);
 	private:
 		// Lit.hlsl'deki `struct LocalLight` ile aynı düzen.
 		struct LocalLightData {
@@ -98,6 +104,7 @@ namespace Catalyst {
 			RHI::PipelineHandle pipeline;
 			const glm::mat4* world;
 			const glm::mat4* normalMatrix;
+			uint32_t entity;
 		};
 		struct CachedSet {
 			RHI::ResourceSetHandle set;
@@ -121,6 +128,8 @@ namespace Catalyst {
 		RHI::ShaderHandle m_debugShader, m_compositeShader;
 		std::unordered_map<uint64_t, RHI::PipelineHandle> m_materialPipelines;
 		RHI::PipelineHandle m_debugPipeline;
+		RHI::ShaderHandle m_entityIdShader;
+		RHI::PipelineHandle m_entityIdPipelines[2];	// [0] arka yüzler kırpılır, [1] iki taraflı
 		std::unordered_map<RHI::Format, RHI::PipelineHandle> m_compositePipelines;
 		RHI::SamplerHandle m_compositeSampler;
 

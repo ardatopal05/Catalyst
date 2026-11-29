@@ -1,6 +1,8 @@
 #pragma once
 #include "EditorContext.h"
+#include "EditorSelfTest.h"
 #include "Panels/ConsolePanel.h"
+#include "Panels/ContentBrowserPanel.h"
 #include "Panels/HierarchyPanel.h"
 #include "Panels/InspectorPanel.h"
 #include "Panels/LightingPanel.h"
@@ -25,6 +27,8 @@ namespace Catalyst::Editor {
 		void onUpdate(Timestep ts) override;
 		void onImGuiRender() override;
 		void onEvent(Event& event) override;
+		// --self-test: başarısız adım sayısı (main'in çıkış kodu).
+		static int getExitCode() { return s_exitCode; }
 	private:
 		// Kaydedilmemiş değişiklik varken sorulacak, onaylanınca yapılacak işlem.
 		enum class PendingAction : uint8_t { None, NewScene, OpenScene, Quit };
@@ -63,6 +67,7 @@ namespace Catalyst::Editor {
 		SceneViewPanel m_sceneView;
 		GameViewPanel m_gameView;
 		ConsolePanel m_console;
+		ContentBrowserPanel m_contentBrowser;
 		LightingPanel m_lighting;
 		UI::StatsPanel m_stats;
 		bool m_showStats = false;
@@ -78,5 +83,7 @@ namespace Catalyst::Editor {
 		PendingAction m_afterSaveAs = PendingAction::None;	// "Farklı kaydet"ten sonra devam edilecek işlem
 		std::string m_saveAsName;
 		std::string m_lastTitle;
+		std::unique_ptr<EditorSelfTest> m_selfTest;
+		static inline int s_exitCode = 0;
 	};
 }

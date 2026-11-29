@@ -49,5 +49,5 @@ int main(int argc, char** argv) {
 	Application app(specification);
 	app.emplaceLayer<Editor::EditorLayer>(std::move(*project), std::filesystem::path(CATALYST_EDITOR_RESOURCES_DIR));
 	app.run();
-	return 0;
+	return Editor::EditorLayer::getExitCode();
 }

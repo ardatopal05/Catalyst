@@ -82,6 +82,18 @@ Entity Actions::createEntity(EditorContext& context, CreateKind kind, Entity par
 	return entity;
 }
 
+void Actions::populateDefaultScene(Scene& scene) {
+	const Entity camera = scene.createEntity("Ana Kamera");
+	camera.addComponent<Camera>().primary = true;
+	camera.getTransform().position = { 0.0f, 1.5f, 8.0f };
+	camera.getTransform().rotation = Quaternion::euler(-8.0f, 0.0f, 0.0f);
+	const Entity sun = scene.createEntity("Güneş");
+	Light& light = sun.addComponent<Light>();
+	light.type = LightType::Directional;
+	light.intensity = 2.0f;
+	sun.getTransform().rotation = Quaternion::euler(-50.0f, -30.0f, 0.0f);
+}
+
 void Actions::drawCreateMenuItems(EditorContext& context, Entity parent) {
 	const bool enabled = context.isEditing();
 	if (ImGui::MenuItem(ICON_FA_CIRCLE_PLUS "  Boş Entity", nullptr, false, enabled))

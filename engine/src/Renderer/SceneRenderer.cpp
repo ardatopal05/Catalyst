@@ -106,6 +106,9 @@ SceneRenderer::~SceneRenderer() {
 	for (auto& [key, pipeline] : m_materialPipelines)
 		m_device.destroyPipeline(pipeline);
 	m_device.destroyPipeline(m_debugPipeline);
+	for (const RHI::PipelineHandle pipeline : m_entityIdPipelines)
+		m_device.destroyPipeline(pipeline);
+	m_device.destroyShader(m_entityIdShader);
 	for (uint32_t frame = 0; frame < RHI::MaxFramesInFlight; ++frame) {
 		m_device.destroyBuffer(m_debugVertexBuffers[frame]);
 		for (uint32_t view = 0; view < MaxViewsPerFrame; ++view) {
@@ -136,6 +139,18 @@ void SceneRenderer::createPipelines() {
 	debug.depthFormat = DepthFormat;
 	debug.debugName = "DebugLines";
 	m_debugPipeline = m_device.createGraphicsPipeline(debug);
+
+	m_entityIdShader = m_device.createShader({ .path = "engine://shaders/EntityId.hlsl", .debugName = "EntityId" });
+	for (uint32_t i = 0; i < 2; ++i) {
+		RHI::GraphicsPipelineDesc ids;
+		ids.shader = m_entityIdShader;
+		ids.vertexLayouts = { GpuMesh::getVertexLayout() };
+		ids.rasterizer.cullMode = i == 0 ? RHI::CullMode::Back : RHI::CullMode::None;
+		ids.colorFormats = { EntityIdFormat };
+		ids.depthFormat = DepthFormat;
+		ids.debugName = i == 0 ? "EntityId" : "EntityId.DoubleSided";
+		m_entityIdPipelines[i] = m_device.createGraphicsPipeline(ids);
+	}
 }
 
 RHI::PipelineHandle SceneRenderer::getMaterialPipeline(RHI::ShaderHandle shader, bool doubleSided, bool wireframe) {
@@ -154,6 +169,58 @@ RHI::PipelineHandle SceneRenderer::getMaterialPipeline(RHI::ShaderHandle shader,
 	const RHI::PipelineHandle pipeline = m_device.createGraphicsPipeline(desc);
 	m_materialPipelines.emplace(key, pipeline);
 	return pipeline;
+}
+
+void SceneRenderer::renderEntityIds(RHI::CommandList& commandList, Scene& scene, const RenderView& view) {
+	CATALYST_PROFILE_FUNCTION();
+	if (!view.target || !view.target->isValid())
+		return;
+	if (m_viewFrame != m_device.getFrameNumber()) {
+		m_viewFrame = m_device.getFrameNumber();
+		m_viewIndex = 0;
+	}
+	if (m_viewIndex >= MaxViewsPerFrame) {
+		CATALYST_CORE_ERROR("SceneRenderer: frame başına en fazla {0} görünüm çizilebilir (kimlik geçişi atlandı).", MaxViewsPerFrame);
+		return;
+	}
+	// Görünümün istatistikleri (son çizilen görünümün) bu geçişten etkilenmesin.
+	const SceneRenderStats stats = m_stats;
+	SceneHost::updateTransforms(scene);
+	extractDrawItems(scene, view);
+	m_stats = stats;
+
+	FrameUniforms uniforms{};
+	uniforms.viewProjection = view.getViewProjection();
+	const uint32_t slot = m_device.getFrameIndex();
+	m_device.updateBuffer(m_frameBuffers[slot][m_viewIndex], uniforms);
+
+	struct ObjectId {
+		glm::mat4 model;
+		uint32_t id;
+		uint32_t padding[3];
+	};
+	commandList.beginLabel("EntityIds");
+	commandList.beginRendering(view.target->makeRenderingInfo({ 0.0f, 0.0f, 0.0f, 0.0f }));
+	commandList.bindResourceSet(0, m_frameSets[slot][m_viewIndex]);
+	RHI::PipelineHandle boundPipeline;
+	const GpuMesh* boundMesh = nullptr;
+	for (const DrawItem& item : m_drawItems) {
+		const RHI::PipelineHandle pipeline = m_entityIdPipelines[item.material->isDoubleSided() ? 1 : 0];
+		if (pipeline != boundPipeline) {
+			commandList.setPipeline(pipeline);
+			boundPipeline = pipeline;
+		}
+		if (item.mesh != boundMesh) {
+			commandList.setVertexBuffer(0, item.mesh->vertexBuffer);
+			commandList.setIndexBuffer(item.mesh->indexBuffer, item.mesh->indexType);
+			boundMesh = item.mesh;
+		}
+		commandList.pushConstants(ObjectId{ *item.world, item.entity + 1, {} });
+		commandList.drawIndexed(item.submesh->indexCount, 1, item.submesh->firstIndex, 0);
+	}
+	commandList.endRendering();
+	commandList.endLabel();
+	++m_viewIndex;
 }
 
 RHI::PipelineHandle SceneRenderer::getCompositePipeline(RHI::Format format) {
@@ -288,7 +355,7 @@ void SceneRenderer::extractDrawItems(Scene& scene, const RenderView& view) {
 			// Saydamlar (AlphaMode::Blend) şimdilik opak pipeline'la ama opaklardan sonra, arkadan öne çizilir (Faz 10).
 			const bool transparent = material->getAlphaMode() == AlphaMode::Blend;
 			m_drawItems.push_back({ makeSortKey(transparent, material->isDoubleSided(), material->getResourceSet().index, distance), &mesh,
-				&mesh.submeshes[i], material, pipeline, &world.world, &world.normalMatrix });
+				&mesh.submeshes[i], material, pipeline, &world.world, &world.normalMatrix, static_cast<uint32_t>(entity) });
 		}
 	}
 	std::sort(m_drawItems.begin(), m_drawItems.end(), [](const DrawItem& a, const DrawItem& b) { return a.sortKey < b.sortKey; });

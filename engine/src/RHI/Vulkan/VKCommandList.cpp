@@ -122,14 +122,20 @@ void VKCommandList::beginRendering(const RenderingInfo& info) {
 	Vulkan::BarrierBatch barriers;
 	uint32_t width = 0, height = 0;
 
-	const auto setupColor = [&](uint32_t index, VkImageView view, const ColorAttachment& attachment) {
+	const auto setupColor = [&](uint32_t index, VkImageView view, const ColorAttachment& attachment, Format format = Format::Unknown) {
 		VkRenderingAttachmentInfo& color = colors[index];
 		color = { VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO };
 		color.imageView = view;
 		color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
 		color.loadOp = toVk(attachment.loadOp);
 		color.storeOp = toVk(attachment.storeOp);
-		color.clearValue.color = { { attachment.clearColor.r, attachment.clearColor.g, attachment.clearColor.b, attachment.clearColor.a } };
+		const ClearColor& clear = attachment.clearColor;
+		if (format == Format::R32_UInt)
+			color.clearValue.color.uint32[0] = static_cast<uint32_t>(clear.r);
+		else if (format == Format::R32_SInt)
+			color.clearValue.color.int32[0] = static_cast<int32_t>(clear.r);
+		else
+			color.clearValue.color = { { clear.r, clear.g, clear.b, clear.a } };
 	};
 	const auto setupDepth = [&](const VKTexture& texture) {
 		depth.imageView = texture.attachmentView;
@@ -206,7 +212,7 @@ void VKCommandList::beginRendering(const RenderingInfo& info) {
 				return;
 			barriers.image(texture->image, texture->aspect, texture->restingLayout, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
 				attachment.loadOp != LoadOp::Load, 0, 1);
-			setupColor(i, texture->attachmentView, attachment);
+			setupColor(i, texture->attachmentView, attachment, texture->rhiFormat);
 			m_colorTargets[i] = texture;
 		}
 		m_colorTargetCount = static_cast<uint32_t>(info.colorAttachments.size());

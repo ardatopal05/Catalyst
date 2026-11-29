@@ -102,6 +102,8 @@ namespace Catalyst::RHI {
 	}
 	constexpr bool hasStencil(Format format) { return format == Format::D24_UNorm_S8_UInt; }
 	// sRGB formatları: örneklerken sRGB -> linear çözülür, render target'a yazarken linear -> sRGB kodlanır.
+	// Tamsayı formatlar (ör. editörün entity kimlik hedefi): temizleme değeri ve okuma tamsayı olarak yorumlanır.
+	constexpr bool isIntegerFormat(Format format) { return format == Format::R32_UInt || format == Format::R32_SInt; }
 	constexpr bool isSRGBFormat(Format format) { return format == Format::R8G8B8A8_SRGB || format == Format::B8G8R8A8_SRGB; }
 
 	// --- Buffer ---

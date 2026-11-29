@@ -7,6 +7,7 @@
 
 #include <imgui/imgui.h>
 #include <imgui/imgui_internal.h>	// DockBuilder (varsayılan düzen)
+#include <imguizmo/ImGuizmo.h>
 
 #include <algorithm>
 #include <format>
@@ -39,7 +40,7 @@ void EditorLayer::onAttach() {
 	ImGui::GetIO().ConfigWindowsMoveFromTitleBarOnly = true;
 	// ImGui ilk kez oluşturulan pencereye odaklanır ve odaklanan pencere dock'unda öne geçer (en son oluşturulan
 	// Işıklandırma). Açılışta asıl paneller öne alınır.
-	m_focusQueue = { m_inspector.getTitle(), m_console.getTitle(), m_sceneView.getTitle() };
+	m_focusQueue = { m_inspector.getTitle(), m_contentBrowser.getTitle(), m_sceneView.getTitle() };
 
 	m_renderer = std::make_unique<SceneRenderer>(app.getGraphicsDevice(), app.getAssetManager());
 	m_context.assets = &app.getAssetManager();
@@ -51,6 +52,13 @@ void EditorLayer::onAttach() {
 	const UUID scene = last.isValid() && m_context.assets->getMetadata(last) ? last : settings.startScene;
 	if (!(scene.isValid() && openScene(scene)))
 		newScene();
+#ifndef CATALYST_DIST
+	const ApplicationCommandLineArgs& args = app.getSpecification().commandLineArgs;
+	for (int i = 1; i < args.count; ++i) {
+		if (std::string_view(args[i]) == "--self-test")
+			m_selfTest = std::make_unique<EditorSelfTest>(m_context, m_sceneView, m_contentBrowser);
+	}
+#endif
 	CATALYST_INFO("Proje açıldı: {0} ({1})", settings.name, m_context.project.getRoot().string());
 }
 
@@ -59,6 +67,7 @@ void EditorLayer::onDetach() {
 	RHI::Device& device = Application::get().getGraphicsDevice();
 	m_sceneView.destroy(device);
 	m_gameView.destroy(device);
+	m_contentBrowser.getThumbnails().destroy(device);
 	m_context.editScene.reset();
 	m_renderer.reset();
 	m_context.renderer = nullptr;
@@ -93,17 +102,7 @@ std::filesystem::path EditorLayer::getScenePath(UUID asset) const {
 void EditorLayer::newScene() {
 	stop();
 	m_context.editScene = std::make_unique<Scene>("Yeni Sahne");
-	Scene& scene = *m_context.editScene;
-	// Unity'deki gibi boş sahnede bir kamera ve bir güneş.
-	const Entity camera = scene.createEntity("Ana Kamera");
-	camera.addComponent<Camera>().primary = true;
-	camera.getTransform().position = { 0.0f, 1.5f, 8.0f };
-	camera.getTransform().rotation = Quaternion::euler(-8.0f, 0.0f, 0.0f);
-	const Entity sun = scene.createEntity("Güneş");
-	Light& light = sun.addComponent<Light>();
-	light.type = LightType::Directional;
-	light.intensity = 2.0f;
-	sun.getTransform().rotation = Quaternion::euler(-50.0f, -30.0f, 0.0f);
+	Actions::populateDefaultScene(*m_context.editScene);
 	m_context.sceneAsset = UUID::invalid();
 	m_context.history.clear();
 	m_context.selection.clear();
@@ -247,9 +246,18 @@ void EditorLayer::onUpdate(Timestep ts) {
 		SceneHost::updateEditor(*m_context.editScene, ts);
 	}
 	m_sceneView.update(m_context, ts.getSeconds());
+	if (m_selfTest) {
+		m_selfTest->update();
+		if (m_selfTest->isFinished()) {
+			s_exitCode = m_selfTest->getFailures();
+			m_selfTest.reset();
+			Application::get().close();
+		}
+	}
 	RHI::CommandList& commandList = device.getCommandList();
 	m_sceneView.render(m_context, device, commandList);
 	m_gameView.render(m_context, device, commandList);
+	m_contentBrowser.getThumbnails().render(m_context, device, commandList);
 }
 
 void EditorLayer::onEvent(Event& event) {
@@ -321,6 +329,7 @@ void EditorLayer::handleShortcuts() {
 }
 
 void EditorLayer::onImGuiRender() {
+	ImGuizmo::BeginFrame();
 	handleShortcuts();
 	if (m_context.requestedScene.isValid()) {
 		requestAction(PendingAction::OpenScene, m_context.requestedScene);
@@ -339,6 +348,7 @@ void EditorLayer::onImGuiRender() {
 	m_sceneView.onImGuiRender(m_context);
 	m_gameView.onImGuiRender(m_context);
 	m_console.onImGuiRender(m_context);
+	m_contentBrowser.onImGuiRender(m_context);
 	m_lighting.onImGuiRender(m_context);
 	if (m_showStats)
 		m_stats.draw(Application::get().getGraphicsDevice(), &m_showStats);
@@ -392,11 +402,12 @@ void EditorLayer::buildDefaultLayout(unsigned int dockspace) {
 	ImGui::DockBuilderDockWindow(m_inspector.getTitle(), right);
 	ImGui::DockBuilderDockWindow(m_lighting.getTitle(), right);
 	ImGui::DockBuilderDockWindow("İstatistikler", right);
+	ImGui::DockBuilderDockWindow(m_contentBrowser.getTitle(), bottom);
 	ImGui::DockBuilderDockWindow(m_console.getTitle(), bottom);
 	ImGui::DockBuilderDockWindow(m_sceneView.getTitle(), center);
 	ImGui::DockBuilderDockWindow(m_gameView.getTitle(), center);
 	ImGui::DockBuilderFinish(dockspace);
-	m_focusQueue = { m_inspector.getTitle(), m_console.getTitle(), m_sceneView.getTitle() };
+	m_focusQueue = { m_inspector.getTitle(), m_contentBrowser.getTitle(), m_sceneView.getTitle() };
 }
 
 void EditorLayer::drawMenuBar() {
@@ -455,12 +466,13 @@ void EditorLayer::drawMenuBar() {
 		ImGui::MenuItem(m_inspector.getTitle(), nullptr, &m_inspector.open);
 		ImGui::MenuItem(m_sceneView.getTitle(), nullptr, &m_sceneView.open);
 		ImGui::MenuItem(m_gameView.getTitle(), nullptr, &m_gameView.open);
+		ImGui::MenuItem(m_contentBrowser.getTitle(), nullptr, &m_contentBrowser.open);
 		ImGui::MenuItem(m_console.getTitle(), nullptr, &m_console.open);
 		ImGui::MenuItem(m_lighting.getTitle(), nullptr, &m_lighting.open);
 		ImGui::MenuItem(ICON_FA_CHART_LINE "  İstatistikler", nullptr, &m_showStats);
 		ImGui::Separator();
 		if (ImGui::MenuItem("Düzeni sıfırla")) {
-			for (Panel* panel : std::initializer_list<Panel*>{ &m_hierarchy, &m_inspector, &m_sceneView, &m_gameView, &m_console, &m_lighting })
+			for (Panel* panel : std::initializer_list<Panel*>{ &m_hierarchy, &m_inspector, &m_sceneView, &m_gameView, &m_contentBrowser, &m_console, &m_lighting })
 				panel->open = true;
 			m_resetLayout = true;
 		}

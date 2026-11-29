@@ -4,6 +4,13 @@
 #include "UI/ImGuiTextures.h"
 
 #include <imgui/imgui.h>
+#include <imguizmo/ImGuizmo.h>
+
+#define GLM_ENABLE_EXPERIMENTAL
+#include <glm/gtc/type_ptr.hpp>
+#include <glm/gtx/matrix_decompose.hpp>
+
+#include <cstring>
 
 #include <algorithm>
 #include <format>
@@ -46,11 +53,38 @@ namespace {
 // --- Scene görünümü ---
 
 SceneViewPanel::SceneViewPanel()
-	: Panel("Scene", "Sahne", ICON_FA_BORDER_ALL), m_target(hdrDesc("SceneView")), m_display(displayDesc("SceneView.Display")) {}
+	: Panel("Scene", "Sahne", ICON_FA_BORDER_ALL), m_target(hdrDesc("SceneView")), m_display(displayDesc("SceneView.Display")),
+	m_idTarget({ SceneRenderer::EntityIdFormat, SceneRenderer::DepthFormat, "SceneView.EntityIds" }) {}
 
 void SceneViewPanel::destroy(RHI::Device& device) {
 	m_target.destroy(device);
 	m_display.destroy(device);
+	m_idTarget.destroy(device);
+	device.destroyBuffer(m_readback);
+	m_readback = {};
+}
+
+glm::mat4 SceneViewPanel::getViewMatrix() const {
+	return makeViewMatrix(toGlm(m_camera.getTransform().position), toGlm(m_camera.getTransform().rotation));
+}
+
+glm::mat4 SceneViewPanel::getProjectionMatrix() const {
+	return toGlm(m_camera.settings.getProjectionMatrix(m_size.y > 0.0f ? m_size.x / m_size.y : 1.0f));
+}
+
+Vector3 SceneViewPanel::groundPoint(const ImVec2& pixel) const {
+	const glm::mat4 inverse = glm::inverse(getProjectionMatrix() * getViewMatrix());
+	const glm::vec2 ndc(pixel.x / std::max(m_size.x, 1.0f) * 2.0f - 1.0f, 1.0f - pixel.y / std::max(m_size.y, 1.0f) * 2.0f);
+	glm::vec4 nearPoint = inverse * glm::vec4(ndc, 0.0f, 1.0f), farPoint = inverse * glm::vec4(ndc, 1.0f, 1.0f);
+	nearPoint /= nearPoint.w;
+	farPoint /= farPoint.w;
+	const glm::vec3 direction = glm::normalize(glm::vec3(farPoint - nearPoint));
+	if (std::abs(direction.y) > 1.0e-4f) {
+		const float t = -nearPoint.y / direction.y;
+		if (t > 0.0f && t < 500.0f)
+			return fromGlm(glm::vec3(nearPoint) + direction * t);
+	}
+	return m_camera.getPivot();
 }
 
 void SceneViewPanel::focusSelection(EditorContext& context) {
@@ -132,6 +166,234 @@ void SceneViewPanel::render(EditorContext& context, RHI::Device& device, RHI::Co
 	m_viewProjection = view.getViewProjection();
 	context.renderer->render(commandList, context.getActiveScene(), view);
 	context.renderer->composite(commandList, m_target.getColor(), m_display.getColor());
+	processPick(context, device, commandList);
+}
+
+void SceneViewPanel::processPick(EditorContext& context, RHI::Device& device, RHI::CommandList& commandList) {
+	if (!m_pick)
+		return;
+	if (!m_readback.isValid()) {
+		m_readback = device.createBuffer({ .size = 16, .usage = RHI::BufferUsage::CopyDst, .memory = RHI::MemoryType::Readback,
+			.recreatePolicy = RHI::RecreatePolicy::OwnerReuploads, .debugName = "SceneView.PickReadback" });
+	}
+	if (!m_pick->issued) {
+		// Kimlikler bu frame çizilir ve tıklanan piksel okuma buffer'ına kopyalanır.
+		m_idTarget.resize(device, m_target.getWidth(), m_target.getHeight());
+		const RenderView view = RenderView::create(m_idTarget, m_camera.settings, m_camera.getTransform());
+		context.renderer->renderEntityIds(commandList, context.getActiveScene(), view);
+		const uint32_t x = std::min(m_pick->x, m_idTarget.getWidth() - 1), y = std::min(m_pick->y, m_idTarget.getHeight() - 1);
+		commandList.copyTextureToBuffer(m_idTarget.getColor(), 0, { x, y, 1, 1 }, m_readback);
+		m_pick->issued = true;
+		m_pick->frame = device.getFrameNumber();
+		return;
+	}
+	// GPU o frame'i bitirdi mi? (en fazla MaxFramesInFlight frame sonra)
+	if (device.getFrameNumber() < m_pick->frame + RHI::MaxFramesInFlight)
+		return;
+	uint32_t id = 0;
+	if (device.readBuffer(m_readback, std::as_writable_bytes(std::span(&id, 1))))
+		applyPick(context, id, *m_pick);
+	m_pick.reset();
+}
+
+void SceneViewPanel::requestPick(const ImVec2& pixel, UUID material) {
+	PickRequest request;
+	request.x = static_cast<uint32_t>(std::max(0.0f, pixel.x));
+	request.y = static_cast<uint32_t>(std::max(0.0f, pixel.y));
+	request.material = material;
+	m_pick = request;
+}
+
+std::optional<ImVec2> SceneViewPanel::worldToPixel(const Vector3& world) const {
+	const glm::vec4 clip = m_viewProjection * glm::vec4(toGlm(world), 1.0f);
+	if (clip.w <= 1.0e-4f)
+		return std::nullopt;
+	const glm::vec3 ndc = glm::vec3(clip) / clip.w;
+	if (ndc.x < -1.0f || ndc.x > 1.0f || ndc.y < -1.0f || ndc.y > 1.0f || ndc.z < 0.0f || ndc.z > 1.0f)
+		return std::nullopt;
+	return ImVec2((ndc.x * 0.5f + 0.5f) * m_size.x, (0.5f - ndc.y * 0.5f) * m_size.y);
+}
+
+void SceneViewPanel::applyPick(EditorContext& context, uint32_t id, const PickRequest& request) {
+	Scene& scene = context.getActiveScene();
+	const Entity entity = id != 0 ? SceneHost::makeEntity(scene, static_cast<entt::entity>(id - 1)) : Entity();
+	if (request.material.isValid()) {
+		// Bırakılan materyal tıklanan nesnenin bütün materyal yuvalarına.
+		MeshRenderer* renderer = entity ? entity.getComponent<MeshRenderer>() : nullptr;
+		if (!renderer)
+			return;
+		const ComponentRef ref{ "MeshRenderer" };
+		const std::string before = captureComponent(entity, ref);
+		if (renderer->materials.empty())
+			renderer->materials.push_back(Material(request.material));
+		for (Material& material : renderer->materials)
+			material = Material(request.material);
+		const std::string after = captureComponent(entity, ref);
+		if (context.isEditing())
+			context.execute(std::make_unique<ComponentDataCommand>("Materyal ata", entity.getID(), ref, before, after));
+		return;
+	}
+	if (!entity) {
+		if (!request.additive)
+			context.selection.clear();
+		return;
+	}
+	if (request.additive)
+		context.selection.toggle(entity.getID());
+	else
+		context.selection.select(entity.getID());
+}
+
+void SceneViewPanel::handleClicks(EditorContext& /*context*/, const ImVec2& imageMin) {
+	// Bırakılınca (sürüklenmediyse) seçilir: kamera hareketi (Alt + sol tık) ve gizmo sürüklemesi seçim değildir.
+	const ImGuiIO& io = ImGui::GetIO();
+	if (m_iconClicked) {
+		m_iconClicked = false;
+		return;
+	}
+	if (m_hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !io.KeyAlt && !ImGuizmo::IsOver() && !ImGuizmo::IsUsing()) {
+		m_clickStarted = true;
+		m_clickPosition = io.MousePos;
+	}
+	if (m_clickStarted && ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
+		m_clickStarted = false;
+		const float dx = io.MousePos.x - m_clickPosition.x, dy = io.MousePos.y - m_clickPosition.y;
+		if (dx * dx + dy * dy < 16.0f && !m_pick) {
+			PickRequest request;
+			request.x = static_cast<uint32_t>(std::max(0.0f, io.MousePos.x - imageMin.x));
+			request.y = static_cast<uint32_t>(std::max(0.0f, io.MousePos.y - imageMin.y));
+			request.additive = io.KeyCtrl;
+			m_pick = request;
+		}
+	}
+}
+
+void SceneViewPanel::drawGizmo(EditorContext& context, const ImVec2& imageMin) {
+	const std::vector<Entity> selected = context.getSelectedEntities();
+	const Entity primary = context.getPrimarySelection();
+	ImGuizmo::SetOrthographic(false);
+	ImGuizmo::SetDrawlist();
+	ImGuizmo::SetRect(imageMin.x, imageMin.y, m_size.x, m_size.y);
+	ImGuizmo::Enable(!m_camera.isControlling());
+	if (!primary || context.gizmoMode == GizmoMode::None) {
+		m_gizmoActive = false;
+		return;
+	}
+
+	// Gizmo'nun matrisi: tek seçimde nesnenin dünyadaki matrisi; çoklu seçimde ortalama konumda (eksenler birincilinki).
+	glm::mat4 gizmo = toGlm(primary.getTransform().getWorldMatrix());
+	if (selected.size() > 1) {
+		glm::vec3 center(0.0f);
+		for (const Entity entity : selected)
+			center += toGlm(entity.getTransform().getWorldPosition());
+		center /= static_cast<float>(selected.size());
+		gizmo[3] = glm::vec4(center, 1.0f);
+	}
+	const glm::mat4 before = gizmo;
+	const glm::mat4 view = getViewMatrix(), projection = getProjectionMatrix();
+	ImGuizmo::OPERATION operation = ImGuizmo::TRANSLATE;
+	float snapValue = context.snapTranslate;
+	if (context.gizmoMode == GizmoMode::Rotate) {
+		operation = ImGuizmo::ROTATE;
+		snapValue = context.snapRotate;
+	}
+	else if (context.gizmoMode == GizmoMode::Scale) {
+		operation = ImGuizmo::SCALE;
+		snapValue = context.snapScale;
+	}
+	const bool snap = context.snap || ImGui::GetIO().KeyCtrl;
+	const float snapValues[3] = { snapValue, snapValue, snapValue };
+	// Ölçek her zaman yerel eksenlerde (dünya ekseninde ölçek eğri bir matris üretir).
+	const ImGuizmo::MODE mode = context.gizmoLocal || operation == ImGuizmo::SCALE ? ImGuizmo::LOCAL : ImGuizmo::WORLD;
+	ImGuizmo::Manipulate(glm::value_ptr(view), glm::value_ptr(projection), operation, mode, glm::value_ptr(gizmo), nullptr, snap ? snapValues : nullptr);
+
+	const bool using_ = ImGuizmo::IsUsing();
+	if (using_ && !m_gizmoActive) {
+		// Sürükleme başladı: undo için başlangıç değerleri.
+		m_gizmoActive = true;
+		m_gizmoBefore.clear();
+		for (const Entity entity : selected)
+			m_gizmoBefore.push_back({ entity.getID(), captureComponent(entity, { "Transform" }), {} });
+	}
+	if (using_ && gizmo != before) {
+		// Bu frame'in değişimi dünyada: yeni = delta * eski. Her nesnenin dünya matrisine uygulanır, sonra parent'ına göre
+		// yerel değerlere ayrıştırılır.
+		const glm::mat4 delta = gizmo * glm::inverse(before);
+		for (const Entity entity : selected) {
+			Transform& transform = entity.getTransform();
+			const glm::mat4 world = selected.size() == 1 ? gizmo : delta * toGlm(transform.getWorldMatrix());
+			const Entity parent = entity.getParent();
+			const glm::mat4 local = parent ? glm::inverse(toGlm(parent.getTransform().getWorldMatrix())) * world : world;
+			glm::vec3 scale, translation, skew;
+			glm::vec4 perspective;
+			glm::quat rotation;
+			if (!glm::decompose(local, scale, rotation, translation, skew, perspective))
+				continue;
+			transform.position = fromGlm(translation);
+			if (operation == ImGuizmo::ROTATE || selected.size() > 1)
+				transform.rotation = fromGlm(glm::normalize(rotation));
+			if (operation == ImGuizmo::SCALE)
+				transform.scale = fromGlm(scale);
+		}
+	}
+	if (!using_ && m_gizmoActive) {
+		// Sürükleme bitti: tek bir undo adımı.
+		m_gizmoActive = false;
+		std::vector<TransformsCommand::Change> changes;
+		for (TransformsCommand::Change& change : m_gizmoBefore) {
+			if (const Entity entity = context.getActiveScene().findByID(change.entity)) {
+				change.after = captureComponent(entity, { "Transform" });
+				if (change.after != change.before)
+					changes.push_back(change);
+			}
+		}
+		if (!changes.empty() && context.isEditing())
+			context.execute(std::make_unique<TransformsCommand>(std::move(changes)));
+	}
+}
+
+void SceneViewPanel::handleDrop(EditorContext& context, const ImVec2& imageMin) {
+	if (!ImGui::BeginDragDropTarget())
+		return;
+	const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(Gui::AssetPayload);
+	if (payload && payload->DataSize >= static_cast<int>(sizeof(uint64_t)) && context.assets) {
+		uint64_t raw = 0;
+		std::memcpy(&raw, payload->Data, sizeof(raw));
+		const AssetMetadata* metadata = context.assets->getMetadata(UUID(raw));
+		const ImVec2 pixel(ImGui::GetMousePos().x - imageMin.x, ImGui::GetMousePos().y - imageMin.y);
+		if (metadata && context.isEditing()) {
+			switch (metadata->type) {
+			case AssetType::Model:
+				if (const Entity root = instantiateModel(*context.assets, *context.editScene, metadata->id)) {
+					root.getTransform().position = groundPoint(pixel);
+					context.execute(EntityPresenceCommand::created("Model ekle: " + metadata->name, { root }));
+				}
+				break;
+			case AssetType::Mesh: {
+				const Entity entity = context.editScene->createEntity(metadata->name);
+				entity.addComponent<MeshRenderer>().mesh = Mesh(metadata->id);
+				entity.getTransform().position = groundPoint(pixel);
+				context.execute(EntityPresenceCommand::created("Mesh ekle: " + metadata->name, { entity }));
+				break;
+			}
+			case AssetType::Material:
+				if (!m_pick) {
+					PickRequest request;
+					request.x = static_cast<uint32_t>(std::max(0.0f, pixel.x));
+					request.y = static_cast<uint32_t>(std::max(0.0f, pixel.y));
+					request.material = metadata->id;
+					m_pick = request;
+				}
+				break;
+			case AssetType::Scene:
+				context.requestedScene = metadata->id;
+				break;
+			default:
+				break;
+			}
+		}
+	}
+	ImGui::EndDragDropTarget();
 }
 
 void SceneViewPanel::drawToolbar(EditorContext& context) {
@@ -199,6 +461,7 @@ void SceneViewPanel::drawOverlay(EditorContext& context, const ImVec2& imageMin,
 	for (const Entity entity : context.getActiveScene().findEntitiesWith<Camera>())
 		drawIcon(entity, ICON_FA_VIDEO, IM_COL32(230, 230, 235, 255));
 	if (clicked) {
+		m_iconClicked = true;
 		if (ImGui::GetIO().KeyCtrl)
 			context.selection.toggle(clicked.getID());
 		else
@@ -229,7 +492,10 @@ void SceneViewPanel::onImGuiRender(EditorContext& context) {
 		ImGui::Dummy(m_size);
 	// Kamera hareketi başladıysa fare görünümün dışına çıksa da sürer (EditorCamera).
 	m_hovered = ImGui::IsItemHovered();
+	handleDrop(context, imageMin);
 	drawOverlay(context, imageMin, m_size);
+	drawGizmo(context, imageMin);
+	handleClicks(context, imageMin);
 
 	// Bilgi: sağ altta kamera hızı / kontroller
 	const std::string info = context.isPlaying() ? std::string(ICON_FA_PLAY "  Oynatılıyor") : std::string();

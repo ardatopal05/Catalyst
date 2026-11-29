@@ -117,6 +117,23 @@ void HierarchyPanel::onImGuiRender(EditorContext& context) {
 			std::memcpy(drop.entities.data(), payload->Data, drop.entities.size() * sizeof(uint64_t));
 			m_drop = std::move(drop);
 		}
+		// Proje panelinden model / mesh: sahnenin köküne eklenir.
+		if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(Gui::AssetPayload); payload && context.isEditing() && context.assets) {
+			uint64_t raw = 0;
+			std::memcpy(&raw, payload->Data, sizeof(raw));
+			if (const AssetMetadata* metadata = context.assets->getMetadata(UUID(raw))) {
+				Entity created;
+				if (metadata->type == AssetType::Model) {
+					created = instantiateModel(*context.assets, *context.editScene, metadata->id);
+				}
+				else if (metadata->type == AssetType::Mesh) {
+					created = context.editScene->createEntity(metadata->name);
+					created.addComponent<MeshRenderer>().mesh = Mesh(metadata->id);
+				}
+				if (created)
+					context.execute(EntityPresenceCommand::created("Ekle: " + metadata->name, { created }));
+			}
+		}
 		ImGui::EndDragDropTarget();
 	}
 	if (ImGui::BeginPopupContextWindow("##windowMenu", ImGuiPopupFlags_MouseButtonRight | ImGuiPopupFlags_NoOpenOverItems)) {
