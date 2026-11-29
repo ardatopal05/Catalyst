@@ -1,16 +1,26 @@
-// Faz 3'ün geçici aydınlatması: tek directional ışık + ambient, Blinn-Phong (roadmap 3.6). Amaç normal, tangent ve
-// uniform akışının doğru olduğunu kanıtlamak; PBR Faz 10'da. Bütün hesaplar linear uzayda, çıktı HDR render target'a.
+// Geçici aydınlatma: bir directional ışık + en fazla 16 nokta/spot ışık + ambient, Blinn-Phong (roadmap 3.6, 5.5).
+// PBR ve clustered forward Faz 10'da. Bütün hesaplar linear uzayda, çıktı HDR render target'a.
 //
 // Not: #include edilen dosyalar henüz shader önbelleğinin anahtarına girmiyor (Faz 6); o yüzden cbuffer'lar
 // her shader'da ayrı yazılıyor. C++ karşılıkları: Renderer/SceneRenderer.cpp (FrameUniforms, ObjectData),
 // Renderer/Material.h (MaterialUniforms).
 
+struct LocalLight {
+	float4 position;	// xyz, w: menzil
+	float4 color;		// rgb: linear renk * yoğunluk, w: 0 nokta, 1 spot
+	float4 direction;	// xyz: spot'un yönü (normalize), w: cos(dış yarım açı)
+	float4 parameters;	// x: cos(iç yarım açı)
+};
+static const uint MaxLocalLights = 16;	// SceneRenderer::MaxLocalLights
+
 cbuffer Frame : register(b0, space0) {
 	float4x4 u_ViewProjection;
 	float4 u_CameraPosition;	// xyz
-	float4 u_LightDirection;	// xyz: ışığın gittiği yön (normalize)
-	float4 u_LightColor;		// rgb: linear renk * yoğunluk
+	float4 u_LightDirection;	// xyz: directional ışığın gittiği yön (normalize)
+	float4 u_LightColor;		// rgb: linear renk * yoğunluk (directional yoksa 0)
 	float4 u_AmbientColor;		// rgb: linear
+	uint4 u_LightCount;			// x: yerel (nokta/spot) ışık sayısı
+	LocalLight u_Lights[MaxLocalLights];
 };
 
 cbuffer Material : register(b0, space1) {
@@ -62,6 +72,21 @@ VSOutput VSMain(VSInput input) {
 	return output;
 }
 
+// Blinn-Phong: L yüzeyden ışığa doğru (normalize), radiance ışığın yüzeye ulaşan rengi.
+float3 shade(float3 N, float3 V, float3 L, float3 radiance, float3 albedo) {
+	const float3 H = normalize(L + V);
+	const float NdotL = saturate(dot(N, L));
+	const float specular = NdotL > 0.0 ? pow(saturate(dot(N, H)), u_Shininess) * u_Specular : 0.0;
+	return (albedo * NdotL + specular) * radiance;
+}
+
+// Menzile göre normalize zayıflama: ışığın merkezinde 1, menzilin sonunda yumuşakça 0 (yoğunluk menzilden bağımsız).
+float rangeAttenuation(float distance, float range) {
+	const float x = distance / range;
+	const float window = saturate(1.0 - x * x * x * x);
+	return window * window / (1.0 + 25.0 * x * x);
+}
+
 float4 PSMain(VSOutput input, bool isFrontFace : SV_IsFrontFace) : SV_Target {
 	float4 albedo = u_AlbedoMap.Sample(u_Sampler, input.uv) * u_BaseColor;
 	if ((u_Flags & FlagAlphaMask) != 0)
@@ -82,13 +107,24 @@ float4 PSMain(VSOutput input, bool isFrontFace : SV_IsFrontFace) : SV_Target {
 		}
 	}
 
-	const float3 L = -u_LightDirection.xyz;
 	const float3 V = normalize(u_CameraPosition.xyz - input.worldPosition);
-	const float3 H = normalize(L + V);
-	const float NdotL = saturate(dot(N, L));
-	const float specular = NdotL > 0.0 ? pow(saturate(dot(N, H)), u_Shininess) * u_Specular : 0.0;
+	float3 color = u_AmbientColor.rgb * albedo.rgb + shade(N, V, -u_LightDirection.xyz, u_LightColor.rgb, albedo.rgb);
+
+	const uint localCount = min(u_LightCount.x, MaxLocalLights);
+	for (uint i = 0; i < localCount; ++i) {
+		const LocalLight light = u_Lights[i];
+		const float3 toLight = light.position.xyz - input.worldPosition;
+		const float distance = length(toLight);
+		if (distance >= light.position.w || distance < 1e-5)
+			continue;
+		const float3 L = toLight / distance;
+		float attenuation = rangeAttenuation(distance, light.position.w);
+		if (light.color.w > 0.5)	// spot: koninin içinde, kenarlara doğru yumuşakça sönen
+			attenuation *= smoothstep(light.direction.w, light.parameters.x, dot(-L, light.direction.xyz));
+		color += shade(N, V, L, light.color.rgb * attenuation, albedo.rgb);
+	}
 
 	const float3 emissive = u_EmissiveMap.Sample(u_Sampler, input.uv).rgb * u_Emissive.rgb;
-	const float3 color = u_AmbientColor.rgb * albedo.rgb + (albedo.rgb * NdotL + specular) * u_LightColor.rgb + emissive;
+	color += emissive;
 	return float4(color, albedo.a);
 }

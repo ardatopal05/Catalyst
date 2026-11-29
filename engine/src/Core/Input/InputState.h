@@ -1,7 +1,7 @@
 #pragma once
 #include "Core/Base.h"
-#include "Core/Input/KeyCodes.h"
-#include "Core/Input/MouseCodes.h"
+#include "Catalyst/KeyCodes.h"
+#include "Catalyst/MouseCodes.h"
 
 #include <glm/vec2.hpp>
 #include <bitset>
@@ -16,10 +16,13 @@ namespace Catalyst {
 	//   Up    : bu frame'de bırakıldı (tek frame true)
 	//
 	// Bir frame içinde basılıp bırakılan tuş da Down ve Up olarak görülür (hızlı dokunuşlar kaybolmaz).
-	// Statik Input sınıfı bunun bir örneğini kullanır. Faz 7'de editörde her bağlam (Game view, editör)
+	// Statik Input sınıfı bunun bir örneğini (getGlobal) kullanır. Faz 7'de editörde her bağlam (Game view, editör)
 	// kendi InputState'ine sahip olabilecek; sınıfın statik olmaması bunun için.
 	class CATALYST_API InputState {
 	public:
+		// Uygulamanın (Application'ın olaylarla beslediği) durumu; Input'un statik fonksiyonları bunu okur.
+		static InputState& getGlobal();
+
 		// Yeni frame: "bu frame" bayraklarını, fare delta'sını ve scroll'u sıfırlar. Olaylar işlenmeden önce çağrılır.
 		void beginFrame();
 		// Klavye/fare olaylarını durum tablosuna yansıtır; diğer olayları yok sayar. Olayı "handled" yapmaz.

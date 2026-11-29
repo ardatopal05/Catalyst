@@ -1,5 +1,6 @@
 #pragma once
 #include "Core/Base.h"
+#include "Catalyst/Scene/Entity.h"
 #include "Core/Log/LogBuffer.h"
 
 #include <imgui/imgui.h>
@@ -11,8 +12,10 @@
 
 namespace Catalyst {
 	namespace RHI { class Device; }
-	struct SceneEnvironment;
+	class Scene;
+	struct Environment;
 	struct SceneRenderSettings;
+	struct SceneRenderStats;
 
 	// Motorun hazır debug panelleri (roadmap 3.1). Her biri bir ImGui penceresi çizer; open nullptr değilse pencerenin
 	// kapatma düğmesi onu false yapar. Faz 7'de editörün panelleri bunlardan türeyecek.
@@ -42,7 +45,21 @@ namespace Catalyst {
 		// Yüklü shader'lar, derleme durumları ve "yeniden yükle" düğmeleri.
 		CATALYST_API void drawShaderPanel(RHI::Device& device, bool* open = nullptr);
 
-		// Sahne renderer'ının ayarları ve aydınlatma ortamı (clear color, wireframe, ışık).
-		CATALYST_API void drawRenderSettingsPanel(SceneRenderSettings& settings, SceneEnvironment& environment, bool* open = nullptr);
+		// Sahne renderer'ının ayarları, son çizimin sayıları ve sahnenin ortam ışığı.
+		CATALYST_API void drawRenderSettingsPanel(SceneRenderSettings& settings, Environment& environment, const SceneRenderStats* stats = nullptr,
+			bool* open = nullptr);
+
+		// Sahne hiyerarşisi (ağaç) ve seçili entity'nin bileşenleri (basit bir Inspector). Değişiklikler doğrudan
+		// bileşenlere yazılır; Faz 7'nin editöründe undo'lu komutlarla yapılacak.
+		class CATALYST_API SceneHierarchyPanel {
+		public:
+			void draw(Scene& scene, bool* open = nullptr);
+			Entity getSelection() const { return m_selection; }
+			void setSelection(Entity entity) { m_selection = entity; }
+		private:
+			void drawEntityNode(Entity entity);
+			void drawInspector(Entity entity);
+			Entity m_selection;
+		};
 	}
 }

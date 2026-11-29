@@ -13,6 +13,15 @@
     <Filter Include="include">
       <UniqueIdentifier>{216e04d0-54e0-543e-8282-c6613c7b683c}</UniqueIdentifier>
     </Filter>
+    <Filter Include="include\Catalyst">
+      <UniqueIdentifier>{3e1ef5dd-2a54-5d35-a142-a8bf0012b603}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="include\Catalyst\Math">
+      <UniqueIdentifier>{19c4e937-43be-5bbf-afbe-9442973a2655}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="include\Catalyst\Scene">
+      <UniqueIdentifier>{4fbe52f3-98f7-58b1-af8e-109062a0559f}</UniqueIdentifier>
+    </Filter>
     <Filter Include="src">
       <UniqueIdentifier>{ef05e5cb-5c38-54b1-9f6f-7bfbd8a5bbd4}</UniqueIdentifier>
     </Filter>
@@ -49,6 +58,9 @@
     <Filter Include="src\RHI\Vulkan">
       <UniqueIdentifier>{960e0fd5-e9b4-5fb8-b71c-bf559dbb46d6}</UniqueIdentifier>
     </Filter>
+    <Filter Include="src\Scene">
+      <UniqueIdentifier>{d553d436-b081-5004-886f-35c576950672}</UniqueIdentifier>
+    </Filter>
     <Filter Include="src\UI">
       <UniqueIdentifier>{23141728-2cae-5383-b0e6-a70cb45593bd}</UniqueIdentifier>
     </Filter>
@@ -59,6 +71,78 @@
   <ItemGroup>
     <ClInclude Include="include\Catalyst.h">
       <Filter>include</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Catalyst\Debug.h">
+      <Filter>include\Catalyst</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Catalyst\Export.h">
+      <Filter>include\Catalyst</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Catalyst\Input.h">
+      <Filter>include\Catalyst</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Catalyst\KeyCodes.h">
+      <Filter>include\Catalyst</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Catalyst\Math\Color.h">
+      <Filter>include\Catalyst\Math</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Catalyst\Math\Formatting.h">
+      <Filter>include\Catalyst\Math</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Catalyst\Math\Mathf.h">
+      <Filter>include\Catalyst\Math</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Catalyst\Math\Matrix4.h">
+      <Filter>include\Catalyst\Math</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Catalyst\Math\Quaternion.h">
+      <Filter>include\Catalyst\Math</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Catalyst\Math\Vector2.h">
+      <Filter>include\Catalyst\Math</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Catalyst\Math\Vector3.h">
+      <Filter>include\Catalyst\Math</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Catalyst\Math\Vector4.h">
+      <Filter>include\Catalyst\Math</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Catalyst\MouseCodes.h">
+      <Filter>include\Catalyst</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Catalyst\Scene\Behaviour.h">
+      <Filter>include\Catalyst\Scene</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Catalyst\Scene\Camera.h">
+      <Filter>include\Catalyst\Scene</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Catalyst\Scene\Entity.h">
+      <Filter>include\Catalyst\Scene</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Catalyst\Scene\Light.h">
+      <Filter>include\Catalyst\Scene</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Catalyst\Scene\MeshRenderer.h">
+      <Filter>include\Catalyst\Scene</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Catalyst\Scene\Scene.h">
+      <Filter>include\Catalyst\Scene</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Catalyst\Scene\Transform.h">
+      <Filter>include\Catalyst\Scene</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Catalyst\Script.h">
+      <Filter>include\Catalyst</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Catalyst\Time.h">
+      <Filter>include\Catalyst</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Catalyst\Timestep.h">
+      <Filter>include\Catalyst</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Catalyst\UUID.h">
+      <Filter>include\Catalyst</Filter>
     </ClInclude>
     <ClInclude Include="include\Log.h">
       <Filter>include</Filter>
@@ -81,16 +165,7 @@
     <ClInclude Include="src\Core\Handle.h">
       <Filter>src\Core</Filter>
     </ClInclude>
-    <ClInclude Include="src\Core\Input\Input.h">
-      <Filter>src\Core\Input</Filter>
-    </ClInclude>
     <ClInclude Include="src\Core\Input\InputState.h">
-      <Filter>src\Core\Input</Filter>
-    </ClInclude>
-    <ClInclude Include="src\Core\Input\KeyCodes.h">
-      <Filter>src\Core\Input</Filter>
-    </ClInclude>
-    <ClInclude Include="src\Core\Input\MouseCodes.h">
       <Filter>src\Core\Input</Filter>
     </ClInclude>
     <ClInclude Include="src\Core\Layer.h">
@@ -117,12 +192,6 @@
     <ClInclude Include="src\Core\Time.h">
       <Filter>src\Core</Filter>
     </ClInclude>
-    <ClInclude Include="src\Core\Timestep.h">
-      <Filter>src\Core</Filter>
-    </ClInclude>
-    <ClInclude Include="src\Core\UUID.h">
-      <Filter>src\Core</Filter>
-    </ClInclude>
     <ClInclude Include="src\Events\ApplicationEvent.h">
       <Filter>src\Events</Filter>
     </ClInclude>
@@ -135,7 +204,7 @@
     <ClInclude Include="src\Events\MouseEvent.h">
       <Filter>src\Events</Filter>
     </ClInclude>
-    <ClInclude Include="src\Math\Transform.h">
+    <ClInclude Include="src\Math\MathInterop.h">
       <Filter>src\Math</Filter>
     </ClInclude>
     <ClInclude Include="src\Platform\ProcessMemory.h">
@@ -143,9 +212,6 @@
     </ClInclude>
     <ClInclude Include="src\Platform\Window.h">
       <Filter>src\Platform</Filter>
-    </ClInclude>
-    <ClInclude Include="src\Renderer\Camera.h">
-      <Filter>src\Renderer</Filter>
     </ClInclude>
     <ClInclude Include="src\Renderer\DebugDraw.h">
       <Filter>src\Renderer</Filter>
@@ -169,6 +235,9 @@
       <Filter>src\Renderer</Filter>
     </ClInclude>
     <ClInclude Include="src\Renderer\RenderTarget.h">
+      <Filter>src\Renderer</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Renderer\RenderView.h">
       <Filter>src\Renderer</Filter>
     </ClInclude>
     <ClInclude Include="src\Renderer\SceneRenderer.h">
@@ -228,6 +297,15 @@
     <ClInclude Include="src\RHI\Vulkan\VKSwapchain.h">
       <Filter>src\RHI\Vulkan</Filter>
     </ClInclude>
+    <ClInclude Include="src\Scene\ComponentRegistry.h">
+      <Filter>src\Scene</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Scene\SceneData.h">
+      <Filter>src\Scene</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Scene\SceneHost.h">
+      <Filter>src\Scene</Filter>
+    </ClInclude>
     <ClInclude Include="src\UI\DebugPanels.h">
       <Filter>src\UI</Filter>
     </ClInclude>
@@ -244,6 +322,9 @@
       <Filter>src\Core</Filter>
     </ClCompile>
     <ClCompile Include="src\Core\CrashHandler.cpp">
+      <Filter>src\Core</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Core\Debug.cpp">
       <Filter>src\Core</Filter>
     </ClCompile>
     <ClCompile Include="src\Core\FileSystem\FileSystem.cpp">
@@ -270,7 +351,13 @@
     <ClCompile Include="src\Core\UUID.cpp">
       <Filter>src\Core</Filter>
     </ClCompile>
-    <ClCompile Include="src\Math\Transform.cpp">
+    <ClCompile Include="src\Math\Color.cpp">
+      <Filter>src\Math</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Math\Matrix4.cpp">
+      <Filter>src\Math</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Math\Quaternion.cpp">
       <Filter>src\Math</Filter>
     </ClCompile>
     <ClCompile Include="src\Platform\ProcessMemory.cpp">
@@ -278,9 +365,6 @@
     </ClCompile>
     <ClCompile Include="src\Platform\Window.cpp">
       <Filter>src\Platform</Filter>
-    </ClCompile>
-    <ClCompile Include="src\Renderer\Camera.cpp">
-      <Filter>src\Renderer</Filter>
     </ClCompile>
     <ClCompile Include="src\Renderer\DebugDraw.cpp">
       <Filter>src\Renderer</Filter>
@@ -304,6 +388,9 @@
       <Filter>src\Renderer</Filter>
     </ClCompile>
     <ClCompile Include="src\Renderer\RenderTarget.cpp">
+      <Filter>src\Renderer</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Renderer\RenderView.cpp">
       <Filter>src\Renderer</Filter>
     </ClCompile>
     <ClCompile Include="src\Renderer\SceneRenderer.cpp">
@@ -341,6 +428,27 @@
     </ClCompile>
     <ClCompile Include="src\RHI\Vulkan\VKSwapchain.cpp">
       <Filter>src\RHI\Vulkan</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Scene\Camera.cpp">
+      <Filter>src\Scene</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Scene\ComponentRegistry.cpp">
+      <Filter>src\Scene</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Scene\Entity.cpp">
+      <Filter>src\Scene</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Scene\Hierarchy.cpp">
+      <Filter>src\Scene</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Scene\Scene.cpp">
+      <Filter>src\Scene</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Scene\Transform.cpp">
+      <Filter>src\Scene</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Scene\TransformSystem.cpp">
+      <Filter>src\Scene</Filter>
     </ClCompile>
     <ClCompile Include="src\UI\DebugPanels.cpp">
       <Filter>src\UI</Filter>

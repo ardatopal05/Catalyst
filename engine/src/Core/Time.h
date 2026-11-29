@@ -1,6 +1,6 @@
 #pragma once
 #include "Core/Base.h"
-#include "Core/Timestep.h"
+#include "Catalyst/Time.h"
 
 #include <cstdint>
 
@@ -33,30 +33,8 @@ namespace Catalyst {
 		FrameStats m_stats;
 	};
 
-	// Unity'deki Time sınıfının karşılığı. Application her frame başında günceller.
-	class CATALYST_API Time {
-	public:
-		// Son frame'in süresi (saniye). Debugger'da beklemek gibi uzun duraklamalardan sonra
-		// fizik/animasyon patlamasın diye MaxDeltaTime ile sınırlanır.
-		static Timestep getDeltaTime() { return s_deltaTime; }
-		// Uygulama başlangıcından beri geçen gerçek süre (saniye, sınırlanmamış).
-		static double getElapsedTime() { return s_elapsedTime; }
-		// Başlangıçtan beri işlenen frame sayısı (ilk frame'de 1).
-		static uint64_t getFrameCount() { return s_frameCount; }
-		// Son örnekleme aralığının FPS / frame süresi özeti (yarım saniyede bir güncellenir).
-		// Pencere başlığı ve Faz 3'teki debug istatistik paneli bunu gösterir.
-		static const FrameStats& getFrameStats() { return s_frameStatsCounter.getStats(); }
-
-		static constexpr float MaxDeltaTime = 0.25f;
-	private:
-		friend class Application;
-		static void reset();
-		// Frame istatistikleri bu frame'de güncellendiyse true döner.
-		static bool beginFrame();
-
-		static Timestep s_deltaTime;
-		static double s_elapsedTime;
-		static uint64_t s_frameCount;
-		static FrameStatsCounter s_frameStatsCounter;
-	};
+	// Uygulamanın son örnekleme aralığındaki FPS / frame süresi özeti (yarım saniyede bir güncellenir).
+	// Pencere başlığı ve debug istatistik paneli bunu gösterir. Application günceller.
+	CATALYST_API const FrameStats& getFrameStats();
+	CATALYST_API FrameStatsCounter& getFrameStatsCounter();
 }

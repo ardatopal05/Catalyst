@@ -1,5 +1,5 @@
 #pragma once
-#include "Core/Base.h"
+#include "Catalyst/Export.h"
 
 #include <cstdint>
 #include <functional>

@@ -1,0 +1,430 @@
+#include "Catalyst/Scene/Scene.h"
+#include "Core/Log/EngineLog.h"
+#include "Core/Profiler.h"
+#include "Scene/ComponentRegistry.h"
+#include "Scene/SceneHost.h"
+
+#include <unordered_map>
+
+using namespace Catalyst;
+
+namespace {
+	entt::entity createEntityRecord(SceneData& data, UUID id, std::string_view name, entt::entity hint = entt::null) {
+		entt::registry& registry = data.registry;
+		const entt::entity entity = hint != entt::null ? registry.create(hint) : registry.create();
+		registry.emplace<IDComponent>(entity, id);
+		registry.emplace<NameComponent>(entity, std::string(name));
+		Transform& transform = registry.emplace<Transform>(entity);
+		SceneHost::bindTransform(transform, *data.owner, entity);
+		registry.emplace<RelationshipComponent>(entity);
+		registry.emplace<WorldTransformComponent>(entity);
+		data.entitiesByID[id] = entity;
+		return entity;
+	}
+
+	// Bir entity'nin bütün bileşenlerini (kimlik ve hiyerarşi hariç) başka bir entity'ye kopyalar. Behaviour'lar
+	// kopyalanır; kopyalar henüz oluşturulmamış (onCreate çağrılmamış) sayılır.
+	void copyComponents(const SceneData& source, entt::entity from, SceneData& destination, entt::entity to) {
+		const NameComponent& name = source.registry.get<NameComponent>(from);
+		NameComponent& targetName = destination.registry.get<NameComponent>(to);
+		targetName.tag = name.tag;
+		targetName.active = name.active;
+		for (const ComponentType& type : ComponentRegistry::getBuiltinTypes()) {
+			if (type.has(source.registry, from))
+				type.copy(source.registry, from, destination.registry, to);
+		}
+		if (const ScriptComponent* scripts = source.registry.try_get<ScriptComponent>(from)) {
+			ScriptComponent copy;
+			for (const ScriptInstance& instance : scripts->scripts) {
+				if (instance.pendingRemoval || !instance.behaviour)
+					continue;
+				std::unique_ptr<Behaviour> clone = instance.type->clone(*instance.behaviour);
+				if (!clone) {
+					CATALYST_CORE_WARN("Sahne kopyalanırken '{0}' kopyalanamadı (kopyalanamayan bir tip); yeniden oluşturuldu.", instance.type->name);
+					clone = instance.type->create();
+				}
+				SceneHost::bindBehaviour(*clone, *destination.owner, to);
+				copy.scripts.push_back({ std::move(clone), instance.type });
+			}
+			if (!copy.scripts.empty())
+				destination.registry.emplace<ScriptComponent>(to, std::move(copy));
+		}
+	}
+}
+
+// --- Scene ---
+
+Scene::Scene(std::string_view name) : m_data(std::make_unique<SceneData>()) {
+	m_data->owner = this;
+	m_data->name = name;
+}
+
+Scene::~Scene() {
+	if (m_data->running)
+		SceneHost::stopRuntime(*this);
+}
+
+const std::string& Scene::getName() const {
+	return m_data->name;
+}
+
+void Scene::setName(std::string_view name) {
+	m_data->name = name;
+}
+
+Entity Scene::createEntity(std::string_view name) {
+	return createEntity(name, Entity());
+}
+
+Entity Scene::createEntity(std::string_view name, Entity parent) {
+	SceneData& data = *m_data;
+	const entt::entity entity = createEntityRecord(data, UUID(), name);
+	entt::entity parentHandle = entt::null;
+	if (parent.isValid()) {
+		if (parent.m_scene == this)
+			parentHandle = SceneHost::getHandle(parent);
+		else
+			CATALYST_CORE_ERROR("Scene::createEntity: parent '{0}' başka bir sahnede; '{1}' kök olarak oluşturuldu.", parent.getName(), name);
+	}
+	attachToParent(data, entity, parentHandle);
+	return SceneHost::makeEntity(*this, entity);
+}
+
+void Scene::destroy(Entity entity) {
+	if (!entity.isValid() || entity.m_scene != this)
+		return;
+	SceneData& data = *m_data;
+	data.pendingDestroys.push_back(SceneHost::getHandle(entity));
+	if (data.deferDepth == 0)
+		SceneHost::processPending(data);
+}
+
+Entity Scene::instantiate(Entity original) {
+	if (!original.isValid())
+		return {};
+	if (original.m_scene != this) {
+		CATALYST_CORE_ERROR("Scene::instantiate: '{0}' başka bir sahnede.", original.getName());
+		return {};
+	}
+	SceneData& data = *m_data;
+	entt::registry& registry = data.registry;
+	std::vector<entt::entity> subtree;
+	collectSubtree(registry, SceneHost::getHandle(original), subtree);
+
+	std::unordered_map<entt::entity, entt::entity> mapping;
+	std::vector<entt::entity> created;
+	created.reserve(subtree.size());
+	for (const entt::entity source : subtree) {
+		const entt::entity copy = createEntityRecord(data, UUID(), registry.get<NameComponent>(source).name);
+		mapping[source] = copy;
+		copyComponents(data, source, data, copy);
+		const entt::entity sourceParent = registry.get<RelationshipComponent>(source).parent;
+		const auto parent = mapping.find(sourceParent);
+		attachToParent(data, copy, source == subtree.front() ? sourceParent : (parent != mapping.end() ? parent->second : entt::null));
+		created.push_back(copy);
+	}
+
+	// Oyun çalışıyorsa yeni Behaviour'lar hemen oluşturulur (Unity'deki Awake); onStart bir sonraki güncellemede.
+	if (data.running) {
+		++data.deferDepth;
+		for (const entt::entity entity : created) {
+			if (ScriptComponent* scripts = registry.try_get<ScriptComponent>(entity)) {
+				for (size_t i = 0; i < scripts->scripts.size(); ++i) {
+					ScriptInstance& instance = registry.get<ScriptComponent>(entity).scripts[i];
+					if (instance.created)
+						continue;
+					instance.created = true;
+					Behaviour* behaviour = instance.behaviour.get();
+					behaviour->onCreate();
+				}
+			}
+		}
+		--data.deferDepth;
+		if (data.deferDepth == 0)
+			SceneHost::processPending(data);
+	}
+	return SceneHost::makeEntity(*this, created.front());
+}
+
+Entity Scene::findByName(std::string_view name) const {
+	const SceneData& data = *m_data;
+	// Hiyerarşi sırasıyla (kökler ve altları), Unity'deki gibi ilk bulunan.
+	std::vector<entt::entity> order;
+	for (entt::entity root = data.firstRoot; root != entt::null; root = data.registry.get<RelationshipComponent>(root).nextSibling)
+		collectSubtree(data.registry, root, order);
+	for (const entt::entity entity : order) {
+		if (data.registry.get<NameComponent>(entity).name == name)
+			return SceneHost::makeEntity(*this, entity);
+	}
+	return {};
+}
+
+Entity Scene::findByID(UUID id) const {
+	const auto it = m_data->entitiesByID.find(id);
+	return it != m_data->entitiesByID.end() ? SceneHost::makeEntity(*this, it->second) : Entity();
+}
+
+std::vector<Entity> Scene::getRootEntities() const {
+	const SceneData& data = *m_data;
+	std::vector<Entity> roots;
+	roots.reserve(data.rootCount);
+	for (entt::entity root = data.firstRoot; root != entt::null; root = data.registry.get<RelationshipComponent>(root).nextSibling)
+		roots.push_back(SceneHost::makeEntity(*this, root));
+	return roots;
+}
+
+size_t Scene::getEntityCount() const {
+	return m_data->registry.storage<IDComponent>().size();
+}
+
+Environment& Scene::getEnvironment() {
+	return m_data->environment;
+}
+
+const Environment& Scene::getEnvironment() const {
+	return m_data->environment;
+}
+
+std::vector<Entity> Scene::findEntitiesWithBuiltin(Detail::ComponentId id) const {
+	const ComponentType& type = ComponentRegistry::get(id);
+	std::vector<Entity> result;
+	for (const entt::entity entity : m_data->registry.view<IDComponent>()) {
+		if (type.has(m_data->registry, entity))
+			result.push_back(SceneHost::makeEntity(*this, entity));
+	}
+	return result;
+}
+
+std::vector<Entity> Scene::getEntitiesWithBehaviours() const {
+	std::vector<Entity> result;
+	for (const entt::entity entity : m_data->registry.view<ScriptComponent>())
+		result.push_back(SceneHost::makeEntity(*this, entity));
+	return result;
+}
+
+// --- SceneHost ---
+
+void SceneHost::bindTransform(Transform& transform, Scene& scene, entt::entity entity) {
+	transform.m_scene = &scene;
+	transform.m_entity = static_cast<uint32_t>(entity);
+}
+
+void SceneHost::bindBehaviour(Behaviour& behaviour, Scene& scene, entt::entity entity) {
+	behaviour.m_entity = makeEntity(scene, entity);
+}
+
+std::unique_ptr<Scene> SceneHost::copy(const Scene& source) {
+	CATALYST_PROFILE_FUNCTION();
+	auto result = std::make_unique<Scene>(source.getName());
+	const SceneData& from = *source.m_data;
+	SceneData& to = *result->m_data;
+	to.environment = from.environment;
+
+	// Hiyerarşi sırasıyla: her entity'nin parent'ı kendisinden önce oluşur, kardeş sırası korunur. Entity numaraları da
+	// mümkünse aynı tutulur (registry'nin create(hint)'i).
+	std::vector<entt::entity> order;
+	for (entt::entity root = from.firstRoot; root != entt::null; root = from.registry.get<RelationshipComponent>(root).nextSibling)
+		collectSubtree(from.registry, root, order);
+
+	std::unordered_map<entt::entity, entt::entity> mapping;
+	mapping.reserve(order.size());
+	for (const entt::entity entity : order) {
+		const entt::entity copy = createEntityRecord(to, from.registry.get<IDComponent>(entity).id, from.registry.get<NameComponent>(entity).name, entity);
+		mapping[entity] = copy;
+		copyComponents(from, entity, to, copy);
+		const entt::entity parent = from.registry.get<RelationshipComponent>(entity).parent;
+		attachToParent(to, copy, parent != entt::null ? mapping.at(parent) : entt::null);
+	}
+	updateWorldTransforms(to);
+	return result;
+}
+
+void SceneHost::startRuntime(Scene& scene) {
+	SceneData& data = *scene.m_data;
+	if (data.running)
+		return;
+	CATALYST_PROFILE_FUNCTION();
+	data.running = true;
+	++data.deferDepth;
+	std::vector<entt::entity> entities(data.registry.view<ScriptComponent>().begin(), data.registry.view<ScriptComponent>().end());
+	for (const entt::entity entity : entities) {
+		for (size_t i = 0;; ++i) {
+			ScriptComponent* scripts = data.registry.valid(entity) ? data.registry.try_get<ScriptComponent>(entity) : nullptr;
+			if (!scripts || i >= scripts->scripts.size())
+				break;
+			ScriptInstance& instance = scripts->scripts[i];
+			if (instance.created || instance.pendingRemoval)
+				continue;
+			instance.created = true;
+			instance.behaviour->onCreate();
+		}
+	}
+	--data.deferDepth;
+	if (data.deferDepth == 0)
+		processPending(data);
+}
+
+void SceneHost::stopRuntime(Scene& scene) {
+	SceneData& data = *scene.m_data;
+	if (!data.running)
+		return;
+	CATALYST_PROFILE_FUNCTION();
+	++data.deferDepth;
+	std::vector<entt::entity> entities(data.registry.view<ScriptComponent>().begin(), data.registry.view<ScriptComponent>().end());
+	for (const entt::entity entity : entities) {
+		for (size_t i = 0;; ++i) {
+			ScriptComponent* scripts = data.registry.valid(entity) ? data.registry.try_get<ScriptComponent>(entity) : nullptr;
+			if (!scripts || i >= scripts->scripts.size())
+				break;
+			ScriptInstance& instance = scripts->scripts[i];
+			if (!instance.created)
+				continue;
+			instance.created = false;
+			instance.started = false;
+			instance.behaviour->onDestroy();
+		}
+	}
+	--data.deferDepth;
+	data.running = false;
+	if (data.deferDepth == 0)
+		processPending(data);
+}
+
+void SceneHost::updateRuntime(Scene& scene, Timestep ts) {
+	CATALYST_PROFILE_FUNCTION();
+	SceneData& data = *scene.m_data;
+	if (!data.running)
+		startRuntime(scene);
+	entt::registry& registry = data.registry;
+
+	// Script'ler sırasında eklenen/silinen entity'ler bu listeyi bozmasın: önce bir kopya.
+	std::vector<entt::entity> entities(registry.view<ScriptComponent>().begin(), registry.view<ScriptComponent>().end());
+	++data.deferDepth;
+	// 1) Bu frame başlayanların onStart'ı (Unity: bütün Start'lar Update'lerden önce).
+	// 2) Hepsinin onUpdate'i. Her çağrıdan sonra bileşen yeniden alınır: Behaviour'lar bileşen ekleyebilir.
+	for (int pass = 0; pass < 2; ++pass) {
+		for (const entt::entity entity : entities) {
+			if (!registry.valid(entity) || !isActiveInHierarchy(registry, entity))
+				continue;
+			for (size_t i = 0;; ++i) {
+				ScriptComponent* scripts = registry.try_get<ScriptComponent>(entity);
+				if (!scripts || i >= scripts->scripts.size())
+					break;
+				ScriptInstance& instance = scripts->scripts[i];
+				if (instance.pendingRemoval || !instance.behaviour->isEnabled())
+					continue;
+				Behaviour* behaviour = instance.behaviour.get();
+				if (!instance.created) {
+					instance.created = true;
+					behaviour->onCreate();
+					continue;	// bir sonraki frame başlar
+				}
+				if (pass == 0) {
+					if (!instance.started) {
+						instance.started = true;
+						behaviour->onStart();
+					}
+				}
+				else if (instance.started) {
+					behaviour->onUpdate(ts);
+				}
+			}
+		}
+	}
+	--data.deferDepth;
+	processPending(data);
+	updateWorldTransforms(data);
+}
+
+void SceneHost::updateEditor(Scene& scene, Timestep) {
+	updateWorldTransforms(*scene.m_data);
+}
+
+void SceneHost::updateTransforms(Scene& scene) {
+	updateWorldTransforms(*scene.m_data);
+}
+
+Entity SceneHost::findMainCamera(const Scene& scene) {
+	// Yalnızca kameralar gezilir (sahnedeki entity sayısından bağımsız). "İlk kamera": ilk eklenen.
+	const entt::registry& registry = scene.m_data->registry;
+	entt::entity first = entt::null;
+	// EnTT view'ları sondan başa gezer: tersten gezmek eklenme sırasıdır (silme olmadıkça).
+	const auto cameras = registry.view<const Camera>();
+	for (auto it = cameras.rbegin(); it != cameras.rend(); ++it) {
+		const entt::entity entity = *it;
+		if (!isActiveInHierarchy(registry, entity))
+			continue;
+		if (registry.get<Camera>(entity).primary)
+			return makeEntity(scene, entity);
+		if (first == entt::null)
+			first = entity;
+	}
+	return first != entt::null ? makeEntity(scene, first) : Entity();
+}
+
+void SceneHost::processPending(SceneData& data) {
+	entt::registry& registry = data.registry;
+	// onDestroy'lar yeni silme/kaldırma isteyebilir: liste boşalana kadar.
+	while (!data.pendingDestroys.empty() || !data.pendingBehaviourRemovals.empty()) {
+		++data.deferDepth;
+		// Behaviour kaldırmaları
+		std::vector<entt::entity> removals;
+		removals.swap(data.pendingBehaviourRemovals);
+		for (const entt::entity entity : removals) {
+			// Önce onDestroy'lar (sahiplik hâlâ listede), sonra silme. Bileşen her çağrıdan sonra yeniden alınır.
+			for (size_t i = 0;; ++i) {
+				ScriptComponent* scripts = registry.valid(entity) ? registry.try_get<ScriptComponent>(entity) : nullptr;
+				if (!scripts || i >= scripts->scripts.size())
+					break;
+				ScriptInstance& instance = scripts->scripts[i];
+				if (instance.pendingRemoval && instance.created && data.running) {
+					instance.created = false;
+					instance.behaviour->onDestroy();
+				}
+			}
+			ScriptComponent* scripts = registry.valid(entity) ? registry.try_get<ScriptComponent>(entity) : nullptr;
+			if (!scripts)
+				continue;
+			std::erase_if(scripts->scripts, [](const ScriptInstance& instance) { return instance.pendingRemoval; });
+			if (scripts->scripts.empty())
+				registry.remove<ScriptComponent>(entity);
+		}
+
+		// Entity silmeleri (çocuklarıyla)
+		std::vector<entt::entity> destroys;
+		destroys.swap(data.pendingDestroys);
+		for (const entt::entity root : destroys) {
+			if (!registry.valid(root))
+				continue;
+			std::vector<entt::entity> subtree;
+			collectSubtree(registry, root, subtree);
+			if (data.running) {
+				for (const entt::entity entity : subtree) {
+					for (size_t i = 0;; ++i) {
+						ScriptComponent* scripts = registry.try_get<ScriptComponent>(entity);
+						if (!scripts || i >= scripts->scripts.size())
+							break;
+						ScriptInstance& instance = scripts->scripts[i];
+						if (!instance.created)
+							continue;
+						instance.created = false;
+						instance.behaviour->onDestroy();
+					}
+				}
+			}
+			// onDestroy içinde silinmiş ya da altına yeni entity eklenmiş olabilir.
+			if (!registry.valid(root))
+				continue;
+			subtree.clear();
+			collectSubtree(registry, root, subtree);
+			detachFromParent(data, root);
+			for (const entt::entity entity : subtree) {
+				if (!registry.valid(entity))
+					continue;
+				data.entitiesByID.erase(registry.get<IDComponent>(entity).id);
+				registry.destroy(entity);
+			}
+		}
+		--data.deferDepth;
+	}
+}

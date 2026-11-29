@@ -7,7 +7,7 @@
 #include <span>
 
 namespace Catalyst {
-	struct Transform;
+	class Transform;
 
 	// Anlık debug çizimi (roadmap 3.7): Unity'deki Debug.DrawLine / Gizmos karşılığı. Frame içinde istendiği yerden
 	// çağrılır; çizgiler SceneRenderer sahneyi çizerken tek bir draw call'da çizilir ve frame sonunda silinir.
@@ -34,7 +34,7 @@ namespace Catalyst {
 		CATALYST_API void frustum(const glm::mat4& viewProjection, const glm::vec4& color = { 1.0f, 1.0f, 1.0f, 1.0f });
 		// XZ düzleminde ızgara (her `majorEvery` çizgide bir daha parlak).
 		CATALYST_API void grid(const glm::vec3& center, float size, float spacing, const glm::vec4& color = { 0.5f, 0.5f, 0.5f, 0.5f }, uint32_t majorEvery = 10);
-		// Transform'un yerel eksenleri (X kırmızı, Y yeşil, Z mavi).
+		// Transform'un eksenleri dünyada (X kırmızı, Y yeşil, Z mavi; +Z = arkası).
 		CATALYST_API void axes(const Transform& transform, float size = 1.0f);
 
 		// --- Motor içi ---

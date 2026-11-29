@@ -1,6 +1,6 @@
 #include <doctest/doctest.h>
-#include "Core/UUID.h"
-#include "Core/Timestep.h"
+#include "Catalyst/UUID.h"
+#include "Catalyst/Timestep.h"
 
 #include <unordered_set>
 

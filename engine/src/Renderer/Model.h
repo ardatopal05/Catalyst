@@ -3,6 +3,7 @@
 #include "Renderer/Material.h"
 #include "Renderer/Mesh.h"
 #include "Renderer/ModelLoader.h"
+#include "Catalyst/Scene/Entity.h"
 
 #include <glm/glm.hpp>
 
@@ -12,10 +13,11 @@
 #include <vector>
 
 namespace Catalyst {
-	class SceneRenderer;
+	class Entity;
+	class Scene;
 
-	// GPU'daki bir model: mesh'ler, materyaller, texture'lar ve mesh örnekleri (glTF node'ları).
-	// Geçici yapı: Faz 5'te örnekler entity'lere, Faz 6'da mesh/materyal/texture'lar asset'lere ayrılır.
+	// GPU'daki bir model: mesh'ler, materyaller, texture'lar ve mesh örnekleri (glTF node'ları). Sahneye instantiate ile
+	// entity'ler olarak eklenir. Geçici yapı: Faz 6'da mesh/materyal/texture'lar asset'lere ayrılır.
 	class CATALYST_API Model {
 	public:
 		// glTF dosyasını (sanal yol olabilir) yükler ve GPU kaynaklarını oluşturur. Başarısızsa false (error doldurulur).
@@ -29,14 +31,17 @@ namespace Catalyst {
 		bool reupload(RHI::Device& device);
 
 		bool isValid() const { return !m_meshes.empty(); }
-		// Bütün örnekleri, verilen dünya matrisiyle çarpılmış halde çizer.
-		void draw(SceneRenderer& renderer, const glm::mat4& transform = glm::mat4(1.0f)) const;
+		// Modeli sahneye ekler: model adında bir kök entity (parent verilirse onun çocuğu) ve her mesh örneği için
+		// MeshRenderer'lı bir çocuk. Entity'ler modelin mesh/materyallerini gösterir: model, entity'lerden önce silinmemeli.
+		Entity instantiate(Scene& scene, Entity parent) const;
+		Entity instantiate(Scene& scene) const;
 
 		const std::string& getName() const { return m_name; }
 		const AABB& getBounds() const { return m_bounds; }	// model uzayında
 		const std::vector<Mesh>& getMeshes() const { return m_meshes; }
 		const std::vector<ModelInstance>& getInstances() const { return m_instances; }
 		std::vector<Material>& getMaterials() { return m_materials; }
+		const std::vector<Material>& getMaterials() const { return m_materials; }
 		uint32_t getTriangleCount() const;
 		size_t getTextureCount() const { return m_textures.size(); }
 	private:

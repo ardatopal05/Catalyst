@@ -1,6 +1,6 @@
 #pragma once
 #include "Events/Event.h"
-#include "Core/Input/MouseCodes.h"
+#include "Catalyst/MouseCodes.h"
 
 #include <format>
 

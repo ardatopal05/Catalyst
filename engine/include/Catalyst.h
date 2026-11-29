@@ -1,6 +1,10 @@
 #pragma once
 
-// Catalyst'ın istemci (sandbox, ileride editör / player) tarafından include edilen tek başlığı.
+// Catalyst'ın motoru çalıştıran istemcilerin (sandbox, ileride editör / player) include ettiği başlık: kullanıcı
+// API'si + motorun iç sistemleri. Oyun kodu (Behaviour'lar) bunu değil yalnızca <Catalyst/Script.h>'ı include eder.
+
+// Kullanıcı API'si (matematik, sahne, bileşenler, Time, Input, Debug)
+#include "Catalyst/Script.h"
 
 // Core
 #include "Core/Base.h"
@@ -9,16 +13,12 @@
 #include "Core/Layer.h"
 #include "Core/Profiler.h"
 #include "Core/Time.h"
-#include "Core/Timestep.h"
-#include "Core/UUID.h"
 #include "Core/FileSystem/FileSystem.h"
 #include "Log.h"
-#include "Math/Transform.h"
+#include "Math/MathInterop.h"
 
 // Input ve olaylar
-#include "Core/Input/Input.h"
-#include "Core/Input/KeyCodes.h"
-#include "Core/Input/MouseCodes.h"
+#include "Core/Input/InputState.h"
 #include "Events/Event.h"
 #include "Events/ApplicationEvent.h"
 #include "Events/KeyEvent.h"
@@ -28,15 +28,17 @@
 #include "Platform/ProcessMemory.h"
 #include "Platform/Window.h"
 
-// RHI. Not: oyun kodu Faz 5'ten itibaren RHI'yi görmeyecek (MeshRenderer bileşeni + SceneRenderer);
-// şimdilik sandbox motor geliştirme alanı olarak doğrudan kullanıyor.
+// RHI (oyun kodu görmez: MeshRenderer bileşeni + SceneRenderer; sandbox motor geliştirme alanı olarak kullanıyor)
 #include "RHI/GraphicsAPI.h"
 #include "RHI/RHITypes.h"
 #include "RHI/RHIDevice.h"
 #include "RHI/CommandList.h"
 
+// Sahne (çalıştırma: Edit / Play, kopyalama; bileşen kayıt defteri)
+#include "Scene/ComponentRegistry.h"
+#include "Scene/SceneHost.h"
+
 // Renderer
-#include "Renderer/Camera.h"
 #include "Renderer/DebugDraw.h"
 #include "Renderer/FlyCamera.h"
 #include "Renderer/Image.h"
@@ -45,6 +47,7 @@
 #include "Renderer/Model.h"
 #include "Renderer/ModelLoader.h"
 #include "Renderer/RenderTarget.h"
+#include "Renderer/RenderView.h"
 #include "Renderer/SceneRenderer.h"
 #include "Renderer/TextureLoader.h"
 

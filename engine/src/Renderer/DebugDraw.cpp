@@ -1,5 +1,6 @@
 #include "Renderer/DebugDraw.h"
-#include "Math/Transform.h"
+#include "Catalyst/Scene/Transform.h"
+#include "Math/MathInterop.h"
 
 #include <glm/gtc/constants.hpp>
 
@@ -140,9 +141,10 @@ void DebugDraw::grid(const glm::vec3& center, float size, float spacing, const g
 }
 
 void DebugDraw::axes(const Transform& transform, float size) {
-	addLine(transform.position, transform.position + transform.right() * size, packColor({ 1.0f, 0.2f, 0.2f, 1.0f }));
-	addLine(transform.position, transform.position + transform.up() * size, packColor({ 0.2f, 1.0f, 0.2f, 1.0f }));
-	addLine(transform.position, transform.position - transform.forward() * size, packColor({ 0.3f, 0.5f, 1.0f, 1.0f }));
+	const glm::vec3 position = toGlm(transform.getWorldPosition());
+	addLine(position, position + toGlm(transform.right()) * size, packColor({ 1.0f, 0.2f, 0.2f, 1.0f }));
+	addLine(position, position + toGlm(transform.up()) * size, packColor({ 0.2f, 1.0f, 0.2f, 1.0f }));
+	addLine(position, position - toGlm(transform.forward()) * size, packColor({ 0.3f, 0.5f, 1.0f, 1.0f }));
 }
 
 std::span<const DebugDraw::LineVertex> DebugDraw::getVertices() {

@@ -2,8 +2,11 @@
 #include "Core/Application.h"
 #include "Core/Log/Log.h"
 #include "Core/Time.h"
+#include "Catalyst/Scene/Scene.h"
+#include "Renderer/Mesh.h"
 #include "Renderer/SceneRenderer.h"
 #include "RHI/RHIDevice.h"
+#include "Scene/SceneHost.h"
 
 #include <algorithm>
 #include <cmath>
@@ -54,7 +57,7 @@ void StatsPanel::draw(RHI::Device& device, bool* open) {
 		ImGui::End();
 		return;
 	}
-	const FrameStats& frame = Time::getFrameStats();
+	const FrameStats& frame = getFrameStats();
 	ImGui::Text("%.0f FPS   %.2f ms", frame.fps, frame.averageFrameTimeMs);
 	ImGui::TextDisabled("min %.2f ms, maks %.2f ms (yarım saniyelik pencere)", frame.minFrameTimeMs, frame.maxFrameTimeMs);
 
@@ -237,34 +240,132 @@ void UI::drawShaderPanel(RHI::Device& device, bool* open) {
 
 // --- Render ayarları ---
 
-void UI::drawRenderSettingsPanel(SceneRenderSettings& settings, SceneEnvironment& environment, bool* open) {
+void UI::drawRenderSettingsPanel(SceneRenderSettings& settings, Environment& environment, const SceneRenderStats* stats, bool* open) {
 	if (!ImGui::Begin("Render Ayarları", open)) {
 		ImGui::End();
 		return;
 	}
 	ImGui::SeparatorText("Görüntü");
-	ImGui::ColorEdit3("Arka plan", &environment.clearColor.x);
 	ImGui::Checkbox("Wireframe", &settings.wireframe);
 	ImGui::SameLine();
 	ImGui::Checkbox("Debug çizimleri", &settings.debugDraw);
+	ImGui::Checkbox("Frustum culling", &settings.frustumCulling);
 	ImGui::SliderFloat("Pozlama", &settings.exposure, 0.1f, 8.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
+	if (stats)
+		ImGui::TextDisabled("Son görünüm: %u renderer, %u kırpıldı, %u çizim, %u ışık", stats->renderers, stats->culled, stats->drawCalls, stats->lights);
 
-	ImGui::SeparatorText("Directional ışık");
-	// Yön, iki açıyla düzenlenir: yükseklik (ışık ne kadar yukarıdan) ve yatay açı.
-	glm::vec3 direction = glm::length(environment.light.direction) > 0.0f ? glm::normalize(environment.light.direction) : glm::vec3(0.0f, -1.0f, 0.0f);
-	float elevation = glm::degrees(std::asin(std::clamp(-direction.y, -1.0f, 1.0f)));
-	float azimuth = glm::degrees(std::atan2(-direction.x, -direction.z));
-	bool changed = ImGui::SliderFloat("Yükseklik", &elevation, -89.0f, 89.0f, "%.0f°");
-	changed |= ImGui::SliderFloat("Yatay açı", &azimuth, -180.0f, 180.0f, "%.0f°");
-	if (changed) {
-		const float el = glm::radians(elevation), az = glm::radians(azimuth);
-		environment.light.direction = { -std::cos(el) * std::sin(az), -std::sin(el), -std::cos(el) * std::cos(az) };
-	}
-	ImGui::ColorEdit3("Işık rengi", &environment.light.color.x);
-	ImGui::SliderFloat("Yoğunluk", &environment.light.intensity, 0.0f, 10.0f, "%.2f");
-
-	ImGui::SeparatorText("Ortam");
-	ImGui::ColorEdit3("Ortam rengi", &environment.ambientColor.x);
+	ImGui::SeparatorText("Ortam ışığı");
+	ImGui::ColorEdit3("Ortam rengi", &environment.ambientColor.r);
 	ImGui::SliderFloat("Ortam yoğunluğu", &environment.ambientIntensity, 0.0f, 2.0f, "%.2f");
 	ImGui::End();
+}
+
+// --- Sahne hiyerarşisi ---
+
+void SceneHierarchyPanel::draw(Scene& scene, bool* open) {
+	if (!ImGui::Begin("Hiyerarşi", open)) {
+		ImGui::End();
+		return;
+	}
+	if (m_selection && m_selection.getScene() != &scene)
+		m_selection = {};	// sahne değişti (Play / Stop)
+	ImGui::TextDisabled("%s: %zu entity", scene.getName().c_str(), scene.getEntityCount());
+	const float inspectorHeight = m_selection.isValid() ? ImGui::GetContentRegionAvail().y * 0.55f : 0.0f;
+	if (ImGui::BeginChild("##tree", { 0.0f, -inspectorHeight }, ImGuiChildFlags_Borders)) {
+		// Çok büyük sahnelerde (stres testi) her frame binlerce satır çizilmesin.
+		constexpr size_t MaxRoots = 500;
+		const std::vector<Entity> roots = scene.getRootEntities();
+		for (size_t i = 0; i < std::min(roots.size(), MaxRoots); ++i)
+			drawEntityNode(roots[i]);
+		if (roots.size() > MaxRoots)
+			ImGui::TextDisabled("... ve %zu kök entity daha", roots.size() - MaxRoots);
+	}
+	ImGui::EndChild();
+	if (m_selection.isValid())
+		drawInspector(m_selection);
+	ImGui::End();
+}
+
+void SceneHierarchyPanel::drawEntityNode(Entity entity) {
+	ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth;
+	if (entity.getChildCount() == 0)
+		flags |= ImGuiTreeNodeFlags_Leaf;
+	if (entity == m_selection)
+		flags |= ImGuiTreeNodeFlags_Selected;
+	const bool inactive = !entity.isActiveInHierarchy();
+	if (inactive)
+		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+	const bool opened = ImGui::TreeNodeEx(reinterpret_cast<void*>(static_cast<uintptr_t>(entity.getID().getValue())), flags, "%s",
+		entity.getName().c_str());
+	if (inactive)
+		ImGui::PopStyleColor();
+	if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen())
+		m_selection = entity;
+	if (opened) {
+		for (Entity child : entity.getChildren())
+			drawEntityNode(child);
+		ImGui::TreePop();
+	}
+}
+
+void SceneHierarchyPanel::drawInspector(Entity entity) {
+	ImGui::PushID(static_cast<int>(entity.getID().getValue()));
+	bool active = entity.isActive();
+	if (ImGui::Checkbox("##active", &active))
+		entity.setActive(active);
+	ImGui::SameLine();
+	ImGui::TextUnformatted(entity.getName().c_str());
+	if (!entity.getTag().empty()) {
+		ImGui::SameLine();
+		ImGui::TextDisabled("[%s]", entity.getTag().c_str());
+	}
+
+	Transform& transform = entity.getTransform();
+	if (ImGui::CollapsingHeader("Transform", ImGuiTreeNodeFlags_DefaultOpen)) {
+		ImGui::DragFloat3("Konum", &transform.position.x, 0.05f);
+		Vector3 euler = transform.getEulerAngles();
+		if (ImGui::DragFloat3("Dönüş", &euler.x, 0.5f, 0.0f, 0.0f, "%.1f°"))
+			transform.setEulerAngles(euler);
+		ImGui::DragFloat3("Ölçek", &transform.scale.x, 0.02f);
+		const Vector3 world = transform.getWorldPosition();
+		ImGui::TextDisabled("dünyada (%.2f, %.2f, %.2f)", world.x, world.y, world.z);
+	}
+	if (Camera* camera = entity.getComponent<Camera>(); camera && ImGui::CollapsingHeader("Camera", ImGuiTreeNodeFlags_DefaultOpen)) {
+		ImGui::SliderFloat("Görüş açısı", &camera->fieldOfView, 10.0f, 120.0f, "%.0f°");
+		ImGui::DragFloatRange2("Yakın / uzak", &camera->nearClip, &camera->farClip, 0.05f, 0.01f, 5000.0f, "%.2f", "%.0f");
+		ImGui::Checkbox("Ana kamera (primary)", &camera->primary);
+		ImGui::ColorEdit3("Arka plan", &camera->backgroundColor.r);
+	}
+	if (Light* light = entity.getComponent<Light>(); light && ImGui::CollapsingHeader("Light", ImGuiTreeNodeFlags_DefaultOpen)) {
+		int type = static_cast<int>(light->type);
+		if (ImGui::Combo("Tür", &type, "Directional Point Spot "))
+			light->type = static_cast<LightType>(type);
+		ImGui::ColorEdit3("Renk", &light->color.r);
+		ImGui::SliderFloat("Yoğunluk", &light->intensity, 0.0f, 10.0f, "%.2f");
+		if (light->type != LightType::Directional)
+			ImGui::SliderFloat("Menzil", &light->range, 0.1f, 50.0f, "%.1f");
+		if (light->type == LightType::Spot)
+			ImGui::SliderFloat("Koni açısı", &light->spotAngle, 1.0f, 179.0f, "%.0f°");
+	}
+	if (MeshRenderer* renderer = entity.getComponent<MeshRenderer>(); renderer && ImGui::CollapsingHeader("MeshRenderer", ImGuiTreeNodeFlags_DefaultOpen)) {
+		ImGui::Checkbox("Çiz", &renderer->enabled);
+		if (renderer->mesh)
+			ImGui::TextDisabled("%u üçgen, %zu parça, %zu materyal", renderer->mesh->indexCount / 3, renderer->mesh->submeshes.size(), renderer->materials.size());
+	}
+	// Behaviour'lar
+	const entt::registry& registry = SceneHost::getRegistry(*entity.getScene());
+	if (const ScriptComponent* scripts = registry.try_get<ScriptComponent>(SceneHost::getHandle(entity))) {
+		for (const ScriptInstance& instance : scripts->scripts) {
+			if (!instance.behaviour || instance.pendingRemoval)
+				continue;
+			bool enabled = instance.behaviour->isEnabled();
+			ImGui::PushID(instance.behaviour.get());
+			if (ImGui::Checkbox("##enabled", &enabled))
+				instance.behaviour->setEnabled(enabled);
+			ImGui::SameLine();
+			ImGui::Text("%s%s", instance.type->name.c_str(), instance.started ? "" : (instance.created ? "  (başlamadı)" : "  (oyun çalışmıyor)"));
+			ImGui::PopID();
+		}
+	}
+	ImGui::PopID();
 }

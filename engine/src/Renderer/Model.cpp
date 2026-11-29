@@ -1,5 +1,8 @@
 #include "Renderer/Model.h"
-#include "Renderer/SceneRenderer.h"
+#include "Catalyst/Scene/MeshRenderer.h"
+#include "Catalyst/Scene/Scene.h"
+#include "Catalyst/Scene/Transform.h"
+#include "Math/MathInterop.h"
 #include "Renderer/TextureLoader.h"
 #include "Core/FileSystem/FileSystem.h"
 #include "Core/Log/EngineLog.h"
@@ -125,11 +128,26 @@ bool Model::reupload(RHI::Device& device) {
 	return complete;
 }
 
-void Model::draw(SceneRenderer& renderer, const glm::mat4& transform) const {
-	for (const ModelInstance& instance : m_instances) {
-		if (instance.meshIndex < m_meshes.size())
-			renderer.submit(m_meshes[instance.meshIndex], m_materials, transform * instance.transform);
+Entity Model::instantiate(Scene& scene) const {
+	return instantiate(scene, Entity());
+}
+
+Entity Model::instantiate(Scene& scene, Entity parent) const {
+	const Entity root = scene.createEntity(m_name.empty() ? "Model" : m_name, parent);
+	for (size_t i = 0; i < m_instances.size(); ++i) {
+		const ModelInstance& instance = m_instances[i];
+		if (instance.meshIndex >= m_meshes.size())
+			continue;
+		const Entity child = scene.createEntity(instance.name.empty() ? std::format("Mesh {}", i) : instance.name, root);
+		child.getTransform() = Transform::fromMatrix(fromGlm(instance.transform));
+		const Mesh& mesh = m_meshes[instance.meshIndex];
+		MeshRenderer& renderer = child.addComponent<MeshRenderer>();
+		renderer.mesh = &mesh;
+		// Her submesh'in materyali (glTF primitive'inin materyali) MeshRenderer'da aynı sıradaki yuvaya.
+		for (const Submesh& submesh : mesh.submeshes)
+			renderer.materials.push_back(&m_materials[submesh.materialIndex < m_materials.size() ? submesh.materialIndex : 0]);
 	}
+	return root;
 }
 
 uint32_t Model::getTriangleCount() const {

@@ -1,6 +1,6 @@
 #pragma once
 #include "Events/Event.h"
-#include "Core/Input/KeyCodes.h"
+#include "Catalyst/KeyCodes.h"
 
 #include <cstdint>
 #include <format>

@@ -73,6 +73,7 @@
     <ClCompile Include="Core\ResourcePoolTests.cpp" />
     <ClCompile Include="Core\UUIDTests.cpp" />
     <ClCompile Include="Events\EventTests.cpp" />
+    <ClCompile Include="Math\MathTypesTests.cpp" />
     <ClCompile Include="Math\TransformTests.cpp" />
     <ClCompile Include="Renderer\CameraTests.cpp" />
     <ClCompile Include="Renderer\DebugDrawTests.cpp" />
@@ -83,6 +84,14 @@
     <ClCompile Include="RHI\ShaderCompilerTests.cpp" />
     <ClCompile Include="RHI\ShaderMatrixLayoutTests.cpp" />
     <ClCompile Include="RHI\VertexLayoutTests.cpp" />
+    <ClCompile Include="Scene\BehaviourTests.cpp" />
+    <ClCompile Include="Scene\HierarchyTests.cpp" />
+    <ClCompile Include="Scene\SceneCopyTests.cpp" />
+    <ClCompile Include="Scene\SceneTests.cpp" />
+    <ClCompile Include="UserApi\UserApiTests.cpp">
+      <!-- Sızıntı kontrolü (roadmap ilke 12): yalnızca kullanıcı başlıklarıyla derlenir. -->
+      <AdditionalIncludeDirectories>$(CatalystRoot)engine\include</AdditionalIncludeDirectories>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\engine\Catalyst.vcxproj">

@@ -4,8 +4,6 @@
 #define STBIW_WINDOWS_UTF8
 #include <stb/stb_image_write.h>
 
-#include <glm/gtc/matrix_transform.hpp>
-
 #include <algorithm>
 #include <array>
 #include <cstdlib>
@@ -27,8 +25,6 @@ namespace {
 	constexpr uint32_t PixelThreshold = 24;
 	constexpr double MaxDifferentRatio = 0.005;		// farklı piksellerin oranı en fazla %0.5
 	constexpr double MaxMeanDifference = 1.5;		// bütün pikseller üzerinden ortalama kanal farkı (0-255)
-
-	const SceneEnvironment Environment{};
 
 	std::filesystem::path outputDirectory(GraphicsAPI api) {
 		return FileSystem::resolve("project://Library/RenderTests") / toString(api);
@@ -80,19 +76,16 @@ namespace {
 
 // --- Sahneler ---
 
-struct RenderTestLayer::Scene {
+// Sahneler sabittir: zaman, pencere boyutu ya da kullanıcı ayarına bağlı hiçbir şey yok. Işık ve ortam Faz 4'teki
+// referanslarla aynı (directional ışık yönü (-0.35, -1, -0.45), varsayılan ortam ve kamera ayarları).
+struct RenderTestLayer::TestCase {
 	const char* name;
-	glm::vec3 cameraPosition;
-	glm::vec3 cameraTarget;
+	Vector3 cameraPosition;
+	Vector3 cameraTarget;
 	bool wireframe = false;
-	void (*draw)(RenderTestLayer& layer, SceneRenderer& renderer) = nullptr;
+	void (*build)(RenderTestLayer& layer, Scene& scene) = nullptr;
+	void (*debugShapes)() = nullptr;	// her çizimden önce (DebugDraw frame sonunda temizlenir)
 };
-
-namespace {
-	void submit(SceneRenderer& renderer, const Mesh& mesh, const Material& material, const glm::mat4& transform) {
-		renderer.submit(mesh, mesh.submeshes.front(), material, transform);
-	}
-}
 
 RenderTestLayer::RenderTestLayer(bool updateReferences) : Layer("RenderTestLayer"), m_updateReferences(updateReferences) {}
 
@@ -123,13 +116,13 @@ void RenderTestLayer::onAttach() {
 	m_displayTarget = RenderTarget({ .colorFormat = RHI::Format::R8G8B8A8_UNorm, .depthFormat = RHI::Format::Unknown, .name = "RenderTest.Display" });
 	m_sceneTarget.resize(device, Width, Height);
 	m_displayTarget.resize(device, Width, Height);
-	for (size_t i = 0; i < scenes().size(); ++i) {
+	for (size_t i = 0; i < testCases().size(); ++i) {
 		m_readbacks.push_back(device.createBuffer({
 			.size = ImageBytes,
 			.usage = RHI::BufferUsage::CopyDst,
 			.memory = RHI::MemoryType::Readback,
 			.recreatePolicy = RHI::RecreatePolicy::OwnerReuploads,
-			.debugName = std::format("RenderTest.Readback.{}", scenes()[i].name),
+			.debugName = std::format("RenderTest.Readback.{}", testCases()[i].name),
 		}));
 	}
 
@@ -151,13 +144,16 @@ void RenderTestLayer::onAttach() {
 	std::string error;
 	if (!m_lantern.load(device, defaults, "project://assets/models/Lantern/Lantern.glb", &error))
 		CATALYST_ERROR("Render testleri: Lantern yüklenemedi: {0}", error);
+	buildScenes();
 
-	CATALYST_INFO("Render testleri: {0} sahne, {1}x{2}, API'ler: {3}{4}{5}", scenes().size(), Width, Height, toString(m_apis.front()),
+	CATALYST_INFO("Render testleri: {0} sahne, {1}x{2}, API'ler: {3}{4}{5}", testCases().size(), Width, Height, toString(m_apis.front()),
 		m_apis.size() > 1 ? " -> " : "", m_apis.size() > 1 ? toString(m_apis[1]) : "");
 }
 
 void RenderTestLayer::onDetach() {
 	RHI::Device& device = Application::get().getGraphicsDevice();
+	for (auto& scene : m_scenes)
+		scene.reset();	// sahneler, gösterdikleri mesh/materyallerden önce
 	m_lantern.destroy(device);
 	for (Material* material : { &m_ground, &m_fineGround, &m_red, &m_blue, &m_green, &m_missing })
 		material->destroy(device);
@@ -180,63 +176,87 @@ void RenderTestLayer::onEvent(Event& event) {
 	m_phase = Phase::Render;
 }
 
-glm::mat4 RenderTestLayer::lanternMatrix() const {
-	// ~2 birim boyunda, tabanı orijinde (sandbox'taki gibi).
-	const AABB& bounds = m_lantern.getBounds();
-	if (!bounds.isValid())
-		return glm::mat4(1.0f);
-	const glm::vec3 size = bounds.max - bounds.min;
-	const float scale = 2.0f / std::max({ size.x, size.y, size.z, 1.0e-4f });
-	const glm::vec3 center = bounds.getCenter();
-	return glm::translate(glm::scale(glm::mat4(1.0f), glm::vec3(scale)), { -center.x, -bounds.min.y, -center.z });
+Entity RenderTestLayer::addShape(Scene& scene, const Mesh& mesh, const Material& material, const Vector3& position) {
+	const Entity entity = scene.createEntity("Shape");
+	entity.getTransform().position = position;
+	MeshRenderer& renderer = entity.addComponent<MeshRenderer>();
+	renderer.mesh = &mesh;
+	renderer.materials = { &material };
+	return entity;
 }
 
-// Sahneler sabittir: zaman, pencere boyutu ya da kullanıcı ayarına bağlı hiçbir şey yok.
-const std::array<RenderTestLayer::Scene, RenderTestLayer::SceneCount>& RenderTestLayer::scenes() {
-	static const std::array<Scene, SceneCount> list = { {
-		// glTF: texture'lar (sRGB/linear), normal map + tangent'lar, emissive, mip'ler
-		{ "lantern", { 2.0f, 1.7f, 2.6f }, { 0.0f, 1.0f, 0.0f }, false, [](RenderTestLayer& layer, SceneRenderer& renderer) {
-			submit(renderer, layer.m_plane, layer.m_ground, glm::mat4(1.0f));
-			layer.m_lantern.draw(renderer, layer.lanternMatrix());
-		} },
+const std::array<RenderTestLayer::TestCase, RenderTestLayer::SceneCount>& RenderTestLayer::testCases() {
+	static const std::array<TestCase, SceneCount> list = { {
+		// glTF: texture'lar (sRGB/linear), normal map + tangent'lar, emissive, mip'ler; model hiyerarşisi (kök + pivot + mesh'ler)
+		{ "lantern", { 2.0f, 1.7f, 2.6f }, { 0.0f, 1.0f, 0.0f }, false, [](RenderTestLayer& layer, Scene& scene) {
+			layer.addShape(scene, layer.m_plane, layer.m_ground, Vector3::zero);
+			// ~2 birim boyunda, tabanı orijinde (sandbox'taki gibi).
+			const AABB& bounds = layer.m_lantern.getBounds();
+			const glm::vec3 size = bounds.max - bounds.min;
+			const Entity root = scene.createEntity("Lantern");
+			root.getTransform().scale = Vector3(2.0f / std::max({ size.x, size.y, size.z, 1.0e-4f }));
+			const Entity pivot = layer.m_lantern.instantiate(scene, root);
+			const glm::vec3 center = bounds.getCenter();
+			pivot.getTransform().position = { -center.x, -bounds.min.y, -center.z };
+		}, nullptr },
 		// Primitive'ler, materyaller, missing texture, eşit olmayan ölçek, debug çizgileri (blend + depth testi)
-		{ "primitives", { 0.0f, 1.8f, 5.0f }, { 0.0f, 1.0f, 0.0f }, false, [](RenderTestLayer& layer, SceneRenderer& renderer) {
-			submit(renderer, layer.m_plane, layer.m_ground, glm::mat4(1.0f));
-			submit(renderer, layer.m_cube, layer.m_red, glm::translate(glm::mat4(1.0f), { -2.6f, 0.5f, 0.4f }));
-			submit(renderer, layer.m_sphere, layer.m_blue, glm::translate(glm::mat4(1.0f), { 2.5f, 0.5f, 0.6f }));
-			submit(renderer, layer.m_capsule, layer.m_green, glm::translate(glm::mat4(1.0f), { -1.4f, 0.7f, -2.2f }));
-			const glm::mat4 squashed = glm::scale(glm::rotate(glm::translate(glm::mat4(1.0f), { 1.6f, 0.4f, -2.4f }), glm::radians(30.0f), { 0, 1, 0 }), { 1.6f, 0.8f, 0.8f });
-			submit(renderer, layer.m_cube, layer.m_missing, squashed);
+		{ "primitives", { 0.0f, 1.8f, 5.0f }, { 0.0f, 1.0f, 0.0f }, false, [](RenderTestLayer& layer, Scene& scene) {
+			layer.addShape(scene, layer.m_plane, layer.m_ground, Vector3::zero);
+			layer.addShape(scene, layer.m_cube, layer.m_red, { -2.6f, 0.5f, 0.4f });
+			layer.addShape(scene, layer.m_sphere, layer.m_blue, { 2.5f, 0.5f, 0.6f });
+			layer.addShape(scene, layer.m_capsule, layer.m_green, { -1.4f, 0.7f, -2.2f });
+			Transform& squashed = layer.addShape(scene, layer.m_cube, layer.m_missing, { 1.6f, 0.4f, -2.4f }).getTransform();
+			squashed.rotation = Quaternion::angleAxis(30.0f, Vector3::up);
+			squashed.scale = { 1.6f, 0.8f, 0.8f };
+		}, [] {
 			DebugDraw::grid({ 0.0f, 0.002f, 0.0f }, 24.0f, 1.0f, { 0.25f, 0.25f, 0.28f, 0.6f }, 4);
 			DebugDraw::axes(Transform{}, 1.0f);
 			DebugDraw::arrow({ 0.4f, 4.5f, 0.5f }, { -0.4f, 3.3f, -0.5f }, { 1.0f, 0.85f, 0.2f, 1.0f });
 			DebugDraw::sphere({ 2.5f, 0.5f, 0.6f }, 0.7f, { 0.2f, 1.0f, 0.6f, 1.0f }, 24);
 		} },
 		// Yatık açıyla uzanan damalı zemin: mip üretimi ve anizotropik filtreleme
-		{ "texture-filtering", { 0.0f, 0.6f, 6.0f }, { 0.0f, 0.0f, -10.0f }, false, [](RenderTestLayer& layer, SceneRenderer& renderer) {
-			submit(renderer, layer.m_bigPlane, layer.m_fineGround, glm::mat4(1.0f));
-		} },
+		{ "texture-filtering", { 0.0f, 0.6f, 6.0f }, { 0.0f, 0.0f, -10.0f }, false, [](RenderTestLayer& layer, Scene& scene) {
+			layer.addShape(scene, layer.m_bigPlane, layer.m_fineGround, Vector3::zero);
+		}, nullptr },
 		// Wireframe (polygon mode line) ve çift taraflı olmayan materyallerin arka yüz kırpması
-		{ "wireframe", { 0.0f, 1.4f, 3.2f }, { 0.0f, 0.6f, 0.0f }, true, [](RenderTestLayer& layer, SceneRenderer& renderer) {
-			submit(renderer, layer.m_sphere, layer.m_blue, glm::translate(glm::mat4(1.0f), { -0.8f, 0.6f, 0.0f }));
-			submit(renderer, layer.m_capsule, layer.m_green, glm::translate(glm::mat4(1.0f), { 0.8f, 0.8f, 0.0f }));
-		} },
+		{ "wireframe", { 0.0f, 1.4f, 3.2f }, { 0.0f, 0.6f, 0.0f }, true, [](RenderTestLayer& layer, Scene& scene) {
+			layer.addShape(scene, layer.m_sphere, layer.m_blue, { -0.8f, 0.6f, 0.0f });
+			layer.addShape(scene, layer.m_capsule, layer.m_green, { 0.8f, 0.8f, 0.0f });
+		}, nullptr },
 	} };
 	return list;
 }
 
-void RenderTestLayer::renderScene(const Scene& scene, RHI::CommandList& commandList) {
-	Transform camera;
-	camera.position = scene.cameraPosition;
-	camera.lookAt(scene.cameraTarget);
-	m_renderer->getSettings().wireframe = scene.wireframe;
-	DebugDraw::clear();
+void RenderTestLayer::buildScenes() {
+	for (size_t i = 0; i < testCases().size(); ++i) {
+		const TestCase& test = testCases()[i];
+		auto scene = std::make_unique<Scene>(test.name);
+		const Entity sun = scene->createEntity("Güneş");
+		Light& light = sun.addComponent<Light>();
+		light.type = LightType::Directional;
+		light.color = { 1.0f, 0.97f, 0.92f };
+		light.intensity = 2.5f;
+		sun.getTransform().rotation = Quaternion::lookRotation({ -0.35f, -1.0f, -0.45f });
+		const Entity camera = scene->createEntity("Kamera");
+		camera.addComponent<Camera>().primary = true;
+		camera.getTransform().position = test.cameraPosition;
+		camera.getTransform().lookAt(test.cameraTarget);
+		test.build(*this, *scene);
+		m_scenes[i] = std::move(scene);
+	}
+}
 
-	m_renderer->beginScene(commandList, m_sceneTarget, Camera{}, camera, Environment);
-	scene.draw(*this, *m_renderer);
-	m_renderer->endScene();
+void RenderTestLayer::renderScene(size_t index, RHI::CommandList& commandList) {
+	const TestCase& test = testCases()[index];
+	Scene& scene = *m_scenes[index];
+	m_renderer->getSettings().wireframe = test.wireframe;
+	DebugDraw::clear();
+	if (test.debugShapes)
+		test.debugShapes();
+
+	m_renderer->render(commandList, scene, RenderView::fromEntity(m_sceneTarget, SceneHost::findMainCamera(scene)));
 	m_renderer->composite(commandList, m_sceneTarget.getColor(), m_displayTarget.getColor());
-	commandList.copyTextureToBuffer(m_displayTarget.getColor(), 0, {}, m_readbacks[m_sceneIndex]);
+	commandList.copyTextureToBuffer(m_displayTarget.getColor(), 0, {}, m_readbacks[index]);
 	// İlerleme ekranda da görünsün.
 	m_renderer->composite(commandList, m_sceneTarget.getColor());
 }
@@ -246,8 +266,8 @@ void RenderTestLayer::onUpdate(Timestep) {
 	RHI::Device& device = app.getGraphicsDevice();
 	switch (m_phase) {
 	case Phase::Render:
-		renderScene(scenes()[m_sceneIndex], device.getCommandList());
-		if (++m_sceneIndex == scenes().size())
+		renderScene(m_sceneIndex, device.getCommandList());
+		if (++m_sceneIndex == testCases().size())
 			m_phase = Phase::Read;
 		break;
 	case Phase::Read:
@@ -294,8 +314,8 @@ void RenderTestLayer::readResults() {
 	const GraphicsAPI api = m_apis[m_apiIndex];
 	auto& results = m_results[m_apiIndex];
 	results.clear();
-	for (size_t i = 0; i < scenes().size(); ++i) {
-		const char* name = scenes()[i].name;
+	for (size_t i = 0; i < testCases().size(); ++i) {
+		const char* name = testCases()[i].name;
 		std::vector<uint8_t> pixels(ImageBytes);
 		if (!device.readBuffer(m_readbacks[i], std::as_writable_bytes(std::span(pixels)))) {
 			CATALYST_ERROR("Render testleri: {0} / {1} okunamadı.", toString(api), name);
@@ -330,11 +350,11 @@ void RenderTestLayer::readResults() {
 
 void RenderTestLayer::compareAcrossAPIs() {
 	for (size_t api = 1; api < m_apis.size(); ++api) {
-		for (size_t i = 0; i < scenes().size(); ++i) {
+		for (size_t i = 0; i < testCases().size(); ++i) {
 			if (m_results[0][i].empty() || m_results[api][i].empty())
 				continue;
-			report(std::format("{} <-> {} / {}", toString(m_apis[0]), toString(m_apis[api]), scenes()[i].name), m_results[api][i], m_results[0][i],
-				outputDirectory(m_apis[api]) / std::format("{}.vs-{}.diff.png", scenes()[i].name, toString(m_apis[0])));
+			report(std::format("{} <-> {} / {}", toString(m_apis[0]), toString(m_apis[api]), testCases()[i].name), m_results[api][i], m_results[0][i],
+				outputDirectory(m_apis[api]) / std::format("{}.vs-{}.diff.png", testCases()[i].name, toString(m_apis[0])));
 		}
 	}
 }

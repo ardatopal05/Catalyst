@@ -1,0 +1,76 @@
+#pragma once
+#include <Catalyst.h>
+
+#include "ApiSwitchTest.h"
+#include "DemoScene.h"
+
+#include <chrono>
+#include <memory>
+#include <optional>
+
+// Motor geliştirme / test alanı; oyun kodu değil (oyun kodu scripts/ altındaki Behaviour'lar). Faz 7'deki editörün
+// küçük bir provası: düzenlenen sahne + Play'de onun kopyası (roadmap ilke 6), aynı frame'de iki görünüm:
+//   "Sahne": fly kamerası, debug çizimleriyle (F1: pencere / tam ekran)
+//   "Oyun" : sahnenin kendi kamerası (primary)
+// Sandbox hiçbir şey çizmez: sahneyi kurar, günceller ve SceneRenderer'a hangi kameradan çizeceğini söyler.
+class SandboxLayer : public Catalyst::Layer {
+public:
+	SandboxLayer() : Layer("SandboxLayer") {}
+
+	void onAttach() override;
+	void onDetach() override;
+	void onUpdate(Catalyst::Timestep ts) override;
+	void onImGuiRender() override;
+	void onEvent(Catalyst::Event& event) override;
+private:
+	static constexpr uint32_t StressGridSize = 100;	// 100 x 100 = 10.000 entity
+
+	Catalyst::Scene& getActiveScene();
+	void setPlaying(bool playing);
+	void toggleStressTest();
+	void reloadModel(size_t index);
+	void resetCamera();
+	void handleHotkeys(Catalyst::Application& app, Catalyst::RHI::Device& device);
+	void addSceneViewGizmos(Catalyst::Scene& scene);
+	void renderViews(Catalyst::RHI::Device& device, Catalyst::Scene& scene);
+
+	void drawMenuBar();
+	void drawDockSpace();
+	void drawSceneView();
+	void drawGameView();
+	void drawSceneSettings();
+
+	std::unique_ptr<Catalyst::SceneRenderer> m_renderer;
+	DemoAssets m_assets;
+	std::unique_ptr<Catalyst::Scene> m_editScene;		// düzenlenen sahne (script'ler çalışmaz)
+	std::unique_ptr<Catalyst::Scene> m_runtimeScene;	// Play'deyken düzenlenen sahnenin kopyası
+	std::unique_ptr<Catalyst::Scene> m_stressScene;		// stres testi açıkken gösterilen sahne
+	ApiSwitchTest m_apiSwitchTest;
+
+	Catalyst::RenderTarget m_sceneTarget;	// HDR sahne (color + depth)
+	Catalyst::RenderTarget m_sceneDisplay;	// ekrana uygun (sRGB kodlu) kopya: ImGui'de gösterilen
+	Catalyst::RenderTarget m_gameTarget, m_gameDisplay;
+	Catalyst::FlyCamera m_camera;
+	Catalyst::Camera m_cameraSettings;		// Scene görünümünün kamerası (fly kamera)
+
+	Catalyst::UI::StatsPanel m_statsPanel;
+	Catalyst::UI::LogConsolePanel m_logPanel;
+	Catalyst::UI::SceneHierarchyPanel m_hierarchyPanel;
+
+	bool m_showUI = true;
+	bool m_showSceneInWindow = true;
+	bool m_showStats = true, m_showLog = true, m_showShaders = true, m_showRenderSettings = true, m_showSceneSettings = true;
+	bool m_showHierarchy = true, m_showGameView = true, m_showDemo = false;
+	bool m_resetLayout = false;
+	bool m_sceneViewHovered = false;
+	bool m_gameViewVisible = false;
+	Catalyst::Vector2 m_sceneViewSize, m_gameViewSize;
+
+	bool m_showGrid = true;
+	bool m_showGameCamera = true;
+	bool m_showSelectionBounds = true;
+	std::optional<glm::mat4> m_frozenFrustum;
+
+	double m_stressAccumulatedMs = 0.0;
+	uint32_t m_stressFrames = 0;
+};

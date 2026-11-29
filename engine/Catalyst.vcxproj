@@ -66,6 +66,30 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClInclude Include="include\Catalyst.h" />
+    <ClInclude Include="include\Catalyst\Debug.h" />
+    <ClInclude Include="include\Catalyst\Export.h" />
+    <ClInclude Include="include\Catalyst\Input.h" />
+    <ClInclude Include="include\Catalyst\KeyCodes.h" />
+    <ClInclude Include="include\Catalyst\Math\Color.h" />
+    <ClInclude Include="include\Catalyst\Math\Formatting.h" />
+    <ClInclude Include="include\Catalyst\Math\Mathf.h" />
+    <ClInclude Include="include\Catalyst\Math\Matrix4.h" />
+    <ClInclude Include="include\Catalyst\Math\Quaternion.h" />
+    <ClInclude Include="include\Catalyst\Math\Vector2.h" />
+    <ClInclude Include="include\Catalyst\Math\Vector3.h" />
+    <ClInclude Include="include\Catalyst\Math\Vector4.h" />
+    <ClInclude Include="include\Catalyst\MouseCodes.h" />
+    <ClInclude Include="include\Catalyst\Scene\Behaviour.h" />
+    <ClInclude Include="include\Catalyst\Scene\Camera.h" />
+    <ClInclude Include="include\Catalyst\Scene\Entity.h" />
+    <ClInclude Include="include\Catalyst\Scene\Light.h" />
+    <ClInclude Include="include\Catalyst\Scene\MeshRenderer.h" />
+    <ClInclude Include="include\Catalyst\Scene\Scene.h" />
+    <ClInclude Include="include\Catalyst\Scene\Transform.h" />
+    <ClInclude Include="include\Catalyst\Script.h" />
+    <ClInclude Include="include\Catalyst\Time.h" />
+    <ClInclude Include="include\Catalyst\Timestep.h" />
+    <ClInclude Include="include\Catalyst\UUID.h" />
     <ClInclude Include="include\Log.h" />
     <ClInclude Include="src\Core\Application.h" />
     <ClInclude Include="src\Core\Assert.h" />
@@ -73,10 +97,7 @@
     <ClInclude Include="src\Core\CrashHandler.h" />
     <ClInclude Include="src\Core\FileSystem\FileSystem.h" />
     <ClInclude Include="src\Core\Handle.h" />
-    <ClInclude Include="src\Core\Input\Input.h" />
     <ClInclude Include="src\Core\Input\InputState.h" />
-    <ClInclude Include="src\Core\Input\KeyCodes.h" />
-    <ClInclude Include="src\Core\Input\MouseCodes.h" />
     <ClInclude Include="src\Core\Layer.h" />
     <ClInclude Include="src\Core\LayerStack.h" />
     <ClInclude Include="src\Core\Log\EngineLog.h" />
@@ -85,16 +106,13 @@
     <ClInclude Include="src\Core\Profiler.h" />
     <ClInclude Include="src\Core\ResourcePool.h" />
     <ClInclude Include="src\Core\Time.h" />
-    <ClInclude Include="src\Core\Timestep.h" />
-    <ClInclude Include="src\Core\UUID.h" />
     <ClInclude Include="src\Events\ApplicationEvent.h" />
     <ClInclude Include="src\Events\Event.h" />
     <ClInclude Include="src\Events\KeyEvent.h" />
     <ClInclude Include="src\Events\MouseEvent.h" />
-    <ClInclude Include="src\Math\Transform.h" />
+    <ClInclude Include="src\Math\MathInterop.h" />
     <ClInclude Include="src\Platform\ProcessMemory.h" />
     <ClInclude Include="src\Platform\Window.h" />
-    <ClInclude Include="src\Renderer\Camera.h" />
     <ClInclude Include="src\Renderer\DebugDraw.h" />
     <ClInclude Include="src\Renderer\FlyCamera.h" />
     <ClInclude Include="src\Renderer\Image.h" />
@@ -103,6 +121,7 @@
     <ClInclude Include="src\Renderer\Model.h" />
     <ClInclude Include="src\Renderer\ModelLoader.h" />
     <ClInclude Include="src\Renderer\RenderTarget.h" />
+    <ClInclude Include="src\Renderer\RenderView.h" />
     <ClInclude Include="src\Renderer\SceneRenderer.h" />
     <ClInclude Include="src\Renderer\TextureLoader.h" />
     <ClInclude Include="src\RHI\CommandList.h" />
@@ -122,6 +141,9 @@
     <ClInclude Include="src\RHI\Vulkan\VKCommon.h" />
     <ClInclude Include="src\RHI\Vulkan\VKResources.h" />
     <ClInclude Include="src\RHI\Vulkan\VKSwapchain.h" />
+    <ClInclude Include="src\Scene\ComponentRegistry.h" />
+    <ClInclude Include="src\Scene\SceneData.h" />
+    <ClInclude Include="src\Scene\SceneHost.h" />
     <ClInclude Include="src\UI\DebugPanels.h" />
     <ClInclude Include="src\UI\ImGuiLayer.h" />
     <ClInclude Include="src\UI\ImGuiRenderer.h" />
@@ -205,6 +227,7 @@
     </ClCompile>
     <ClCompile Include="src\Core\Application.cpp" />
     <ClCompile Include="src\Core\CrashHandler.cpp" />
+    <ClCompile Include="src\Core\Debug.cpp" />
     <ClCompile Include="src\Core\FileSystem\FileSystem.cpp" />
     <ClCompile Include="src\Core\Input\Input.cpp" />
     <ClCompile Include="src\Core\Input\InputState.cpp" />
@@ -213,10 +236,11 @@
     <ClCompile Include="src\Core\Log\LogBuffer.cpp" />
     <ClCompile Include="src\Core\Time.cpp" />
     <ClCompile Include="src\Core\UUID.cpp" />
-    <ClCompile Include="src\Math\Transform.cpp" />
+    <ClCompile Include="src\Math\Color.cpp" />
+    <ClCompile Include="src\Math\Matrix4.cpp" />
+    <ClCompile Include="src\Math\Quaternion.cpp" />
     <ClCompile Include="src\Platform\ProcessMemory.cpp" />
     <ClCompile Include="src\Platform\Window.cpp" />
-    <ClCompile Include="src\Renderer\Camera.cpp" />
     <ClCompile Include="src\Renderer\DebugDraw.cpp" />
     <ClCompile Include="src\Renderer\FlyCamera.cpp" />
     <ClCompile Include="src\Renderer\Image.cpp" />
@@ -225,6 +249,7 @@
     <ClCompile Include="src\Renderer\Model.cpp" />
     <ClCompile Include="src\Renderer\ModelLoader.cpp" />
     <ClCompile Include="src\Renderer\RenderTarget.cpp" />
+    <ClCompile Include="src\Renderer\RenderView.cpp" />
     <ClCompile Include="src\Renderer\SceneRenderer.cpp" />
     <ClCompile Include="src\Renderer\TextureLoader.cpp" />
     <ClCompile Include="src\RHI\CommandValidation.cpp" />
@@ -237,6 +262,13 @@
     <ClCompile Include="src\RHI\Vulkan\VKCommon.cpp" />
     <ClCompile Include="src\RHI\Vulkan\VKMemoryAllocator.cpp" />
     <ClCompile Include="src\RHI\Vulkan\VKSwapchain.cpp" />
+    <ClCompile Include="src\Scene\Camera.cpp" />
+    <ClCompile Include="src\Scene\ComponentRegistry.cpp" />
+    <ClCompile Include="src\Scene\Entity.cpp" />
+    <ClCompile Include="src\Scene\Hierarchy.cpp" />
+    <ClCompile Include="src\Scene\Scene.cpp" />
+    <ClCompile Include="src\Scene\Transform.cpp" />
+    <ClCompile Include="src\Scene\TransformSystem.cpp" />
     <ClCompile Include="src\UI\DebugPanels.cpp" />
     <ClCompile Include="src\UI\ImGuiLayer.cpp" />
     <ClCompile Include="src\UI\ImGuiRenderer.cpp" />

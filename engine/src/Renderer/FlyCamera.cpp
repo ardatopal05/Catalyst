@@ -1,6 +1,8 @@
 #include "Renderer/FlyCamera.h"
 #include "Core/Application.h"
-#include "Core/Input/Input.h"
+#include "Catalyst/Input.h"
+#include "Core/Input/InputState.h"
+#include "Math/MathInterop.h"
 #include "Platform/Window.h"
 
 #include <algorithm>
@@ -9,12 +11,11 @@
 using namespace Catalyst;
 
 void FlyCamera::applyRotation() {
-	transform.rotation = glm::angleAxis(glm::radians(m_yaw), glm::vec3(0.0f, 1.0f, 0.0f))
-		* glm::angleAxis(glm::radians(m_pitch), glm::vec3(1.0f, 0.0f, 0.0f));
+	transform.rotation = Quaternion::angleAxis(m_yaw, Vector3::up) * Quaternion::angleAxis(m_pitch, Vector3::right);
 }
 
 void FlyCamera::lookAt(const glm::vec3& position, const glm::vec3& target) {
-	transform.position = position;
+	transform.position = fromGlm(position);
 	const glm::vec3 direction = target - position;
 	const float length = glm::length(direction);
 	if (length < 1.0e-6f)
@@ -44,7 +45,7 @@ bool FlyCamera::update(float deltaTime, bool inputEnabled) {
 		return false;
 
 	bool moved = false;
-	const glm::vec2 mouseDelta = m_skipDeltaFrames > 0 ? glm::vec2(0.0f) : Input::getMouseDelta();
+	const glm::vec2 mouseDelta = m_skipDeltaFrames > 0 ? glm::vec2(0.0f) : InputState::getGlobal().getMouseDelta();
 	if (m_skipDeltaFrames > 0)
 		--m_skipDeltaFrames;
 	if (mouseDelta.x != 0.0f || mouseDelta.y != 0.0f) {
@@ -55,20 +56,20 @@ bool FlyCamera::update(float deltaTime, bool inputEnabled) {
 		moved = true;
 	}
 
-	const float scroll = Input::getMouseScroll().y;
+	const float scroll = InputState::getGlobal().getMouseScroll().y;
 	if (scroll != 0.0f)
 		moveSpeed = std::clamp(moveSpeed * std::pow(1.2f, scroll), 0.1f, 500.0f);
 
-	glm::vec3 direction(0.0f);
+	Vector3 direction;
 	if (Input::isKeyHeld(Key::W)) direction += transform.forward();
 	if (Input::isKeyHeld(Key::S)) direction -= transform.forward();
 	if (Input::isKeyHeld(Key::D)) direction += transform.right();
 	if (Input::isKeyHeld(Key::A)) direction -= transform.right();
-	if (Input::isKeyHeld(Key::E)) direction += glm::vec3(0.0f, 1.0f, 0.0f);
-	if (Input::isKeyHeld(Key::Q)) direction -= glm::vec3(0.0f, 1.0f, 0.0f);
-	if (glm::dot(direction, direction) > 0.0f) {
+	if (Input::isKeyHeld(Key::E)) direction += Vector3::up;
+	if (Input::isKeyHeld(Key::Q)) direction -= Vector3::up;
+	if (direction.lengthSquared() > 0.0f) {
 		const bool fast = Input::isKeyHeld(Key::LeftShift) || Input::isKeyHeld(Key::RightShift);
-		transform.position += glm::normalize(direction) * moveSpeed * (fast ? fastMultiplier : 1.0f) * deltaTime;
+		transform.position += direction.normalized() * moveSpeed * (fast ? fastMultiplier : 1.0f) * deltaTime;
 		moved = true;
 	}
 	return moved;

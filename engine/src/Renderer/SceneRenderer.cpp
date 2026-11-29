@@ -1,31 +1,73 @@
 #include "Renderer/SceneRenderer.h"
-#include "Renderer/Camera.h"
+#include "Catalyst/Scene/Scene.h"
+#include "Math/MathInterop.h"
 #include "Renderer/DebugDraw.h"
 #include "Renderer/Image.h"
 #include "Renderer/Mesh.h"
 #include "Renderer/RenderTarget.h"
+#include "Renderer/RenderView.h"
 #include "Renderer/TextureLoader.h"
 #include "Core/Assert.h"
 #include "Core/Log/EngineLog.h"
 #include "Core/Profiler.h"
 #include "RHI/CommandList.h"
 #include "RHI/RHIDevice.h"
+#include "Scene/SceneHost.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <format>
 
 using namespace Catalyst;
 
 namespace {
-	float srgbToLinear(float value) {
-		return value <= 0.04045f ? value / 12.92f : std::pow((value + 0.055f) / 1.055f, 2.4f);
-	}
-	glm::vec3 srgbToLinear(const glm::vec3& color) {
-		return { srgbToLinear(color.r), srgbToLinear(color.g), srgbToLinear(color.b) };
+	glm::vec3 linearColor(const Color& color) {
+		const Color linear = color.toLinear();
+		return { linear.r, linear.g, linear.b };
 	}
 	uint64_t handleKey(RHI::TextureHandle texture) {
 		return (static_cast<uint64_t>(texture.generation) << 32) | texture.index;
+	}
+
+	// viewProjection'ın görüş hacmi (derinlik 0..1): ax + by + cz + d >= 0 içeride.
+	struct Frustum {
+		glm::vec4 planes[6];
+
+		explicit Frustum(const glm::mat4& m) {
+			const glm::vec4 row0(m[0][0], m[1][0], m[2][0], m[3][0]);
+			const glm::vec4 row1(m[0][1], m[1][1], m[2][1], m[3][1]);
+			const glm::vec4 row2(m[0][2], m[1][2], m[2][2], m[3][2]);
+			const glm::vec4 row3(m[0][3], m[1][3], m[2][3], m[3][3]);
+			planes[0] = row3 + row0;	// sol
+			planes[1] = row3 - row0;	// sağ
+			planes[2] = row3 + row1;	// alt
+			planes[3] = row3 - row1;	// üst
+			planes[4] = row2;			// yakın (z >= 0)
+			planes[5] = row3 - row2;	// uzak (z <= w)
+		}
+
+		bool intersects(const AABB& box) const {
+			for (const glm::vec4& plane : planes) {
+				// Kutunun düzlemin normali yönündeki en uzak köşesi bile dışarıdaysa kutu tamamen dışarıda.
+				const glm::vec3 positive(plane.x >= 0.0f ? box.max.x : box.min.x, plane.y >= 0.0f ? box.max.y : box.min.y,
+					plane.z >= 0.0f ? box.max.z : box.min.z);
+				if (glm::dot(glm::vec3(plane), positive) + plane.w < 0.0f)
+					return false;
+			}
+			return true;
+		}
+	};
+
+	// Sıralama anahtarı: [63] saydam, opaklarda [62] pipeline + [32..61] materyal + [0..31] uzaklık (önden arkaya);
+	// saydamlarda [31..62] ters uzaklık (arkadan öne). Pozitif float'ların bit deseni sırayı korur.
+	uint64_t makeSortKey(bool transparent, bool doubleSided, uint32_t material, float distance) {
+		const uint32_t depth = std::bit_cast<uint32_t>(std::max(distance, 0.0f));
+		if (transparent) {
+			const uint32_t inverted = ~depth;
+			return (1ull << 63) | (static_cast<uint64_t>(inverted) << 31) | (doubleSided ? 1ull << 30 : 0ull);
+		}
+		return (doubleSided ? 1ull << 62 : 0ull) | (static_cast<uint64_t>(material & 0x3FFFFFFFu) << 32) | depth;
 	}
 }
 
@@ -44,6 +86,7 @@ SceneRenderer::SceneRenderer(RHI::Device& device) : m_device(device) {
 		.debugName = "Composite",
 	});
 	m_materialDefaults = { m_whiteTexture, m_flatNormalTexture, m_materialSampler };
+	m_defaultMaterial.create(device, m_materialDefaults, { .specular = 0.3f, .shininess = 32.0f }, "Builtin.Default");
 
 	for (uint32_t frame = 0; frame < RHI::MaxFramesInFlight; ++frame) {
 		for (uint32_t view = 0; view < MaxViewsPerFrame; ++view) {
@@ -64,6 +107,7 @@ SceneRenderer::SceneRenderer(RHI::Device& device) : m_device(device) {
 }
 
 SceneRenderer::~SceneRenderer() {
+	m_defaultMaterial.destroy(m_device);
 	for (auto& [key, cached] : m_compositeSets)
 		m_device.destroyResourceSet(cached.set);
 	for (auto& [format, pipeline] : m_compositePipelines)
@@ -161,11 +205,99 @@ RHI::ResourceSetHandle SceneRenderer::getCompositeResourceSet(RHI::TextureHandle
 	return it->second.set;
 }
 
-void SceneRenderer::beginScene(RHI::CommandList& commandList, const RenderTarget& target, const Camera& camera, const Transform& cameraTransform,
-	const SceneEnvironment& environment) {
+void SceneRenderer::extractLights(Scene& scene, const RenderView& view, FrameUniforms& uniforms) {
+	const entt::registry& registry = SceneHost::getRegistry(scene);
+	uniforms.lightDirection = glm::vec4(0.0f, -1.0f, 0.0f, 0.0f);
+	uniforms.lightColor = glm::vec4(0.0f);
+	uniforms.lightCount = glm::uvec4(0);
+
+	struct Candidate {
+		float distanceSquared;
+		LocalLightData data;
+	};
+	std::vector<Candidate> locals;
+	bool hasDirectional = false;
+	uint32_t lightCount = 0;
+	for (const auto [entity, light, world] : registry.view<const Light, const WorldTransformComponent>().each()) {
+		if (!world.activeInHierarchy || light.intensity <= 0.0f)
+			continue;
+		++lightCount;
+		const glm::vec3 radiance = linearColor(light.color) * light.intensity;
+		// Işık transform.forward() (-Z) yönüne gider.
+		const glm::vec3 forward = -glm::vec3(world.world[2]);
+		const glm::vec3 direction = glm::dot(forward, forward) > 1.0e-12f ? glm::normalize(forward) : glm::vec3(0.0f, -1.0f, 0.0f);
+		if (light.type == LightType::Directional) {
+			// Sahnenin "güneşi": ilk aktif directional ışık (Faz 10'da birden fazla + gölgeler).
+			if (!hasDirectional) {
+				hasDirectional = true;
+				uniforms.lightDirection = glm::vec4(direction, 0.0f);
+				uniforms.lightColor = glm::vec4(radiance, 1.0f);
+			}
+			continue;
+		}
+		const glm::vec3 position(world.world[3]);
+		const float halfAngle = glm::radians(std::clamp(light.spotAngle, 1.0f, 179.0f) * 0.5f);
+		LocalLightData data;
+		data.position = glm::vec4(position, std::max(light.range, 1.0e-3f));
+		data.color = glm::vec4(radiance, light.type == LightType::Spot ? 1.0f : 0.0f);
+		data.direction = glm::vec4(direction, std::cos(halfAngle));
+		data.parameters = glm::vec4(std::cos(halfAngle * 0.75f), 0.0f, 0.0f, 0.0f);
+		const glm::vec3 offset = position - view.cameraPosition;
+		locals.push_back({ glm::dot(offset, offset), data });
+	}
+	// Sınırdan fazlaysa kameraya en yakınlar.
+	if (locals.size() > MaxLocalLights) {
+		std::partial_sort(locals.begin(), locals.begin() + MaxLocalLights, locals.end(),
+			[](const Candidate& a, const Candidate& b) { return a.distanceSquared < b.distanceSquared; });
+		locals.resize(MaxLocalLights);
+	}
+	for (size_t i = 0; i < locals.size(); ++i)
+		uniforms.lights[i] = locals[i].data;
+	uniforms.lightCount.x = static_cast<uint32_t>(locals.size());
+	m_stats.lights = lightCount;
+
+	const Environment& environment = scene.getEnvironment();
+	uniforms.ambientColor = glm::vec4(linearColor(environment.ambientColor) * environment.ambientIntensity, 1.0f);
+}
+
+void SceneRenderer::extractDrawItems(Scene& scene, const RenderView& view) {
 	CATALYST_PROFILE_FUNCTION();
-	CATALYST_CORE_ASSERT(!m_commandList, "SceneRenderer::beginScene: önceki sahne endScene ile kapatılmadı.");
-	if (!target.isValid())
+	const entt::registry& registry = SceneHost::getRegistry(scene);
+	const Frustum frustum(view.getViewProjection());
+	m_drawItems.clear();
+	for (const auto [entity, renderer, world] : registry.view<const MeshRenderer, const WorldTransformComponent>().each()) {
+		if (!renderer.enabled || !renderer.mesh || !world.activeInHierarchy || !renderer.mesh->isValid())
+			continue;
+		++m_stats.renderers;
+		const Mesh& mesh = *renderer.mesh;
+		glm::vec3 center(world.world[3]);
+		if (mesh.bounds.isValid()) {
+			const AABB bounds = mesh.bounds.transformed(world.world);
+			if (m_settings.frustumCulling && !frustum.intersects(bounds)) {
+				++m_stats.culled;
+				continue;
+			}
+			center = bounds.getCenter();
+		}
+		const glm::vec3 offset = center - view.cameraPosition;
+		const float distance = std::sqrt(glm::dot(offset, offset));
+		for (size_t i = 0; i < mesh.submeshes.size(); ++i) {
+			const Material* material = i < renderer.materials.size() ? renderer.materials[i] : (renderer.materials.empty() ? nullptr : renderer.materials.front());
+			if (!material || !material->isValid())
+				material = &m_defaultMaterial;
+			const MaterialProperties& properties = material->getProperties();
+			// Saydamlar (AlphaMode::Blend) şimdilik opak pipeline'la ama opaklardan sonra, arkadan öne çizilir (Faz 10).
+			const bool transparent = properties.alphaMode == AlphaMode::Blend;
+			m_drawItems.push_back({ makeSortKey(transparent, properties.doubleSided, material->getResourceSet().index, distance), &mesh,
+				&mesh.submeshes[i], material, &world.world, &world.normalMatrix });
+		}
+	}
+	std::sort(m_drawItems.begin(), m_drawItems.end(), [](const DrawItem& a, const DrawItem& b) { return a.sortKey < b.sortKey; });
+}
+
+void SceneRenderer::render(RHI::CommandList& commandList, Scene& scene, const RenderView& view) {
+	CATALYST_PROFILE_FUNCTION();
+	if (!view.target || !view.target->isValid())
 		return;
 	if (m_viewFrame != m_device.getFrameNumber()) {
 		m_viewFrame = m_device.getFrameNumber();
@@ -175,71 +307,60 @@ void SceneRenderer::beginScene(RHI::CommandList& commandList, const RenderTarget
 		CATALYST_CORE_ERROR("SceneRenderer: frame başına en fazla {0} görünüm çizilebilir.", MaxViewsPerFrame);
 		return;
 	}
+	const RenderTarget& target = *view.target;
 	if (!m_formatWarningShown && (target.getDesc().colorFormat != ColorFormat || target.getDesc().depthFormat != DepthFormat)) {
 		CATALYST_CORE_WARN("SceneRenderer: '{0}' hedefinin formatları beklenenden farklı (pipeline'lar R16G16B16A16_Float + D32_Float için).", target.getDesc().name);
 		m_formatWarningShown = true;
 	}
 
+	// Extract + prepare
+	m_stats = {};
+	SceneHost::updateTransforms(scene);
+	FrameUniforms uniforms{};
+	uniforms.viewProjection = view.getViewProjection();
+	uniforms.cameraPosition = glm::vec4(view.cameraPosition, 1.0f);
+	extractLights(scene, view, uniforms);
+	extractDrawItems(scene, view);
+
 	const uint32_t slot = m_device.getFrameIndex();
-	FrameUniforms uniforms;
-	uniforms.viewProjection = camera.getProjectionMatrix(target.getAspectRatio()) * Camera::getViewMatrix(cameraTransform);
-	uniforms.cameraPosition = glm::vec4(cameraTransform.position, 1.0f);
-	const glm::vec3 direction = glm::length(environment.light.direction) > 0.0f ? glm::normalize(environment.light.direction) : glm::vec3(0.0f, -1.0f, 0.0f);
-	uniforms.lightDirection = glm::vec4(direction, 0.0f);
-	uniforms.lightColor = glm::vec4(srgbToLinear(environment.light.color) * environment.light.intensity, 1.0f);
-	uniforms.ambientColor = glm::vec4(srgbToLinear(environment.ambientColor) * environment.ambientIntensity, 1.0f);
 	m_device.updateBuffer(m_frameBuffers[slot][m_viewIndex], uniforms);
 
-	const glm::vec3 clear = srgbToLinear(environment.clearColor);
-	m_commandList = &commandList;
+	// Submit
+	const glm::vec3 clear = linearColor(view.backgroundColor);
 	commandList.beginLabel("Scene");
 	commandList.beginRendering(target.makeRenderingInfo({ clear.r, clear.g, clear.b, 1.0f }));
 	commandList.bindResourceSet(0, m_frameSets[slot][m_viewIndex]);
-	m_boundPipeline = {};
-	m_boundMaterial = {};
-}
-
-void SceneRenderer::submit(const Mesh& mesh, const Submesh& submesh, const Material& material, const glm::mat4& transform) {
-	if (!m_commandList || !mesh.isValid() || !material.isValid())
-		return;
-	RHI::CommandList& cmd = *m_commandList;
-	const MaterialProperties& properties = material.getProperties();
-	const RHI::PipelineHandle pipeline = m_litPipelines[properties.doubleSided ? 1 : 0][m_settings.wireframe ? 1 : 0];
-	if (pipeline != m_boundPipeline) {
-		cmd.setPipeline(pipeline);
-		m_boundPipeline = pipeline;
+	RHI::PipelineHandle boundPipeline;
+	RHI::ResourceSetHandle boundMaterial;
+	const Mesh* boundMesh = nullptr;
+	for (const DrawItem& item : m_drawItems) {
+		const MaterialProperties& properties = item.material->getProperties();
+		const RHI::PipelineHandle pipeline = m_litPipelines[properties.doubleSided ? 1 : 0][m_settings.wireframe ? 1 : 0];
+		if (pipeline != boundPipeline) {
+			commandList.setPipeline(pipeline);
+			boundPipeline = pipeline;
+		}
+		if (item.material->getResourceSet() != boundMaterial) {
+			commandList.bindResourceSet(1, item.material->getResourceSet());
+			boundMaterial = item.material->getResourceSet();
+		}
+		if (item.mesh != boundMesh) {
+			commandList.setVertexBuffer(0, item.mesh->vertexBuffer);
+			commandList.setIndexBuffer(item.mesh->indexBuffer, item.mesh->indexType);
+			boundMesh = item.mesh;
+		}
+		commandList.pushConstants(ObjectData{ *item.world, *item.normalMatrix });
+		commandList.drawIndexed(item.submesh->indexCount, 1, item.submesh->firstIndex, 0);
+		++m_stats.drawCalls;
 	}
-	if (material.getResourceSet() != m_boundMaterial) {
-		cmd.bindResourceSet(1, material.getResourceSet());
-		m_boundMaterial = material.getResourceSet();
-	}
-	cmd.setVertexBuffer(0, mesh.vertexBuffer);
-	cmd.setIndexBuffer(mesh.indexBuffer, mesh.indexType);
-	cmd.pushConstants(ObjectData{ transform, glm::transpose(glm::inverse(transform)) });
-	cmd.drawIndexed(submesh.indexCount, 1, submesh.firstIndex, 0);
-}
-
-void SceneRenderer::submit(const Mesh& mesh, std::span<const Material> materials, const glm::mat4& transform) {
-	if (materials.empty())
-		return;
-	for (const Submesh& submesh : mesh.submeshes) {
-		const Material& material = materials[submesh.materialIndex < materials.size() ? submesh.materialIndex : 0];
-		submit(mesh, submesh, material, transform);
-	}
-}
-
-void SceneRenderer::endScene() {
-	if (!m_commandList)
-		return;
-	if (m_settings.debugDraw)
-		drawDebugLines();
-	m_commandList->endRendering();
-	m_commandList->endLabel();
-	m_commandList = nullptr;
+	if (m_settings.debugDraw && view.debugDraw)
+		drawDebugLines(commandList);
+	commandList.endRendering();
+	commandList.endLabel();
 	++m_viewIndex;
 }
 
-void SceneRenderer::drawDebugLines() {
+void SceneRenderer::drawDebugLines(RHI::CommandList& commandList) {
 	const std::span<const DebugDraw::LineVertex> vertices = DebugDraw::getVertices();
 	if (vertices.empty())
 		return;
@@ -264,12 +385,10 @@ void SceneRenderer::drawDebugLines() {
 		m_debugVertexCount = static_cast<uint32_t>(vertices.size());
 	}
 
-	RHI::CommandList& cmd = *m_commandList;
-	RHI::ScopedLabel label(cmd, "DebugDraw");
-	cmd.setPipeline(m_debugPipeline);
-	m_boundPipeline = m_debugPipeline;
-	cmd.setVertexBuffer(0, m_debugVertexBuffers[slot]);
-	cmd.draw(m_debugVertexCount);
+	RHI::ScopedLabel label(commandList, "DebugDraw");
+	commandList.setPipeline(m_debugPipeline);
+	commandList.setVertexBuffer(0, m_debugVertexBuffers[slot]);
+	commandList.draw(m_debugVertexCount);
 }
 
 void SceneRenderer::composite(RHI::CommandList& commandList, RHI::TextureHandle source, RHI::TextureHandle output) {

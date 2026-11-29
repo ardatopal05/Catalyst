@@ -45,12 +45,18 @@ void FrameStatsCounter::reset() {
 	m_stats = {};
 }
 
-// --- Time ---
+// --- Uygulamanın frame istatistikleri ---
 
-Timestep Time::s_deltaTime = 0.0f;
-double Time::s_elapsedTime = 0.0;
-uint64_t Time::s_frameCount = 0;
-FrameStatsCounter Time::s_frameStatsCounter;
+FrameStatsCounter& Catalyst::getFrameStatsCounter() {
+	static FrameStatsCounter counter;
+	return counter;
+}
+
+const FrameStats& Catalyst::getFrameStats() {
+	return getFrameStatsCounter().getStats();
+}
+
+// --- Time ---
 
 void Time::reset() {
 	s_startTime = Clock::now();
@@ -58,10 +64,10 @@ void Time::reset() {
 	s_deltaTime = 0.0f;
 	s_elapsedTime = 0.0;
 	s_frameCount = 0;
-	s_frameStatsCounter.reset();
+	getFrameStatsCounter().reset();
 }
 
-bool Time::beginFrame() {
+float Time::beginFrame() {
 	const Clock::time_point now = Clock::now();
 	const float delta = std::chrono::duration<float>(now - s_lastFrameTime).count();
 	s_lastFrameTime = now;
@@ -69,7 +75,5 @@ bool Time::beginFrame() {
 	s_deltaTime = std::min(delta, MaxDeltaTime);
 	s_elapsedTime = std::chrono::duration<double>(now - s_startTime).count();
 	++s_frameCount;
-
-	// İstatistikler gerçek (sınırlanmamış) süreyle tutulur: takılmalar gizlenmesin.
-	return s_frameStatsCounter.addFrame(delta);
+	return delta;
 }

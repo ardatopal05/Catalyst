@@ -2,7 +2,7 @@
 #include "Core/Assert.h"
 #include "Core/CrashHandler.h"
 #include "Core/FileSystem/FileSystem.h"
-#include "Core/Input/Input.h"
+#include "Core/Input/InputState.h"
 #include "Core/Log/EngineLog.h"
 #include "Core/Profiler.h"
 #include "Core/Time.h"
@@ -213,14 +213,15 @@ void Application::run() {
 
 	while (m_running) {
 		// 1) Zaman (yarım saniyede bir yeni FPS / frame süresi örneği pencere başlığına gider)
-		if (Time::beginFrame()) {
+		// İstatistikler gerçek (sınırlanmamış) süreyle tutulur: takılmalar gizlenmesin.
+		if (getFrameStatsCounter().addFrame(Time::beginFrame())) {
 			updateWindowGraphicsInfo();
-			m_window->setFrameStats(Time::getFrameStats());
+			m_window->setFrameStats(getFrameStats());
 		}
 		const Timestep timestep = Time::getDeltaTime();
 
 		// 2) Olaylar (Input durumu olaylarla güncellenir)
-		Input::s_state.beginFrame();
+		InputState::getGlobal().beginFrame();
 		m_window->pollEvents();
 
 		if (m_minimized) {
@@ -312,7 +313,7 @@ void Application::applyPendingGraphicsAPIChange() {
 	m_specification.graphicsAPI = active;
 	m_minimized = false;
 	m_device->resizeSwapchain(m_window->getFramebufferWidth(), m_window->getFramebufferHeight());
-	Input::s_state.releaseAll();
+	InputState::getGlobal().releaseAll();
 	updateWindowGraphicsInfo();
 
 	const double milliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
@@ -329,7 +330,7 @@ void Application::updateWindowGraphicsInfo() {
 void Application::onEvent(Event& event) {
 	// Ham cihaz durumu, layer'lardan bağımsız olarak her olayla güncellenir.
 	// TODO(Faz 3/7): ImGui fareyi/klavyeyi yakaladığında oyun input bağlamı bu olayları görmemeli.
-	Input::s_state.onEvent(event);
+	InputState::getGlobal().onEvent(event);
 
 	EventDispatcher dispatcher(event);
 	dispatcher.dispatch<WindowCloseEvent>([this](WindowCloseEvent& e) { return onWindowClose(e); });
@@ -373,6 +374,6 @@ bool Application::onWindowMinimize(WindowMinimizeEvent& event) {
 
 bool Application::onWindowLostFocus(WindowLostFocusEvent&) {
 	// Alt+Tab sırasında bırakılan tuşların release olayı gelmez; takılı kalmasınlar.
-	Input::s_state.releaseAll();
+	InputState::getGlobal().releaseAll();
 	return false;
 }

@@ -1,0 +1,94 @@
+#pragma once
+#include "Catalyst/Export.h"
+#include "Catalyst/Scene/Entity.h"
+#include "Catalyst/Timestep.h"
+
+#include <memory>
+#include <string>
+#include <type_traits>
+#include <typeinfo>
+
+namespace Catalyst {
+	// Oyun kodu bundan türetilir (Unity'deki MonoBehaviour). Bir entity'ye addComponent<T>() ile eklenir; motor
+	// oyun çalışırken fonksiyonlarını kendisi çağırır. İstediğiniz kadar alan ekleyebilirsiniz.
+	//
+	//   class Rotator : public Behaviour {
+	//   public:
+	//       float speed = 90.0f;   // derece/saniye
+	//       void onUpdate(Timestep ts) override { getTransform().rotate(Vector3::up, speed * ts); }
+	//   };
+	//
+	// Sıra: onCreate (eklenince / oyun başlarken) -> onStart (ilk onUpdate'ten hemen önce) -> her frame onUpdate
+	// -> onDestroy (Behaviour, entity'si ya da oyun durunca). Pasif entity'lerde ve devre dışı Behaviour'larda
+	// onUpdate çağrılmaz. Sahne düzenlenirken (oyun çalışmıyorken) hiçbiri çağrılmaz.
+	class CATALYST_API Behaviour {
+	public:
+		Behaviour() = default;
+		Behaviour(const Behaviour&) = default;
+		Behaviour& operator=(const Behaviour&) = default;
+		virtual ~Behaviour() = default;
+
+		// Unity: Awake.
+		virtual void onCreate() {}
+		// Unity: Start.
+		virtual void onStart() {}
+		// Unity: Update. ts: bu frame'in süresi (saniye); hareketi frame hızından bağımsız yapmak için çarpın.
+		virtual void onUpdate(Timestep /*ts*/) {}
+		// Unity: OnDestroy.
+		virtual void onDestroy() {}
+
+		// Üzerinde bulunduğu entity (Unity: gameObject) ve onun bileşenleri.
+		Entity getEntity() const { return m_entity; }
+		Transform& getTransform() const { return m_entity.getTransform(); }
+		Scene& getScene() const { return *m_entity.getScene(); }
+		template<typename T>
+		T* getComponent() const { return m_entity.getComponent<T>(); }
+		template<typename T>
+		T& addComponent() const { return m_entity.addComponent<T>(); }
+		template<typename T>
+		bool hasComponent() const { return m_entity.hasComponent<T>(); }
+
+		// Devre dışı bir Behaviour'un onUpdate'i çağrılmaz (Unity: enabled).
+		bool isEnabled() const { return m_enabled; }
+		void setEnabled(bool enabled) { m_enabled = enabled; }
+	private:
+		friend class Entity;
+		friend class Scene;
+		friend class SceneHost;
+		Entity m_entity;
+		bool m_enabled = true;
+	};
+
+	namespace Detail {
+		// Bir Behaviour tipini oluşturmak ve (sahne kopyalanırken) kopyalamak için motorun bilmesi gerekenler.
+		// Kullanıcı bununla uğraşmaz: addComponent<T>() ilk çağrıldığında kendiliğinden üretilir.
+		struct BehaviourType {
+			std::string name;
+			std::unique_ptr<Behaviour> (*create)() = nullptr;
+			std::unique_ptr<Behaviour> (*clone)(const Behaviour& source) = nullptr;	// kopyalanamayan tiplerde nullptr döner
+		};
+
+		// "class Oyun::Rotator" -> "Oyun::Rotator"
+		CATALYST_API std::string makeBehaviourTypeName(const char* compilerTypeName);
+		CATALYST_API void registerBehaviourType(const BehaviourType& type);
+
+		template<typename T>
+		const BehaviourType& behaviourTypeOf() {
+			static_assert(std::is_base_of_v<Behaviour, T>, "T, Behaviour'dan türemeli.");
+			static_assert(std::is_default_constructible_v<T>, "Behaviour'ların parametresiz bir constructor'ı olmalı (alanlara varsayılan değer verin).");
+			static const BehaviourType type{
+				makeBehaviourTypeName(typeid(T).name()),
+				[]() -> std::unique_ptr<Behaviour> { return std::make_unique<T>(); },
+				[](const Behaviour& source) -> std::unique_ptr<Behaviour> {
+					if constexpr (std::is_copy_constructible_v<T>)
+						return std::make_unique<T>(static_cast<const T&>(source));
+					else
+						return nullptr;
+				},
+			};
+			static const bool registered = (registerBehaviourType(type), true);
+			(void)registered;
+			return type;
+		}
+	}
+}

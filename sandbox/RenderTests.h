@@ -6,7 +6,8 @@
 #include <string>
 #include <vector>
 
-// Render testleri (roadmap 4): sabit kameralı test sahneleri her grafik API'sinde offscreen çizilir, GPU'dan okunur
+// Render testleri (roadmap 4): sabit kameralı test sahneleri (entity'lerden oluşan Scene'ler, roadmap 5) her grafik
+// API'sinde SceneRenderer ile offscreen çizilir, GPU'dan okunur
 // (copyTextureToBuffer + Readback buffer) ve referans görüntülerle toleranslı karşılaştırılır. API'ler aynı süreçte
 // çalışırken değiştirilir (ör. OpenGL -> Vulkan); böylece geçişin kendisi de test edilir. Sonda API'lerin çıktıları
 // birbiriyle de karşılaştırılır.
@@ -28,17 +29,18 @@ public:
 	void onUpdate(Catalyst::Timestep ts) override;
 	void onEvent(Catalyst::Event& event) override;
 private:
-	struct Scene;
+	struct TestCase;
 	enum class Phase { Render, Read, Switching, Done };
 
 	static constexpr size_t SceneCount = 4;
-	static const std::array<Scene, SceneCount>& scenes();
-	void renderScene(const Scene& scene, Catalyst::RHI::CommandList& commandList);
+	static const std::array<TestCase, SceneCount>& testCases();
+	void buildScenes();
+	void renderScene(size_t index, Catalyst::RHI::CommandList& commandList);
 	void readResults();
 	void compareAcrossAPIs();
 	bool report(const std::string& label, const std::vector<uint8_t>& actual, const std::vector<uint8_t>& expected,
 		const std::filesystem::path& diffPath);
-	glm::mat4 lanternMatrix() const;
+	Catalyst::Entity addShape(Catalyst::Scene& scene, const Catalyst::Mesh& mesh, const Catalyst::Material& material, const Catalyst::Vector3& position);
 
 	bool m_updateReferences = false;
 	std::vector<Catalyst::GraphicsAPI> m_apis;
@@ -50,6 +52,7 @@ private:
 	std::vector<std::vector<std::vector<uint8_t>>> m_results;
 
 	std::unique_ptr<Catalyst::SceneRenderer> m_renderer;
+	std::array<std::unique_ptr<Catalyst::Scene>, SceneCount> m_scenes;
 	Catalyst::RenderTarget m_sceneTarget, m_displayTarget;
 	std::vector<Catalyst::RHI::BufferHandle> m_readbacks;
 	Catalyst::Mesh m_plane, m_bigPlane, m_cube, m_sphere, m_capsule;

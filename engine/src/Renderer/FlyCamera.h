@@ -1,6 +1,8 @@
 #pragma once
 #include "Core/Base.h"
-#include "Math/Transform.h"
+#include "Catalyst/Scene/Transform.h"
+
+#include <glm/glm.hpp>
 
 namespace Catalyst {
 	// Debug fly kamerası (roadmap 3.2): sağ tık basılıyken fareyle bakış + WASD ile hareket (Q/E aşağı/yukarı,

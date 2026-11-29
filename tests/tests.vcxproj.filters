@@ -16,6 +16,12 @@
     <Filter Include="RHI">
       <UniqueIdentifier>{0b0c7845-c125-53fc-a83a-6e9622ba2f0b}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Scene">
+      <UniqueIdentifier>{5781c15d-b896-5e64-80ba-37ff91106e34}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="UserApi">
+      <UniqueIdentifier>{9c62e0aa-cd1a-5fdd-904d-53b4faed6f55}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="main.cpp" />
@@ -46,6 +52,9 @@
     <ClCompile Include="Events\EventTests.cpp">
       <Filter>Events</Filter>
     </ClCompile>
+    <ClCompile Include="Math\MathTypesTests.cpp">
+      <Filter>Math</Filter>
+    </ClCompile>
     <ClCompile Include="Math\TransformTests.cpp">
       <Filter>Math</Filter>
     </ClCompile>
@@ -75,6 +84,21 @@
     </ClCompile>
     <ClCompile Include="RHI\VertexLayoutTests.cpp">
       <Filter>RHI</Filter>
+    </ClCompile>
+    <ClCompile Include="Scene\BehaviourTests.cpp">
+      <Filter>Scene</Filter>
+    </ClCompile>
+    <ClCompile Include="Scene\HierarchyTests.cpp">
+      <Filter>Scene</Filter>
+    </ClCompile>
+    <ClCompile Include="Scene\SceneCopyTests.cpp">
+      <Filter>Scene</Filter>
+    </ClCompile>
+    <ClCompile Include="Scene\SceneTests.cpp">
+      <Filter>Scene</Filter>
+    </ClCompile>
+    <ClCompile Include="UserApi\UserApiTests.cpp">
+      <Filter>UserApi</Filter>
     </ClCompile>
   </ItemGroup>
 </Project>
