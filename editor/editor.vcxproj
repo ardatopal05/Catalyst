@@ -53,6 +53,8 @@
     <!-- C string literal'i olarak gömülecek yollar (düz bölü). Dağıtılan editörde kaynaklar exe'nin yanına kopyalanacak (Faz 12). -->
     <CatalystEditorResourcesDir>$(MSBuildThisFileDirectory.Replace('\', '/'))resources</CatalystEditorResourcesDir>
     <CatalystEditorTemplatesDir>$(CatalystRoot.Replace('\', '/'))templates</CatalystEditorTemplatesDir>
+    <!-- Projelerin script'leri (GameModule) bu motora karşı, editörle aynı konfigürasyonda derlenir (aynı CRT/STL). -->
+    <CatalystEngineRootDir>$(CatalystRoot.Replace('\', '/'))</CatalystEngineRootDir>
   </PropertyGroup>
   <PropertyGroup>
     <TargetName>CatalystEditor</TargetName>
@@ -62,6 +64,7 @@
     <ClCompile>
       <AdditionalIncludeDirectories>$(MSBuildThisFileDirectory)src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>CATALYST_EDITOR_RESOURCES_DIR="$(CatalystEditorResourcesDir)";CATALYST_EDITOR_TEMPLATES_DIR="$(CatalystEditorTemplatesDir)";%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>CATALYST_ENGINE_ROOT_DIR="$(CatalystEngineRootDir)";CATALYST_BUILD_CONFIGURATION="$(Configuration)";%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <Link>
       <!-- Konsol penceresi yok (log: Konsol paneli ve <proje>/Library/Editor.log). -->
@@ -87,12 +90,11 @@
     <ClCompile Include="src\Panels\LightingPanel.cpp" />
     <ClCompile Include="src\Panels\SettingsWindows.cpp" />
     <ClCompile Include="src\Panels\ViewportPanels.cpp" />
+    <ClCompile Include="src\Scripting\ScriptBuilder.cpp" />
+    <ClCompile Include="src\Scripting\ScriptingSystem.cpp" />
+    <ClCompile Include="src\Scripting\ScriptProject.cpp" />
     <ClCompile Include="src\ThumbnailRenderer.cpp" />
     <ClCompile Include="src\UI\EditorUI.cpp" />
-    <ClCompile Include="TemporaryScripts\Scripts.cpp">
-      <!-- Oyun kodunun ortamı (roadmap ilke 12): include yolunda yalnızca motorun kullanıcı başlıkları. -->
-      <AdditionalIncludeDirectories>$(CatalystRoot)engine\include</AdditionalIncludeDirectories>
-    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="src\Commands\Command.h" />
@@ -114,38 +116,27 @@
     <ClInclude Include="src\Panels\Panel.h" />
     <ClInclude Include="src\Panels\SettingsWindows.h" />
     <ClInclude Include="src\Panels\ViewportPanels.h" />
+    <ClInclude Include="src\Scripting\ScriptBuilder.h" />
+    <ClInclude Include="src\Scripting\ScriptingSystem.h" />
+    <ClInclude Include="src\Scripting\ScriptProject.h" />
     <ClInclude Include="src\Selection.h" />
     <ClInclude Include="src\ThumbnailRenderer.h" />
     <ClInclude Include="src\UI\EditorUI.h" />
     <ClInclude Include="src\UI\IconsFontAwesome6.h" />
-    <ClInclude Include="TemporaryScripts\Rotator.h" />
   </ItemGroup>
   <ItemGroup>
     <!-- Catalyst.lib elle linklenmez: proje referansı hem derleme sırasını hem linklemeyi sağlar. -->
     <ProjectReference Include="..\engine\Catalyst.vcxproj">
       <Project>{57a1fa62-836f-44ea-b5ae-218c1d779d90}</Project>
     </ProjectReference>
-    <!-- Yalnızca derleme sırası: script'lerin kayıt kodunu üreten araç önce derlensin. -->
+    <!-- Yalnızca derleme sırası: editör projelerin script'lerini (GameModule) derlerken CatalystHeaderTool'u kullanır;
+         editörle birlikte derlensin. -->
     <ProjectReference Include="..\tools\HeaderTool\HeaderTool.vcxproj">
       <Project>{4e2b7c91-8d3a-4f6e-b15c-7a9d2e0f3c48}</Project>
       <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
       <LinkLibraryDependencies>false</LinkLibraryDependencies>
     </ProjectReference>
   </ItemGroup>
-  <!-- Geçici script'lerin alanları (roadmap 6.1): sandbox'taki gibi CatalystHeaderTool üretir. Faz 8'de GameModule'e taşınır. -->
-  <PropertyGroup>
-    <CatalystScriptsDir>$(MSBuildProjectDirectory)\TemporaryScripts</CatalystScriptsDir>
-    <CatalystScriptReflection>$(IntDir)Generated\ScriptReflection.generated.cpp</CatalystScriptReflection>
-    <CatalystHeaderTool>$(CatalystRoot)bin\$(Configuration)\HeaderTool\CatalystHeaderTool.exe</CatalystHeaderTool>
-  </PropertyGroup>
-  <Target Name="CatalystGenerateScriptReflection" BeforeTargets="ClCompile">
-    <Exec Command="&quot;$(CatalystHeaderTool)&quot; --output &quot;$(CatalystScriptReflection)&quot; &quot;$(CatalystScriptsDir)&quot;" />
-    <ItemGroup>
-      <ClCompile Include="$(CatalystScriptReflection)">
-        <AdditionalIncludeDirectories>$(CatalystRoot)engine\include;$(CatalystScriptsDir)</AdditionalIncludeDirectories>
-      </ClCompile>
-    </ItemGroup>
-  </Target>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>

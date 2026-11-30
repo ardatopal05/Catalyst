@@ -9,6 +9,7 @@
 #include "Panels/LightingPanel.h"
 #include "Panels/SettingsWindows.h"
 #include "Panels/ViewportPanels.h"
+#include "Scripting/ScriptingSystem.h"
 #include "UI/DebugPanels.h"
 
 #include <Catalyst.h>
@@ -57,12 +58,15 @@ namespace Catalyst::Editor {
 		void buildDefaultLayout(unsigned int dockspace);
 		void drawMenuBar();
 		void drawToolbar();
+		void drawScriptStatus();
 		void drawModals();
 		void updateTitle();
 
 		EditorContext m_context;
 		std::filesystem::path m_resources;
 		std::unique_ptr<SceneRenderer> m_renderer;
+		// Projenin oyun kodu (GameModule): sahneden önce yüklenir, sahneden sonra boşaltılır (Behaviour'ların kodu orada).
+		std::unique_ptr<ScriptingSystem> m_scripting;
 
 		HierarchyPanel m_hierarchy;
 		InspectorPanel m_inspector;

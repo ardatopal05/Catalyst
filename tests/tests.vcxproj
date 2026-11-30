@@ -67,6 +67,8 @@
   <ItemGroup>
     <ClCompile Include="..\editor\src\Commands\CommandHistory.cpp" />
     <ClCompile Include="..\editor\src\Commands\SceneCommands.cpp" />
+    <ClCompile Include="..\editor\src\Scripting\ScriptBuilder.cpp" />
+    <ClCompile Include="..\editor\src\Scripting\ScriptProject.cpp" />
     <ClCompile Include="Core\DllBoundaryTests.cpp" />
     <ClCompile Include="Editor\EditorCommandTests.cpp" />
     <ClCompile Include="main.cpp" />
@@ -98,6 +100,7 @@
     <ClCompile Include="Scene\HierarchyTests.cpp" />
     <ClCompile Include="Scene\SceneCopyTests.cpp" />
     <ClCompile Include="Scene\SceneTests.cpp" />
+    <ClCompile Include="Scripting\ScriptingTests.cpp" />
     <ClCompile Include="Serialization\SceneSerializerTests.cpp" />
     <ClCompile Include="Tools\HeaderParserTests.cpp" />
     <ClCompile Include="UserApi\UserApiTests.cpp">

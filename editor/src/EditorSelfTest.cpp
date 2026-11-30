@@ -3,8 +3,12 @@
 #include "EditorActions.h"
 #include "Panels/ContentBrowserPanel.h"
 #include "Panels/ViewportPanels.h"
+#include "Scene/ComponentRegistry.h"
+#include "Scripting/ScriptingSystem.h"
 
 #include <format>
+#include <fstream>
+#include <iterator>
 
 using namespace Catalyst;
 using namespace Catalyst::Editor;
@@ -48,6 +52,57 @@ bool EditorSelfTest::findTarget() {
 		}
 	}
 	return m_target.isValid();
+}
+
+Behaviour* EditorSelfTest::findRotator() {
+	for (const Entity entity : m_context.editScene->getRootEntities()) {
+		for (size_t i = 0; i < SceneHost::getBehaviourCount(entity); ++i) {
+			const Catalyst::Detail::BehaviourType* type = SceneHost::getBehaviourType(entity, i);
+			if (type && type->name == "Rotator") {
+				m_root = entity.getID();
+				return SceneHost::getBehaviour(entity, i);
+			}
+		}
+	}
+	return nullptr;
+}
+
+float* EditorSelfTest::rotatorField(const char* name) {
+	Behaviour* rotator = findRotator();
+	const Reflection::TypeInfo* type = Reflection::findType("Rotator");
+	const Reflection::FieldInfo* field = type ? type->findField(name) : nullptr;
+	if (!rotator || !field || field->kind != Reflection::FieldKind::Float)
+		return nullptr;
+	return static_cast<float*>(field->getAddress(rotator));
+}
+
+bool EditorSelfTest::waitForScripts(uint32_t reloadsBefore) {
+	// Derleme bitene ve (başarılıysa) modül yeniden yüklenene kadar; en çok 3 dakika.
+	const ScriptingSystem* scripting = m_hooks.scripting;
+	if (!scripting)
+		return true;
+	if (std::chrono::steady_clock::now() - m_scriptsStarted > std::chrono::minutes(3))
+		return true;
+	if (std::chrono::steady_clock::now() - m_scriptsStarted < std::chrono::seconds(1))
+		return false;	// dosya izleyicisi değişikliği görsün
+	if (scripting->isCompiling() || scripting->isReloadPending())
+		return false;
+	return scripting->getReloadCount() != reloadsBefore || scripting->getStatus() == ScriptingSystem::Status::Failed;
+}
+
+void EditorSelfTest::writeRotator(const std::string& extra) {
+	const std::filesystem::path path = m_context.project.getScriptsDirectory() / "Scripts" / "Rotator.h";
+	if (m_rotatorSource.empty()) {
+		std::ifstream file(path, std::ios::binary);
+		m_rotatorSource.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+	}
+	std::string source = m_rotatorSource;
+	const size_t position = source.find("\tVector3 axis");
+	if (!extra.empty() && position != std::string::npos)
+		source.insert(position, extra);
+	std::ofstream(path, std::ios::binary | std::ios::trunc) << source;
+	m_scriptsStarted = std::chrono::steady_clock::now();
+	m_reloadsBefore = m_hooks.scripting ? m_hooks.scripting->getReloadCount() : 0;
 }
 
 void EditorSelfTest::update() {
@@ -161,6 +216,20 @@ void EditorSelfTest::update() {
 		return;
 	// --- Bitti kriteri, ilk çalıştırma (şablondan yeni proje) ---
 	case 200: {
+		if (m_frames == 1) {
+			// Örnek Behaviour, kullanıcının yazacağı gibi: projenin script klasörüne bir dosya. Editör derleyip yükler
+			// (roadmap 8.2); test bu arada diğer adımları yapar, Rotator'ı eklemeden önce bekler (201).
+			const std::filesystem::path scripts = m_context.project.getScriptsDirectory() / "Scripts";
+			std::error_code ec;
+			std::filesystem::create_directories(scripts, ec);
+			std::ofstream(scripts / "Rotator.h", std::ios::binary)
+				<< "#pragma once\n#include <Catalyst/Script.h>\nusing namespace Catalyst;\n\n"
+				<< "// Nesneyi bir eksen etrafında sabit hızla döndürür. Çocukları da onunla birlikte döner.\n"
+				<< "class Rotator : public Behaviour {\npublic:\n"
+				<< "\tCATALYST_TOOLTIP(\"Derece/saniye\")\n\tfloat speed = 90.0f;\n\tVector3 axis = Vector3::up;\n\n"
+				<< "\tvoid onUpdate(Timestep ts) override {\n\t\tgetTransform().rotate(axis, speed * ts);\n\t}\n};\n";
+			m_scriptsStarted = std::chrono::steady_clock::now();
+		}
 		if (m_frames < 30)
 			return;
 		m_context.assets->waitForLoads();
@@ -211,9 +280,20 @@ void EditorSelfTest::update() {
 		m_context.history.undo(m_context);
 		check(changed && lamp.getComponent<Light>()->intensity == 1.0f, "Inspector'daki değişiklik Ctrl+Z ile geri alınır");
 
-		// Örnek Behaviour
+		m_step = 201;
+		return;
+	}
+	case 201: {
+		// Rotator.h derlenip yüklenene kadar (ilk derleme MSBuild'in açılışıyla birkaç saniye sürer).
+		const bool registered = ComponentRegistry::findBehaviourType("Rotator") != nullptr;
+		const bool compiling = m_hooks.scripting && m_hooks.scripting->isCompiling();
+		if (!registered && (compiling || std::chrono::steady_clock::now() - m_scriptsStarted < std::chrono::seconds(5))
+			&& std::chrono::steady_clock::now() - m_scriptsStarted < std::chrono::minutes(3))
+			return;
+		check(registered, "projeye yazılan script derlenip editöre yüklenir (GameModule)");
+		const Entity root = m_context.editScene->findByID(m_root);
 		m_context.execute(std::make_unique<AddComponentCommand>(m_root, "Rotator", true));
-		check(SceneHost::getBehaviourCount(root) == 1, "Rotator eklenir");
+		check(root && SceneHost::getBehaviourCount(root) == 1, "Rotator eklenir");
 
 		const bool saved = m_hooks.save && m_hooks.save();
 		check(saved && !m_context.history.isDirty(), "sahne kaydedilir");
@@ -280,6 +360,70 @@ void EditorSelfTest::update() {
 		if (!afterStop.ends_with(char(10)))
 			afterStop.push_back(char(10));
 		check(!m_context.isPlaying() && afterStop == m_sceneText, "Stop'ta sahne Play öncesi halinde");
+		m_step = 100;
+		return;
+	}
+	// --- Hot reload (workflow'un oluşturduğu projede) ---
+	case 400: {
+		if (m_frames == 1)
+			m_scriptsStarted = std::chrono::steady_clock::now();
+		if (m_frames < 30)
+			return;
+		// Motor yeniden derlendiyse modül açılışta bayattır: önce derlenip yüklenmesi beklenir.
+		const bool loading = m_hooks.scripting && (m_hooks.scripting->isCompiling() || m_hooks.scripting->isReloadPending());
+		if (loading && std::chrono::steady_clock::now() - m_scriptsStarted < std::chrono::minutes(3))
+			return;
+		float* speed = rotatorField("speed");
+		check(m_hooks.scripting && m_hooks.scripting->getModule().isLoaded() && speed, "proje açılınca oyun modülü yüklü, Rotator sahnede");
+		if (!speed) {
+			m_step = 100;
+			return;
+		}
+		// Inspector'dan değiştirilmiş bir değer (dosyadaki varsayılan 90).
+		*speed = 45.0f;
+		// Kod değişir: yeni bir alan.
+		writeRotator("\tfloat wobble = 2.5f;\n");
+		m_step = 401;
+		return;
+	}
+	case 401: {
+		if (!waitForScripts(m_reloadsBefore))
+			return;
+		const float* speed = rotatorField("speed");
+		const float* wobble = rotatorField("wobble");
+		check(m_hooks.scripting->getReloadCount() == m_reloadsBefore + 1, "script değişince editör yeniden derleyip yükler (hot reload)");
+		check(speed && *speed == 45.0f, "Inspector'daki değer hot reload'dan sonra korunur");
+		check(wobble && *wobble == 2.5f, "yeni alan varsayılan değeriyle gelir");
+		check(!m_context.history.isDirty(), "hot reload sahneyi değiştirilmiş saymaz");
+		// Derleme hatası
+		writeRotator("\tfloat broken = undefinedSymbol;\n");
+		m_step = 402;
+		return;
+	}
+	case 402: {
+		if (!waitForScripts(m_reloadsBefore))
+			return;
+		const ScriptingSystem& scripting = *m_hooks.scripting;
+		bool located = false;
+		for (const ScriptDiagnostic& diagnostic : scripting.getDiagnostics())
+			located |= diagnostic.severity == ScriptDiagnostic::Severity::Error && diagnostic.file.filename() == "Rotator.h" && diagnostic.line > 0;
+		check(scripting.getStatus() == ScriptingSystem::Status::Failed && scripting.getErrorCount() > 0 && located,
+			"derleme hatası dosya ve satırıyla bildirilir");
+		const float* speed = rotatorField("speed");
+		check(scripting.getReloadCount() == m_reloadsBefore && scripting.getModule().isLoaded() && speed && *speed == 45.0f,
+			"derleme başarısızsa önceki modül yüklü kalır");
+		// Düzelt: ilk haline
+		writeRotator("");
+		m_step = 403;
+		return;
+	}
+	case 403: {
+		if (!waitForScripts(m_reloadsBefore))
+			return;
+		const float* speed = rotatorField("speed");
+		check(m_hooks.scripting->getStatus() == ScriptingSystem::Status::Ready && m_hooks.scripting->getReloadCount() == m_reloadsBefore + 1
+			&& speed && *speed == 45.0f && !rotatorField("wobble"), "hata düzeltilince yeniden yüklenir; silinen alan kalkar");
+		CATALYST_INFO("SELFTEST: son derleme {0:.1f} sn", m_hooks.scripting->getLastCompileSeconds());
 		m_step = 100;
 		return;
 	}

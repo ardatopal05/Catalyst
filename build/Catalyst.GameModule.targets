@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Catalyst.GameModule.targets
+
+  Oyun modülünün kayıt kodu (roadmap 8.2): CatalystHeaderTool, derlemeden önce script klasöründeki başlıkları tarar ve
+  Behaviour'ları ile public alanlarını kaydeden tek giriş noktasını (extern "C" catalystRegisterModule) üretir. Kullanıcı
+  kayıt kodu yazmaz. Editörün ürettiği GameModule.vcxproj bunu Microsoft.Cpp.targets'tan SONRA import eder.
+-->
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!-- Üretilen dosya projede baştan (statik öğe) yer alır: script'lerin hepsi tek dosyalık .h olduğunda projede başka .cpp
+       yoktur ve derleme hedefi, öğe sonradan (hedefin içinde) eklenirse "derlenecek dosya yok" diye atlanır. -->
+  <ItemGroup>
+    <ClCompile Include="$(CatalystModuleRegistration)" />
+  </ItemGroup>
+
+  <Target Name="CatalystGenerateModuleRegistration" BeforeTargets="ClCompile">
+    <Error Condition="!Exists('$(CatalystHeaderTool)')" Text="CatalystHeaderTool bulunamadı ($(CatalystHeaderTool)). Motoru $(Configuration) konfigürasyonunda derleyin." />
+    <Error Condition="!Exists('$(CatalystEngineBinDir)Catalyst\Catalyst.lib')" Text="Motorun kütüphanesi bulunamadı ($(CatalystEngineBinDir)Catalyst\Catalyst.lib). Motoru $(Configuration) konfigürasyonunda derleyin." />
+    <Exec Command="&quot;$(CatalystHeaderTool)&quot; --module --output &quot;$(CatalystModuleRegistration)&quot; &quot;$(CatalystScriptsDir)&quot;" />
+  </Target>
+</Project>

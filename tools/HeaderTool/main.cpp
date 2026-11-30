@@ -28,7 +28,8 @@ namespace {
 	}
 
 	int usage() {
-		std::cerr << "Kullanim: CatalystHeaderTool --output <uretilen.cpp> <script klasoru>...\n";
+		std::cerr << "Kullanim: CatalystHeaderTool [--module] --output <uretilen.cpp> <script klasoru>...\n"
+		             "  --module: oyun modulu (GameModule.dll); kayit extern \"C\" catalystRegisterModule() icinde\n";
 		return 2;
 	}
 }
@@ -36,10 +37,13 @@ namespace {
 int main(int argc, char** argv) {
 	std::filesystem::path output;
 	std::vector<std::filesystem::path> roots;
+	Output mode = Output::StaticInit;
 	for (int i = 1; i < argc; ++i) {
 		const std::string argument = argv[i];
 		if (argument == "--output" && i + 1 < argc)
 			output = std::filesystem::path(argv[++i]);
+		else if (argument == "--module")
+			mode = Output::Module;
 		else
 			roots.push_back(std::filesystem::path(argument));
 	}
@@ -57,8 +61,11 @@ int main(int argc, char** argv) {
 			if (ec)
 				break;
 			const std::string extension = it->path().extension().string();
-			if (it->is_regular_file(ec) && (extension == ".h" || extension == ".hpp"))
-				headers.emplace_back(it->path(), std::filesystem::relative(it->path(), root, ec).generic_string());
+			if (it->is_regular_file(ec) && (extension == ".h" || extension == ".hpp")) {
+				// Üretilen dosya /utf-8 ile derlenir: include yolu UTF-8 (Türkçe klasör adları).
+				const std::u8string relative = std::filesystem::relative(it->path(), root, ec).generic_u8string();
+				headers.emplace_back(it->path(), std::string(relative.begin(), relative.end()));
+			}
 		}
 	}
 	std::sort(headers.begin(), headers.end(), [](const auto& a, const auto& b) { return a.second < b.second; });
@@ -78,7 +85,7 @@ int main(int argc, char** argv) {
 		results.push_back(std::move(result));
 		includes.push_back(include);
 	}
-	const std::string code = generate(results, includes, warnings);
+	const std::string code = generate(results, includes, warnings, mode);
 	for (const Diagnostic& warning : warnings)
 		std::cout << warning.file << "(" << warning.line << "): warning CHT100: " << warning.message << "\n";
 

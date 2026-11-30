@@ -79,6 +79,9 @@
     <Filter Include="src\Project">
       <UniqueIdentifier>{76b3f339-2b97-44c0-b527-f326b510cc15}</UniqueIdentifier>
     </Filter>
+    <Filter Include="src\Scripting">
+      <UniqueIdentifier>{3aff1b81-05d7-4464-8e46-9dd0f32163f7}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="include\Catalyst.h">
@@ -371,6 +374,18 @@
     </ClInclude>
     <ClInclude Include="src\Project\Project.h">
       <Filter>src\Project</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Platform\ChildProcess.h">
+      <Filter>src\Platform</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Platform\SharedLibrary.h">
+      <Filter>src\Platform</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Scripting\ScriptModule.h">
+      <Filter>src\Scripting</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Scripting\ScriptRegistry.h">
+      <Filter>src\Scripting</Filter>
     </ClInclude>
     <ClCompile Include="src\Asset\AssetHandles.cpp">
       <Filter>src\Asset</Filter>
@@ -695,6 +710,18 @@
     </ClCompile>
     <ClCompile Include="src\Project\Project.cpp">
       <Filter>src\Project</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Platform\ChildProcess.cpp">
+      <Filter>src\Platform</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Platform\SharedLibrary.cpp">
+      <Filter>src\Platform</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Scripting\ScriptModule.cpp">
+      <Filter>src\Scripting</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Scripting\ScriptRegistry.cpp">
+      <Filter>src\Scripting</Filter>
     </ClCompile>
     <None Include="..\build\Catalyst.Common.props">
       <Filter>build</Filter>

@@ -29,8 +29,11 @@ namespace Catalyst {
 		static std::span<const ComponentType> getBuiltinTypes();
 		static const ComponentType& get(Detail::ComponentId id);
 		static const ComponentType* find(std::string_view name);
-		// Şimdiye kadar kullanılmış (addComponent ile eklenmiş) Behaviour tipleri. Faz 8'de GameModule kayıtlarıyla dolacak.
+		// Kayıtlı Behaviour tipleri: oyun modülünün (GameModule) script'leri ve uygulamanın kendi içinde derlenenler
+		// (sandbox, testler; addComponent ile ilk kullanıldığında ya da reflection kaydında kaydolur).
 		static std::span<const Detail::BehaviourType* const> getBehaviourTypes();
 		static const Detail::BehaviourType* findBehaviourType(std::string_view name);
+		// Tipi kaydeden oyun modülü (Scripting::ModuleId; 0: uygulamanın kendisi).
+		static uint64_t getBehaviourTypeOwner(const Detail::BehaviourType& type);
 	};
 }

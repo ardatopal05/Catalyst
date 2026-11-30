@@ -77,6 +77,8 @@ std::optional<Project> Project::load(const std::filesystem::path& path, std::str
 	std::string text;
 	if (Yaml::readKey(*root, "assets", text) && !text.empty())
 		settings.assetsDirectory = std::filesystem::path(text);
+	if (Yaml::readKey(*root, "scripts", text) && !text.empty())
+		settings.scriptsDirectory = std::filesystem::path(text);
 	Yaml::readKey(*root, "startScene", settings.startScene);
 	if (Yaml::readKey(*root, "graphicsAPI", text)) {
 		if (const std::optional<GraphicsAPI> api = graphicsAPIFromString(text))
@@ -139,6 +141,8 @@ bool Project::save(std::string* error) const {
 	out << YAML::Key << "formatVersion" << YAML::Value << FormatVersion;
 	out << YAML::Key << "name" << YAML::Value << YAML::DoubleQuoted << m_settings.name;
 	out << YAML::Key << "assets" << YAML::Value << YAML::DoubleQuoted << m_settings.assetsDirectory.generic_string();
+	if (!m_settings.scriptsDirectory.empty())
+		out << YAML::Key << "scripts" << YAML::Value << YAML::DoubleQuoted << m_settings.scriptsDirectory.generic_string();
 	out << YAML::Key << "startScene" << YAML::Value;
 	Yaml::write(out, m_settings.startScene);
 	out << YAML::Key << "graphicsAPI" << YAML::Value << toString(m_settings.graphicsAPI);

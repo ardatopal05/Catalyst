@@ -51,6 +51,11 @@ void EditorLayer::onAttach() {
 	m_context.assets = &app.getAssetManager();
 	m_context.renderer = m_renderer.get();
 
+	// Oyun kodu sahneden önce: modül güncelse yüklenir ve sahnedeki script'ler bulunur; değilse arka planda derlenir ve
+	// bitince sahnedeki script'ler çözülür.
+	m_scripting = std::make_unique<ScriptingSystem>(m_context.project);
+	m_scripting->initialize();
+
 	// Proje en son açık olan sahneyle (yoksa başlangıç sahnesiyle) açılır.
 	const ProjectSettings& settings = m_context.project.getSettings();
 	const UUID last = loadLastScene();
@@ -64,11 +69,13 @@ void EditorLayer::onAttach() {
 		if (!argument.starts_with("--self-test"))
 			continue;
 		const EditorSelfTest::Mode mode = argument == "--self-test=workflow" ? EditorSelfTest::Mode::Workflow
-			: argument == "--self-test=reopen" ? EditorSelfTest::Mode::Reopen : EditorSelfTest::Mode::Basic;
+			: argument == "--self-test=reopen" ? EditorSelfTest::Mode::Reopen
+			: argument == "--self-test=scripting" ? EditorSelfTest::Mode::Scripting : EditorSelfTest::Mode::Basic;
 		EditorSelfTest::Hooks hooks;
 		hooks.save = [this] { return saveScene(); };
 		hooks.play = [this] { play(); };
 		hooks.stop = [this] { stop(); };
+		hooks.scripting = m_scripting.get();
 		m_selfTest = std::make_unique<EditorSelfTest>(m_context, m_sceneView, m_contentBrowser, mode, std::move(hooks));
 	}
 #endif
@@ -82,6 +89,8 @@ void EditorLayer::onDetach() {
 	m_gameView.destroy(device);
 	m_contentBrowser.getThumbnails().destroy(device);
 	m_context.editScene.reset();
+	// Behaviour'lar sahneyle birlikte yok edildi; modül ancak şimdi boşaltılabilir.
+	m_scripting->shutdown();
 	m_renderer.reset();
 	m_context.renderer = nullptr;
 	saveLastScene();
@@ -246,6 +255,8 @@ void EditorLayer::togglePause() {
 
 void EditorLayer::onUpdate(Timestep ts) {
 	RHI::Device& device = Application::get().getGraphicsDevice();
+	// Script'ler: değişince derlenir; derleme bitince (yalnızca Edit modunda) yeniden yüklenir.
+	m_scripting->update(*m_context.editScene, m_context.isEditing());
 	if (m_context.runtimeScene) {
 		if (m_context.playState == PlayState::Play) {
 			SceneHost::updateRuntime(*m_context.runtimeScene, ts);
@@ -479,6 +490,11 @@ void EditorLayer::drawMenuBar() {
 		Actions::drawCreateMenuItems(m_context);
 		ImGui::EndMenu();
 	}
+	if (ImGui::BeginMenu("Script")) {
+		if (ImGui::MenuItem(ICON_FA_HAMMER "  Script'leri derle", nullptr, false, !m_scripting->isCompiling()))
+			m_scripting->requestCompile();
+		ImGui::EndMenu();
+	}
 	if (ImGui::BeginMenu("Pencere")) {
 		ImGui::MenuItem(m_hierarchy.getTitle(), nullptr, &m_hierarchy.open);
 		ImGui::MenuItem(m_inspector.getTitle(), nullptr, &m_inspector.open);
@@ -554,8 +570,53 @@ void EditorLayer::drawToolbar() {
 	ImGui::EndDisabled();
 	if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled))
 		ImGui::SetTooltip("Tek frame ilerlet (duraklatılmışken)");
+	drawScriptStatus();
 	ImGui::PopStyleVar();
 	ImGui::Dummy(ImVec2(0.0f, 2.0f));
+}
+
+void EditorLayer::drawScriptStatus() {
+	// Sağda: script'lerin derleme durumu (Unity'nin sağ alttaki derleme göstergesi gibi).
+	const ScriptingSystem& scripting = *m_scripting;
+	const ScriptingSystem::Status status = scripting.getStatus();
+	if (status == ScriptingSystem::Status::NoScripts)
+		return;
+	std::string label, tooltip;
+	ImVec4 color = ImGui::GetStyleColorVec4(ImGuiCol_Text);
+	switch (status) {
+	case ScriptingSystem::Status::Compiling: {
+		static constexpr const char* Frames[] = { ICON_FA_HOURGLASS_START, ICON_FA_HOURGLASS_HALF, ICON_FA_HOURGLASS_END };
+		label = std::string(Frames[static_cast<int>(ImGui::GetTime() * 3.0) % 3]) + "  Derleniyor";
+		tooltip = "Script'ler derleniyor.";
+		break;
+	}
+	case ScriptingSystem::Status::Ready:
+		label = scripting.isReloadPending() ? ICON_FA_CIRCLE_PAUSE "  Script'ler" : ICON_FA_CIRCLE_CHECK "  Script'ler";
+		tooltip = scripting.isReloadPending() ? "Yeni derlenen script'ler oyun durunca yüklenecek."
+			: std::format("Script'ler güncel ({} script tipi). Son derleme {:.1f} sn.", scripting.getModule().getBehaviourTypeCount(), scripting.getLastCompileSeconds());
+		color = ImVec4(0.55f, 0.80f, 0.55f, 1.0f);
+		break;
+	case ScriptingSystem::Status::Failed:
+		label = std::format(ICON_FA_CIRCLE_XMARK "  {} hata", scripting.getErrorCount());
+		tooltip = scripting.getModule().isLoaded() ? "Derleme başarısız; önceki sürüm yüklü. Hatalar Konsol'da." : "Derleme başarısız. Hatalar Konsol'da.";
+		color = ImVec4(0.95f, 0.45f, 0.40f, 1.0f);
+		break;
+	case ScriptingSystem::Status::Unavailable:
+		label = ICON_FA_TRIANGLE_EXCLAMATION "  Derleyici yok";
+		tooltip = "Visual Studio 2022 (C++ ile masaüstü geliştirme) ya da Build Tools for Visual Studio bulunamadı.";
+		color = ImVec4(0.95f, 0.75f, 0.35f, 1.0f);
+		break;
+	default:
+		break;
+	}
+	if (status != ScriptingSystem::Status::Failed && scripting.getWarningCount() > 0)
+		label += std::format("  " ICON_FA_TRIANGLE_EXCLAMATION " {}", scripting.getWarningCount());
+	const float width = ImGui::CalcTextSize(label.c_str()).x;
+	ImGui::SameLine(ImGui::GetWindowWidth() - width - ImGui::GetStyle().WindowPadding.x - 10.0f);
+	ImGui::AlignTextToFramePadding();
+	ImGui::TextColored(color, "%s", label.c_str());
+	if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+		ImGui::SetTooltip("%s", tooltip.c_str());
 }
 
 void EditorLayer::drawModals() {

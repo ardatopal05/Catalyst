@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Catalyst.GameModule.props
+
+  Oyun modülünün (GameModule.dll, roadmap 8.2) derleme ayarları. Editörün ürettiği GameModule.vcxproj bunu
+  Microsoft.Cpp.props'tan SONRA import eder ve şu özellikleri kendisi verir:
+    CatalystRoot        motorun kökü (sonunda '\')
+    CatalystScriptsDir  projenin script klasörü (sonunda '\' yok)
+
+  Ayarlar motorunkilerle aynı (build/Catalyst.Common.props): dil standardı, uyarılar, kaynak kodlaması, aynı
+  konfigürasyonun CRT'si ve define'ları. Fark: include yolunda yalnızca motorun kullanıcı başlıkları (engine/include) ve
+  script'ler var (roadmap ilke 12); üçüncü parti kütüphaneler ve motorun iç başlıkları görünmez.
+-->
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+
+  <PropertyGroup>
+    <TargetName>GameModule</TargetName>
+    <OutDir>$(MSBuildProjectDirectory)\bin\$(Configuration)\</OutDir>
+    <IntDir>$(MSBuildProjectDirectory)\obj\$(Configuration)\</IntDir>
+    <LinkIncremental>false</LinkIncremental>
+    <CatalystEngineBinDir>$(CatalystRoot)bin\$(Configuration)\</CatalystEngineBinDir>
+    <CatalystHeaderTool>$(CatalystEngineBinDir)HeaderTool\CatalystHeaderTool.exe</CatalystHeaderTool>
+    <CatalystModuleRegistration>$(IntDir)Generated\ModuleRegistration.generated.cpp</CatalystModuleRegistration>
+    <!-- Editör modülün bir kopyasını yükler (asıl DLL kilitlenmez). Hata ayıklayıcı ise DLL'e gömülü yoldaki PDB'yi açar ve
+         kilitler: her derleme farklı adlı bir PDB yazar ki bir sonraki link onun üzerine yazmaya çalışmasın (roadmap 8.3).
+         Eskileri editör siler. -->
+    <CatalystPdbStamp>$([System.DateTime]::Now.ToString('yyyyMMdd-HHmmss-fff'))</CatalystPdbStamp>
+    <!-- Proje Temp altında olabilir (ör. testler): MSBuild'in buna dair uyarısı Console'u kirletmesin. -->
+    <IgnoreWarnIntDirInTempDetected>true</IgnoreWarnIntDirInTempDetected>
+  </PropertyGroup>
+
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+      <ConformanceMode>true</ConformanceMode>
+      <WarningLevel>Level4</WarningLevel>
+      <SDLCheck>true</SDLCheck>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <!-- /Zi: Edit and Continue (/ZI, Debug varsayılanı) hot reload'la anlamsız ve artımlı link ister (LNK4075). -->
+      <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
+      <AdditionalIncludeDirectories>$(CatalystRoot)engine\include;$(CatalystScriptsDir);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalOptions>/utf-8 /Zc:preprocessor /Zc:__cplusplus %(AdditionalOptions)</AdditionalOptions>
+      <!-- 4251/4275: motorla aynı. 4100 (kullanılmayan parametre): oyun kodunda olağan (onUpdate(Timestep ts) ve ts kullanılmıyor). -->
+      <DisableSpecificWarnings>4251;4275;4100;%(DisableSpecificWarnings)</DisableSpecificWarnings>
+    </ClCompile>
+    <Link>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+      <AdditionalLibraryDirectories>$(CatalystEngineBinDir)Catalyst;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>Catalyst.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <ProgramDatabaseFile>$(OutDir)$(TargetName)-$(CatalystPdbStamp).pdb</ProgramDatabaseFile>
+    </Link>
+  </ItemDefinitionGroup>
+
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Debug'">
+    <ClCompile>
+      <PreprocessorDefinitions>CATALYST_DEBUG;_DEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <Optimization>Disabled</Optimization>
+      <RuntimeLibrary>MultiThreadedDebugDLL</RuntimeLibrary>
+    </ClCompile>
+  </ItemDefinitionGroup>
+
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Release'">
+    <ClCompile>
+      <PreprocessorDefinitions>CATALYST_RELEASE;NDEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Dist'">
+    <ClCompile>
+      <PreprocessorDefinitions>CATALYST_DIST;NDEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+
+  <ItemDefinitionGroup Condition="'$(Configuration)'!='Debug'">
+    <ClCompile>
+      <Optimization>MaxSpeed</Optimization>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <IntrinsicFunctions>true</IntrinsicFunctions>
+      <RuntimeLibrary>MultiThreadedDLL</RuntimeLibrary>
+    </ClCompile>
+    <Link>
+      <EnableCOMDATFolding>true</EnableCOMDATFolding>
+      <OptimizeReferences>true</OptimizeReferences>
+    </Link>
+  </ItemDefinitionGroup>
+
+</Project>

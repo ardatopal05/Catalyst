@@ -106,6 +106,16 @@ TEST_SUITE("HeaderTool") {
 		CHECK(warnings[0].line > 0);
 	}
 
+	TEST_CASE("oyun modülü için kayıt kodu: tek giriş noktası (roadmap 8.2)") {
+		std::vector<Diagnostic> warnings;
+		const std::string code = generate({ parse(Script, "Guard.h") }, { "Scripts/Guard.h" }, warnings, Output::Module);
+		CHECK(code.find("#include \"Scripts/Guard.h\"") != std::string::npos);
+		CHECK(code.find("extern \"C\" __declspec(dllexport) void catalystRegisterModule() {") != std::string::npos);
+		CHECK(code.find("\treflectBehaviour<::Oyun::Guard>()") != std::string::npos);
+		CHECK(code.find("\treflectEnum<::Oyun::Mode>") != std::string::npos);
+		CHECK(code.find("s_scriptsRegistered") == std::string::npos);	// statik kurulum yok: motor çağırır
+	}
+
 	TEST_CASE("tip adlarının normalleştirilmesi") {
 		CHECK(normalizeType("std :: vector < Catalyst :: Material >") == "std::vector<Material>");
 		CHECK(normalizeType("::Catalyst::Vector3") == "Vector3");

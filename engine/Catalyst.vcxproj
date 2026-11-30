@@ -124,8 +124,10 @@
     <ClInclude Include="src\Events\KeyEvent.h" />
     <ClInclude Include="src\Events\MouseEvent.h" />
     <ClInclude Include="src\Math\MathInterop.h" />
+    <ClInclude Include="src\Platform\ChildProcess.h" />
     <ClInclude Include="src\Platform\FileWatcher.h" />
     <ClInclude Include="src\Platform\ProcessMemory.h" />
+    <ClInclude Include="src\Platform\SharedLibrary.h" />
     <ClInclude Include="src\Platform\Window.h" />
     <ClInclude Include="src\Project\Project.h" />
     <ClInclude Include="src\Reflection\BuiltinTypes.h" />
@@ -159,6 +161,8 @@
     <ClInclude Include="src\Scene\ComponentRegistry.h" />
     <ClInclude Include="src\Scene\SceneData.h" />
     <ClInclude Include="src\Scene\SceneHost.h" />
+    <ClInclude Include="src\Scripting\ScriptModule.h" />
+    <ClInclude Include="src\Scripting\ScriptRegistry.h" />
     <ClInclude Include="src\Serialization\SceneSerializer.h" />
     <ClInclude Include="src\Serialization\Yaml.h" />
     <ClInclude Include="src\UI\DebugPanels.h" />
@@ -418,8 +422,10 @@
     <ClCompile Include="src\Math\Color.cpp" />
     <ClCompile Include="src\Math\Matrix4.cpp" />
     <ClCompile Include="src\Math\Quaternion.cpp" />
+    <ClCompile Include="src\Platform\ChildProcess.cpp" />
     <ClCompile Include="src\Platform\FileWatcher.cpp" />
     <ClCompile Include="src\Platform\ProcessMemory.cpp" />
+    <ClCompile Include="src\Platform\SharedLibrary.cpp" />
     <ClCompile Include="src\Platform\Window.cpp" />
     <ClCompile Include="src\Project\Project.cpp" />
     <ClCompile Include="src\Reflection\BuiltinTypes.cpp" />
@@ -451,6 +457,8 @@
     <ClCompile Include="src\Scene\Scene.cpp" />
     <ClCompile Include="src\Scene\Transform.cpp" />
     <ClCompile Include="src\Scene\TransformSystem.cpp" />
+    <ClCompile Include="src\Scripting\ScriptModule.cpp" />
+    <ClCompile Include="src\Scripting\ScriptRegistry.cpp" />
     <ClCompile Include="src\Serialization\SceneSerializer.cpp" />
     <ClCompile Include="src\Serialization\Yaml.cpp" />
     <ClCompile Include="src\UI\DebugPanels.cpp" />

@@ -64,6 +64,15 @@ namespace Catalyst {
 		CATALYST_API bool save(const Scene& scene, const std::filesystem::path& path, std::string* error = nullptr);
 		CATALYST_API std::unique_ptr<Scene> load(const std::filesystem::path& path, std::string* error = nullptr);
 
+		// Hot reload (roadmap 8.3): predicate'in seçtiği tiplerde Behaviour'u olan entity'lerin bütün Behaviour'ları sahne
+		// dosyasındaki biçimleriyle "çözülmemiş" veriye çevrilir (sıra ve alanlar korunur) ve örnekler yok edilir. Oyun
+		// modülü boşaltılmadan önce. Sahne çalışmıyor olmalı. Etkilenen entity sayısı döner.
+		CATALYST_API size_t detachBehaviours(Scene& scene, const std::function<bool(const Catalyst::Detail::BehaviourType&)>& predicate);
+		// Çözülmemiş Behaviour verisinden tipi artık kayıtlı olanları oluşturur, alanlarını okur (yeni alanlar varsayılan
+		// değerini alır, silinmiş alanlar atlanır). Modül yüklendikten sonra; sahne dosyası modülden önce açıldıysa da.
+		// Kaç Behaviour oluşturulduğu döner.
+		CATALYST_API size_t resolveBehaviours(Scene& scene);
+
 		// Bir bileşen ya da script tipinin şema sürümü arttığında eski dosyaları yükselten fonksiyon (roadmap 6.2): eski
 		// sürümdeki YAML map'ini yerinde yeni biçime getirir (ör. alan adı değişikliği). Sürüm sürüm zincirlenir.
 		using Migration = std::function<void(YAML::Node& data, uint32_t fromVersion)>;

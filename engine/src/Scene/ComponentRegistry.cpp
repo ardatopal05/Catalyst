@@ -1,5 +1,7 @@
 #include "Scene/ComponentRegistry.h"
 #include "Core/Assert.h"
+#include "Core/Log/EngineLog.h"
+#include "Scripting/ScriptRegistry.h"
 
 #include <algorithm>
 #include <array>
@@ -49,6 +51,7 @@ namespace {
 	struct BehaviourTypeList {
 		std::mutex mutex;
 		std::vector<const Detail::BehaviourType*> types;
+		std::vector<Scripting::ModuleId> owners;	// types ile aynı sırada; 0: uygulamanın kendisi
 	};
 
 	BehaviourTypeList& behaviourTypes() {
@@ -75,8 +78,29 @@ const ComponentType* ComponentRegistry::find(std::string_view name) {
 }
 
 std::span<const Detail::BehaviourType* const> ComponentRegistry::getBehaviourTypes() {
-	// Kayıtlar yalnızca eklenir (silinmez); dönen görünüm bir sonraki kayda kadar geçerlidir.
+	// Dönen görünüm bir sonraki kayda ya da oyun modülünün boşaltılmasına kadar geçerlidir.
 	return behaviourTypes().types;
+}
+
+Scripting::ModuleId ComponentRegistry::getBehaviourTypeOwner(const Detail::BehaviourType& type) {
+	BehaviourTypeList& list = behaviourTypes();
+	std::lock_guard lock(list.mutex);
+	const auto it = std::find(list.types.begin(), list.types.end(), &type);
+	return it != list.types.end() ? list.owners[static_cast<size_t>(it - list.types.begin())] : 0;
+}
+
+size_t Scripting::Internal::unregisterBehaviourTypes(ModuleId id) {
+	BehaviourTypeList& list = behaviourTypes();
+	std::lock_guard lock(list.mutex);
+	size_t removed = 0;
+	for (size_t i = list.types.size(); i-- > 0;) {
+		if (list.owners[i] != id)
+			continue;
+		list.types.erase(list.types.begin() + static_cast<std::ptrdiff_t>(i));
+		list.owners.erase(list.owners.begin() + static_cast<std::ptrdiff_t>(i));
+		++removed;
+	}
+	return removed;
 }
 
 const Detail::BehaviourType* ComponentRegistry::findBehaviourType(std::string_view name) {
@@ -102,8 +126,28 @@ std::string Detail::makeBehaviourTypeName(const char* compilerTypeName) {
 }
 
 void Detail::registerBehaviourType(const BehaviourType& type) {
+	// Sahibi: yüklenmekte olan oyun modülü ya da (kayıt sonradan, oyun kodu bir Behaviour'u ilk kez eklerken yapıldıysa)
+	// tipin kodunun bulunduğu modül.
+	Scripting::ModuleId owner = Scripting::getRegisteringModule();
+	if (owner == 0)
+		owner = Scripting::findModuleOfAddress(reinterpret_cast<const void*>(type.create));
 	BehaviourTypeList& list = behaviourTypes();
 	std::lock_guard lock(list.mutex);
-	if (std::find(list.types.begin(), list.types.end(), &type) == list.types.end())
-		list.types.push_back(&type);
+	if (std::find(list.types.begin(), list.types.end(), &type) != list.types.end())
+		return;
+	// Motorun bileşenleriyle ya da başka bir modülün Behaviour'uyla aynı ad: sahne dosyasındaki tip adı belirsiz kalır.
+	const bool builtinName = std::any_of(builtinTypes().begin(), builtinTypes().end(), [&](const ComponentType& builtin) { return builtin.name == type.name; });
+	const auto sameName = std::find_if(list.types.begin(), list.types.end(), [&](const BehaviourType* existing) { return existing->name == type.name; });
+	if (builtinName || (sameName != list.types.end() && list.owners[static_cast<size_t>(sameName - list.types.begin())] != owner)) {
+		CATALYST_CORE_ERROR("Script '{0}' kaydedilemedi: bu ad motorun bir bileşeninde ya da başka bir modülde kullanılıyor; yeniden adlandırın.", type.name);
+		return;
+	}
+	if (sameName != list.types.end()) {
+		// Aynı modülden aynı adla ikinci bir tip nesnesi: yenisi geçerli.
+		const size_t index = static_cast<size_t>(sameName - list.types.begin());
+		list.types[index] = &type;
+		return;
+	}
+	list.types.push_back(&type);
+	list.owners.push_back(owner);
 }

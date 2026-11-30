@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Catalyst.GameModule.Default.props
+
+  Oyun modülünün (GameModule.dll, roadmap 8.2) proje türü. Editörün ürettiği GameModule.vcxproj bunu
+  Microsoft.Cpp.Default.props ile Microsoft.Cpp.props ARASINDA import eder (bu ayarlar Microsoft.Cpp.props'tan önce
+  bilinmeli). Derleme ayarları Catalyst.GameModule.props'ta.
+
+  Araç takımı motorunkiyle aynı olmalı (bkz. engine/Catalyst.vcxproj): STL tipleri DLL sınırını ancak aynı derleyici ve
+  aynı CRT ile güvenle geçer.
+-->
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>DynamicLibrary</ConfigurationType>
+    <PlatformToolset>v143</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+    <UseDebugLibraries Condition="'$(Configuration)'=='Debug'">true</UseDebugLibraries>
+    <UseDebugLibraries Condition="'$(Configuration)'!='Debug'">false</UseDebugLibraries>
+  </PropertyGroup>
+</Project>

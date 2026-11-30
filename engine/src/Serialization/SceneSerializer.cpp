@@ -1,12 +1,14 @@
 #include "Serialization/SceneSerializer.h"
 #include "Catalyst/Scene/Scene.h"
 #include "Catalyst/Scene/Transform.h"
+#include "Core/Assert.h"
 #include "Core/Log/EngineLog.h"
 #include "Core/Profiler.h"
 #include "Scene/ComponentRegistry.h"
 #include "Scene/SceneHost.h"
 #include "Serialization/Yaml.h"
 
+#include <algorithm>
 #include <format>
 #include <fstream>
 #include <map>
@@ -222,6 +224,42 @@ namespace {
 	}
 
 	// Sahne dosyasındaki ve kopyala/yapıştır metnindeki entity listesi (hiyerarşi sırasıyla, önce parent'lar).
+	// Bir Behaviour'un alanlarının tip bilgisi. Yalnızca Behaviour olarak kaydedilmiş tip: aynı adlı bir bileşenin
+	// (ör. motorun Light'ı) alanları bir Behaviour'un belleğine uygulanmasın.
+	const TypeInfo* findBehaviourFields(std::string_view name) {
+		const TypeInfo* type = findType(name);
+		return type && type->kind == TypeKind::Behaviour ? type : nullptr;
+	}
+
+	// Tek bir Behaviour: { type, enabled, fields }.
+	void writeBehaviour(YAML::Emitter& out, const ScriptInstance& instance) {
+		out << YAML::BeginMap;
+		out << YAML::Key << "type" << YAML::Value << instance.type->name;
+		out << YAML::Key << "enabled" << YAML::Value << instance.behaviour->isEnabled();
+		if (const TypeInfo* type = findBehaviourFields(instance.type->name); type && !type->fields.empty()) {
+			out << YAML::Key << "fields" << YAML::Value;
+			ReflectionSerializer::write(out, *type, instance.behaviour.get());
+		}
+		out << YAML::EndMap;
+	}
+
+	// Tipi kayıtlıysa Behaviour'u entity'ye ekler ve alanlarını okur (dosyada olmayanlar varsayılanında kalır,
+	// bilinmeyenler atlanır). Tip bulunamazsa false; entity'ye dokunulmaz.
+	bool readBehaviour(Scene& scene, Entity entity, const YAML::Node& script) {
+		std::string typeName;
+		Yaml::readKey(script, "type", typeName);
+		const Catalyst::Detail::BehaviourType* behaviourType = ComponentRegistry::findBehaviourType(typeName);
+		if (!behaviourType)
+			return false;
+		Behaviour& behaviour = SceneHost::addBehaviour(entity, *behaviourType);
+		bool enabled = true;
+		if (Yaml::readKey(script, "enabled", enabled))
+			behaviour.setEnabled(enabled);
+		if (const TypeInfo* type = findBehaviourFields(typeName); type && script["fields"])
+			ReflectionSerializer::read(script["fields"], *type, &behaviour, &scene);
+		return true;
+	}
+
 	bool readEntities(Scene& scene, const YAML::Node& source, const ReadOptions& options, std::vector<Entity>* roots) {
 		YAML::Node entities = source;
 		if (options.newIds) {
@@ -301,21 +339,13 @@ namespace {
 			}
 			if (const YAML::Node behaviours = node["behaviours"]; behaviours && behaviours.IsSequence()) {
 				for (const YAML::Node& script : behaviours) {
+					if (readBehaviour(scene, entity, script))
+						continue;
 					std::string typeName;
 					Yaml::readKey(script, "type", typeName);
-					const Catalyst::Detail::BehaviourType* behaviourType = ComponentRegistry::findBehaviourType(typeName);
-					if (!behaviourType) {
-						CATALYST_CORE_WARN("Sahne dosyası: '{0}' üzerindeki '{1}' script'i bulunamadı (adı değişmiş ya da derlenmemiş olabilir); verisi korunuyor.",
-							entity.getName(), typeName);
-						registry.get_or_emplace<UnresolvedDataComponent>(handle).behaviours.push_back(YAML::Dump(script));
-						continue;
-					}
-					Behaviour& behaviour = SceneHost::addBehaviour(entity, *behaviourType);
-					bool enabled = true;
-					if (Yaml::readKey(script, "enabled", enabled))
-						behaviour.setEnabled(enabled);
-					if (const TypeInfo* type = findType(typeName); type && script["fields"])
-						ReflectionSerializer::read(script["fields"], *type, &behaviour, &scene);
+					CATALYST_CORE_WARN("Sahne dosyası: '{0}' üzerindeki '{1}' script'i bulunamadı (adı değişmiş ya da derlenmemiş olabilir); verisi korunuyor.",
+						entity.getName(), typeName);
+					registry.get_or_emplace<UnresolvedDataComponent>(handle).behaviours.push_back(YAML::Dump(script));
 				}
 			}
 		}
@@ -363,16 +393,8 @@ namespace {
 			out << YAML::Key << "behaviours" << YAML::Value << YAML::BeginSeq;
 			if (scripts) {
 				for (const ScriptInstance& instance : scripts->scripts) {
-					if (instance.pendingRemoval || !instance.behaviour)
-						continue;
-					out << YAML::BeginMap;
-					out << YAML::Key << "type" << YAML::Value << instance.type->name;
-					out << YAML::Key << "enabled" << YAML::Value << instance.behaviour->isEnabled();
-					if (const TypeInfo* type = findType(instance.type->name); type && !type->fields.empty()) {
-						out << YAML::Key << "fields" << YAML::Value;
-						ReflectionSerializer::write(out, *type, instance.behaviour.get());
-					}
-					out << YAML::EndMap;
+					if (!instance.pendingRemoval && instance.behaviour)
+						writeBehaviour(out, instance);
 				}
 			}
 			if (unresolved) {
@@ -546,6 +568,65 @@ std::vector<Entity> SceneSerializer::deserializeEntities(Scene& scene, std::stri
 	read.newIds = options.newIds;
 	readEntities(scene, entities, read, &roots);
 	return roots;
+}
+
+size_t SceneSerializer::detachBehaviours(Scene& scene, const std::function<bool(const Catalyst::Detail::BehaviourType&)>& predicate) {
+	CATALYST_CORE_ASSERT(!SceneHost::isRunning(scene), "Behaviour'lar yalnızca düzenlenen (çalışmayan) sahnede ayrılabilir");
+	entt::registry& registry = SceneHost::getRegistry(scene);
+	std::vector<entt::entity> affected;
+	for (const auto [handle, scripts] : registry.view<ScriptComponent>().each()) {
+		const bool matches = std::any_of(scripts.scripts.begin(), scripts.scripts.end(), [&](const ScriptInstance& instance) {
+			return instance.type && predicate(*instance.type);
+		});
+		if (matches)
+			affected.push_back(handle);
+	}
+	for (const entt::entity handle : affected) {
+		// Entity'nin bütün Behaviour'ları (eşleşmeyenler de: sıra korunsun), sahne dosyasındaki sırayla: önce çözülmüş
+		// olanlar, sonra zaten çözülmemiş olanlar.
+		std::vector<std::string> data;
+		ScriptComponent& scripts = registry.get<ScriptComponent>(handle);
+		for (const ScriptInstance& instance : scripts.scripts) {
+			if (instance.pendingRemoval || !instance.behaviour)
+				continue;
+			YAML::Emitter out;
+			writeBehaviour(out, instance);
+			data.emplace_back(out.c_str());
+		}
+		UnresolvedDataComponent& unresolved = registry.get_or_emplace<UnresolvedDataComponent>(handle);
+		data.insert(data.end(), std::make_move_iterator(unresolved.behaviours.begin()), std::make_move_iterator(unresolved.behaviours.end()));
+		unresolved.behaviours = std::move(data);
+		registry.remove<ScriptComponent>(handle);	// Behaviour nesneleri burada (modül hâlâ yüklüyken) yok edilir
+	}
+	return affected.size();
+}
+
+size_t SceneSerializer::resolveBehaviours(Scene& scene) {
+	CATALYST_CORE_ASSERT(!SceneHost::isRunning(scene), "Behaviour'lar yalnızca düzenlenen (çalışmayan) sahnede çözülebilir");
+	entt::registry& registry = SceneHost::getRegistry(scene);
+	std::vector<entt::entity> candidates;
+	for (const auto [handle, unresolved] : registry.view<UnresolvedDataComponent>().each()) {
+		if (!unresolved.behaviours.empty())
+			candidates.push_back(handle);
+	}
+	size_t resolved = 0;
+	for (const entt::entity handle : candidates) {
+		const Entity entity = SceneHost::makeEntity(scene, handle);
+		std::vector<std::string> remaining;
+		std::vector<std::string> pending = std::move(registry.get<UnresolvedDataComponent>(handle).behaviours);
+		for (std::string& yaml : pending) {
+			const std::optional<YAML::Node> node = Yaml::loadString(yaml);
+			if (node && readBehaviour(scene, entity, *node))
+				++resolved;
+			else
+				remaining.push_back(std::move(yaml));
+		}
+		UnresolvedDataComponent& unresolved = registry.get<UnresolvedDataComponent>(handle);
+		unresolved.behaviours = std::move(remaining);
+		if (unresolved.behaviours.empty() && unresolved.components.empty())
+			registry.remove<UnresolvedDataComponent>(handle);
+	}
+	return resolved;
 }
 
 bool SceneSerializer::save(const Scene& scene, const std::filesystem::path& path, std::string* error) {

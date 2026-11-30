@@ -53,9 +53,17 @@ namespace Catalyst::HeaderTool {
 
 	ParseResult parse(std::string_view text, std::string_view fileName);
 
+	// Üretilen kaydın biçimi.
+	enum class Output {
+		StaticInit,	// uygulamanın içinde derlenen script'ler (sandbox): kayıt statik kurulumda
+		Module,		// oyun modülü (GameModule.dll, roadmap 8.2): kayıt, motorun yükleyip çağırdığı tek giriş noktasında
+					// (extern "C" catalystRegisterModule)
+	};
+
 	// Bütün dosyaların sonuçlarından kayıt kodunu üretir. includes: üretilen dosyanın include edeceği başlıklar (script
 	// klasörüne göre). Kaydedilemeyen alanlar için uyarılar warnings'e eklenir.
-	std::string generate(const std::vector<ParseResult>& files, const std::vector<std::string>& includes, std::vector<Diagnostic>& warnings);
+	std::string generate(const std::vector<ParseResult>& files, const std::vector<std::string>& includes, std::vector<Diagnostic>& warnings,
+		Output output = Output::StaticInit);
 
 	// "std :: vector < Material >" -> "std::vector<Material>", "Catalyst::Vector3" -> "Vector3"
 	std::string normalizeType(std::string_view type);

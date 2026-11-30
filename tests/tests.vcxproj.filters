@@ -49,6 +49,12 @@
     <Filter Include="..\editor\src\Commands">
       <UniqueIdentifier>{23690989-ff42-4deb-ab84-e70ca1d27a4a}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Scripting">
+      <UniqueIdentifier>{c7422c78-44c7-4eab-93be-b06f5cc86293}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="..\editor\src\Scripting">
+      <UniqueIdentifier>{667ca7f9-94ca-4d82-ac13-30ece8e6819f}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="main.cpp" />
@@ -156,6 +162,15 @@
     </ClCompile>
     <ClCompile Include="Core\DllBoundaryTests.cpp">
       <Filter>Core</Filter>
+    </ClCompile>
+    <ClCompile Include="Scripting\ScriptingTests.cpp">
+      <Filter>Scripting</Filter>
+    </ClCompile>
+    <ClCompile Include="..\editor\src\Scripting\ScriptBuilder.cpp">
+      <Filter>..\editor\src\Scripting</Filter>
+    </ClCompile>
+    <ClCompile Include="..\editor\src\Scripting\ScriptProject.cpp">
+      <Filter>..\editor\src\Scripting</Filter>
     </ClCompile>
   </ItemGroup>
 </Project>

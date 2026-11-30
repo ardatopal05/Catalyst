@@ -2,5 +2,6 @@
 formatVersion: 1
 name: "Sandbox"
 assets: "assets"
+scripts: "scripts"
 startScene: "2DF11ECC0F4E3D30"
 graphicsAPI: OpenGL

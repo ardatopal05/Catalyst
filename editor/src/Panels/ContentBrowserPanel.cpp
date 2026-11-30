@@ -1,6 +1,7 @@
 #include "Panels/ContentBrowserPanel.h"
 #include "EditorActions.h"
 #include "EditorContext.h"
+#include "Scripting/ScriptProject.h"
 #include "UI/EditorUI.h"
 #include "UI/ImGuiTextures.h"
 
@@ -15,6 +16,7 @@
 #include <cctype>
 #include <cstring>
 #include <fstream>
+#include <iterator>
 
 using namespace Catalyst;
 using namespace Catalyst::Editor;
@@ -210,19 +212,13 @@ void ContentBrowserPanel::createScene(EditorContext& context) {
 }
 
 void ContentBrowserPanel::createScript(EditorContext& context) {
+	// Unity'deki gibi: tek dosyalık bir Behaviour oluşur ve adı hemen düzenlenir; verilen ad sınıfın adı da olur
+	// (bkz. yeniden adlandırma). Kaydedilince editör derler; script "Bileşen ekle" listesinde görünür.
 	const fs::path path = uniquePath(m_current, "YeniScript", ".h");
-	const std::string name = toUtf8(path.stem());
-	std::string className;
-	for (const char c : name) {
-		if (std::isalnum(static_cast<unsigned char>(c)) || c == '_')
-			className += c;
-	}
-	std::ofstream(path, std::ios::binary)
-		<< "#pragma once\n#include <Catalyst/Script.h>\nusing namespace Catalyst;\n\n"
-		<< "// Projenin script'leri Faz 8'de derlenip editöre yüklenecek (GameModule); o zamana kadar dosya hazırlanır.\n"
-		<< "class " << className << " : public Behaviour {\npublic:\n\tfloat speed = 1.0f;\n\n"
-		<< "\tvoid onStart() override {\n\t}\n\n\tvoid onUpdate(Timestep ts) override {\n\t}\n};\n";
+	std::ofstream(path, std::ios::binary) << ScriptProject::makeBehaviourTemplate(ScriptProject::makeClassName(toUtf8(path.stem())));
 	registerFile(context, path, false);
+	m_selectedPath = path;
+	beginRename({ path, toUtf8(path.stem()) });
 }
 
 // --- Çizim ---
@@ -389,7 +385,7 @@ void ContentBrowserPanel::drawItem(EditorContext& context, const Item& item, flo
 		draw->AddImageRounded(Catalyst::UI::textureRef(preview), min, max, ImVec2(0, 0), ImVec2(1, 1), IM_COL32_WHITE, 3.0f);
 	}
 	else {
-		const char* icon = typeIcon(item.type, item.directory);
+		const char* icon = !item.directory && ScriptProject::isScriptFile(item.path) ? ICON_FA_FILE_CODE : typeIcon(item.type, item.directory);
 		const float iconSize = tileSize * 0.45f;
 		const ImVec2 size = ImGui::GetFont()->CalcTextSizeA(iconSize, FLT_MAX, 0.0f, icon);
 		const ImU32 color = item.directory ? IM_COL32(230, 190, 90, 255) : ImGui::GetColorU32(ImGuiCol_TextDisabled);
@@ -412,7 +408,15 @@ void ContentBrowserPanel::drawItem(EditorContext& context, const Item& item, flo
 				fs::path target = item.path.parent_path() / fromUtf8(m_renameBuffer);
 				if (!item.directory)
 					target += item.path.extension();
-				movePath(context, item.path, target);
+				// Henüz düzenlenmemiş yeni bir script: sınıfın adı da yeni dosya adı olur.
+				bool freshScript = false;
+				if (!item.directory && ScriptProject::isScriptFile(item.path)) {
+					std::ifstream file(item.path, std::ios::binary);
+					const std::string content((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+					freshScript = content == ScriptProject::makeBehaviourTemplate(ScriptProject::makeClassName(item.name));
+				}
+				if (movePath(context, item.path, target) && freshScript)
+					std::ofstream(target, std::ios::binary) << ScriptProject::makeBehaviourTemplate(ScriptProject::makeClassName(toUtf8(target.stem())));
 			}
 			m_renaming.clear();
 		}

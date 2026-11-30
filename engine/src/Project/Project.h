@@ -13,6 +13,9 @@ namespace Catalyst {
 	struct ProjectSettings {
 		std::string name = "Yeni Proje";
 		std::filesystem::path assetsDirectory = "Assets";	// köke göre; asset'ler, .meta'lar, sahneler burada
+		// Oyun kodu (GameModule, roadmap 8.2), köke göre. Boşsa asset klasörünün tamamı (Unity'deki gibi: script'ler
+		// Assets'in herhangi bir yerinde olabilir).
+		std::filesystem::path scriptsDirectory;
 		UUID startScene = UUID::invalid();					// oyunun ilk açılan sahnesi; editör de son açık sahne yoksa bununla başlar
 		GraphicsAPI graphicsAPI = GraphicsAPI::OpenGL;		// editör ve oyun bu API ile açılır (çalışırken değiştirilebilir)
 	};
@@ -43,6 +46,9 @@ namespace Catalyst {
 		const std::filesystem::path& getFilePath() const { return m_file; }
 		std::filesystem::path getAssetsDirectory() const { return m_root / m_settings.assetsDirectory; }
 		std::filesystem::path getLibraryDirectory() const { return m_root / "Library"; }
+		std::filesystem::path getScriptsDirectory() const {
+			return m_root / (m_settings.scriptsDirectory.empty() ? m_settings.assetsDirectory : m_settings.scriptsDirectory);
+		}
 
 		ProjectSettings& getSettings() { return m_settings; }
 		const ProjectSettings& getSettings() const { return m_settings; }

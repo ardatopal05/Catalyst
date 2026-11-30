@@ -684,7 +684,7 @@ std::string Catalyst::HeaderTool::normalizeType(std::string_view type) {
 }
 
 std::string Catalyst::HeaderTool::generate(const std::vector<ParseResult>& files, const std::vector<std::string>& includes,
-	std::vector<Diagnostic>& warnings) {
+	std::vector<Diagnostic>& warnings, Output output) {
 	std::map<std::string, const ParsedClass*> classes;
 	std::map<std::string, const ParsedEnum*> enums;
 	for (const ParseResult& file : files) {
@@ -809,14 +809,36 @@ std::string Catalyst::HeaderTool::generate(const std::vector<ParseResult>& files
 	code += "#include <Catalyst/Reflection.h>\n\n";
 	for (const std::string& include : includes)
 		code += std::format("#include \"{}\"\n", include);
-	code += "\nnamespace {\n";
-	code += "\tconst bool s_scriptsRegistered = [] {\n";
-	code += "\t\tusing namespace Catalyst::Reflection;\n";
-	code += enumCode;
-	code += body;
-	code += "\t\treturn true;\n";
-	code += "\t}();\n";
-	code += "}\n";
+	if (output == Output::Module) {
+		// Motor modülü yüklerken bunu çağırır (ScriptModule); kayıtlar modüle aittir ve boşaltılırken silinir.
+		code += "\nextern \"C\" __declspec(dllexport) void catalystRegisterModule() {\n";
+		code += "\tusing namespace Catalyst::Reflection;\n";
+		for (const std::string* part : { &enumCode, &body }) {
+			// Gövde iki sekmeyle üretildi (statik kurulumdaki lambda için); fonksiyonda bir sekme.
+			size_t start = 0;
+			while (start < part->size()) {
+				const size_t end = part->find('\n', start);
+				std::string line = part->substr(start, end == std::string::npos ? std::string::npos : end - start);
+				if (line.starts_with('\t'))
+					line.erase(0, 1);
+				code += line + "\n";
+				if (end == std::string::npos)
+					break;
+				start = end + 1;
+			}
+		}
+		code += "}\n";
+	}
+	else {
+		code += "\nnamespace {\n";
+		code += "\tconst bool s_scriptsRegistered = [] {\n";
+		code += "\t\tusing namespace Catalyst::Reflection;\n";
+		code += enumCode;
+		code += body;
+		code += "\t\treturn true;\n";
+		code += "\t}();\n";
+		code += "}\n";
+	}
 	code += std::format("// {} script\n", registered);
 	return code;
 }
