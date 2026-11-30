@@ -2,6 +2,7 @@
 #include "Catalyst/Reflection.h"
 #include "Core/Log/EngineLog.h"
 #include "Core/Profiler.h"
+#include "Physics/PhysicsWorld.h"
 #include "Scene/ComponentRegistry.h"
 #include "Scene/SceneHost.h"
 
@@ -128,6 +129,27 @@ Entity Scene::createPrimitive(PrimitiveType type, Entity parent) {
 	MeshRenderer& renderer = entity.addComponent<MeshRenderer>();
 	renderer.mesh = Mesh::primitive(type);
 	renderer.materials = { Material::defaultMaterial() };
+	// Unity'deki gibi şekline uygun collider (fizik ve ileride ışın sorguları için; RigidBody eklenmedikçe statik).
+	switch (type) {
+	case PrimitiveType::Cube:
+		entity.addComponent<BoxCollider>();
+		break;
+	case PrimitiveType::Sphere:
+		entity.addComponent<SphereCollider>();
+		break;
+	case PrimitiveType::Capsule:
+		entity.addComponent<CapsuleCollider>();
+		break;
+	case PrimitiveType::Plane: {
+		// 10 x 10 düzlem: üst yüzü düzlemin kendisinde, ince bir kutu
+		BoxCollider& box = entity.addComponent<BoxCollider>();
+		box.size = Vector3(10.0f, 0.1f, 10.0f);
+		box.center = Vector3(0.0f, -0.05f, 0.0f);
+		break;
+	}
+	default:
+		break;
+	}
 	return entity;
 }
 
@@ -363,6 +385,11 @@ void SceneHost::startRuntime(Scene& scene) {
 		return;
 	CATALYST_PROFILE_FUNCTION();
 	data.running = true;
+	// Fizik dünyası script'lerden önce: onCreate'te RigidBody'nin gövdesi var.
+	if (!data.physics) {
+		data.physics = std::make_shared<PhysicsWorld>(scene);
+		data.physics->syncBodies();
+	}
 	++data.deferDepth;
 	std::vector<entt::entity> entities(data.registry.view<ScriptComponent>().begin(), data.registry.view<ScriptComponent>().end());
 	for (const entt::entity entity : entities) {
@@ -406,6 +433,7 @@ void SceneHost::stopRuntime(Scene& scene) {
 	data.running = false;
 	if (data.deferDepth == 0)
 		processPending(data);
+	data.physics.reset();
 }
 
 void SceneHost::updateRuntime(Scene& scene, Timestep ts) {
@@ -419,8 +447,11 @@ void SceneHost::updateRuntime(Scene& scene, Timestep ts) {
 	std::vector<entt::entity> entities(registry.view<ScriptComponent>().begin(), registry.view<ScriptComponent>().end());
 	++data.deferDepth;
 	// 1) Bu frame başlayanların onStart'ı (Unity: bütün Start'lar Update'lerden önce).
-	// 2) Hepsinin onUpdate'i. Her çağrıdan sonra bileşen yeniden alınır: Behaviour'lar bileşen ekleyebilir.
+	// 2) Sabit adımlar: her birinde onFixedUpdate'ler ve bir fizik adımı; sonra fiziğin Transform'ları (Unity'deki sıra).
+	// 3) Hepsinin onUpdate'i. Her çağrıdan sonra bileşen yeniden alınır: Behaviour'lar bileşen ekleyebilir.
 	for (int pass = 0; pass < 2; ++pass) {
+		if (pass == 1)
+			stepPhysics(scene, ts, entities);
 		for (const entt::entity entity : entities) {
 			if (!registry.valid(entity) || !isActiveInHierarchy(registry, entity))
 				continue;
@@ -452,6 +483,57 @@ void SceneHost::updateRuntime(Scene& scene, Timestep ts) {
 	--data.deferDepth;
 	processPending(data);
 	updateWorldTransforms(data);
+}
+
+void SceneHost::updateSimulation(Scene& scene, Timestep ts) {
+	CATALYST_PROFILE_FUNCTION();
+	SceneData& data = *scene.m_data;
+	if (!data.physics) {
+		data.physics = std::make_shared<PhysicsWorld>(scene);
+		data.physics->syncBodies();
+	}
+	stepPhysics(scene, ts, {});
+	updateWorldTransforms(data);
+}
+
+PhysicsWorld* SceneHost::getPhysics(Scene& scene) {
+	return scene.m_data->physics.get();
+}
+
+void SceneHost::stepPhysics(Scene& scene, Timestep ts, const std::vector<entt::entity>& scripted) {
+	SceneData& data = *scene.m_data;
+	PhysicsWorld* physics = data.physics.get();
+	if (!physics)
+		return;
+	entt::registry& registry = data.registry;
+	const PhysicsSettings& settings = physics->getSettings();
+	const float fixed = settings.fixedTimestep;
+	physics->accumulator += ts.getSeconds();
+	int steps = 0;
+	while (physics->accumulator >= fixed && steps < settings.maxStepsPerFrame) {
+		// onFixedUpdate (başlamış, etkin, aktif script'ler)
+		for (const entt::entity entity : scripted) {
+			if (!registry.valid(entity) || !isActiveInHierarchy(registry, entity))
+				continue;
+			for (size_t i = 0;; ++i) {
+				ScriptComponent* scripts = registry.try_get<ScriptComponent>(entity);
+				if (!scripts || i >= scripts->scripts.size())
+					break;
+				ScriptInstance& instance = scripts->scripts[i];
+				if (!instance.pendingRemoval && instance.started && instance.behaviour->isEnabled())
+					instance.behaviour->onFixedUpdate(Timestep(fixed));
+			}
+		}
+		// Script'lerin değiştirdikleri (taşınan nesneler, eklenen bileşenler) gövdelere; sonra adım.
+		updateWorldTransforms(data);
+		physics->syncBodies();
+		physics->step(fixed);
+		physics->accumulator -= fixed;
+		++steps;
+	}
+	if (steps == settings.maxStepsPerFrame && physics->accumulator > fixed)
+		physics->accumulator = fixed;	// geride kalanı at (oyun yavaşlar ama donmaz)
+	physics->writeTransforms(physics->accumulator / fixed);
 }
 
 void SceneHost::updateEditor(Scene& scene, Timestep) {

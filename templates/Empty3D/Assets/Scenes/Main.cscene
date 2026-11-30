@@ -50,3 +50,7 @@ entities:
         mesh: "CA7A11570000B004"
         materials: []
         enabled: true
+      BoxCollider:
+        size: [10, 0.1, 10]
+        center: [0, -0.05, 0]
+        isTrigger: false

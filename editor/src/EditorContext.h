@@ -10,7 +10,8 @@
 #include <string>
 
 namespace Catalyst::Editor {
-	enum class PlayState : uint8_t { Edit, Play, Paused };
+	// Simulate: yalnızca fizik çalışır (script'ler çalışmaz), sahnenin kopyasında; Stop'ta atılır (roadmap 9.1).
+	enum class PlayState : uint8_t { Edit, Play, Paused, Simulate };
 	enum class GizmoMode : uint8_t { None, Translate, Rotate, Scale };
 
 	// Editörün paylaşılan durumu (roadmap 7.2). Paneller birbirini tanımaz; seçim, aktif sahne, undo geçmişi ve Play

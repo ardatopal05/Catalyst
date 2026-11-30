@@ -2,8 +2,10 @@
 #include "Core/Base.h"
 #include "Catalyst/Scene/Behaviour.h"
 #include "Catalyst/Scene/Camera.h"
+#include "Catalyst/Scene/Colliders.h"
 #include "Catalyst/Scene/Light.h"
 #include "Catalyst/Scene/MeshRenderer.h"
+#include "Catalyst/Scene/RigidBody.h"
 #include "Catalyst/Scene/Scene.h"
 #include "Catalyst/Scene/Transform.h"
 #include "Catalyst/UUID.h"
@@ -30,6 +32,8 @@ struct entt::component_traits<Catalyst::Transform, EntityType> {
 };
 
 namespace Catalyst {
+	class PhysicsWorld;
+
 	struct IDComponent {
 		UUID id;
 	};
@@ -107,6 +111,10 @@ namespace Catalyst {
 		uint32_t deferDepth = 0;
 		std::vector<entt::entity> pendingDestroys;
 		std::vector<entt::entity> pendingBehaviourRemovals;
+
+		// Fizik dünyası: sahne çalışırken (Play) ya da editörde Simulate'teyken. Kayıt defterinden sonra yok edilmeli (gövdeleri
+		// kayıt defterindeki durumlardan siler): bu yüzden son üye.
+		std::shared_ptr<PhysicsWorld> physics;
 	};
 
 	// --- Hiyerarşi yardımcıları (Scene/Hierarchy.cpp) ---

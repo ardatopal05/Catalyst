@@ -87,9 +87,11 @@
     <ClInclude Include="include\Catalyst\Reflection.h" />
     <ClInclude Include="include\Catalyst\Scene\Behaviour.h" />
     <ClInclude Include="include\Catalyst\Scene\Camera.h" />
+    <ClInclude Include="include\Catalyst\Scene\Colliders.h" />
     <ClInclude Include="include\Catalyst\Scene\Entity.h" />
     <ClInclude Include="include\Catalyst\Scene\Light.h" />
     <ClInclude Include="include\Catalyst\Scene\MeshRenderer.h" />
+    <ClInclude Include="include\Catalyst\Scene\RigidBody.h" />
     <ClInclude Include="include\Catalyst\Scene\Scene.h" />
     <ClInclude Include="include\Catalyst\Scene\Transform.h" />
     <ClInclude Include="include\Catalyst\Script.h" />
@@ -128,6 +130,7 @@
     <ClInclude Include="src\Events\KeyEvent.h" />
     <ClInclude Include="src\Events\MouseEvent.h" />
     <ClInclude Include="src\Math\MathInterop.h" />
+    <ClInclude Include="src\Physics\PhysicsWorld.h" />
     <ClInclude Include="src\Platform\ChildProcess.h" />
     <ClInclude Include="src\Platform\FileWatcher.h" />
     <ClInclude Include="src\Platform\ProcessMemory.h" />
@@ -428,6 +431,7 @@
     <ClCompile Include="src\Math\Color.cpp" />
     <ClCompile Include="src\Math\Matrix4.cpp" />
     <ClCompile Include="src\Math\Quaternion.cpp" />
+    <ClCompile Include="src\Physics\PhysicsWorld.cpp" />
     <ClCompile Include="src\Platform\ChildProcess.cpp" />
     <ClCompile Include="src\Platform\FileWatcher.cpp" />
     <ClCompile Include="src\Platform\ProcessMemory.cpp" />
@@ -477,6 +481,12 @@
     <None Include="assets\shaders\ImGui.hlsl" />
     <None Include="assets\shaders\Lit.hlsl" />
     <None Include="..\build\Catalyst.Common.props" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Fizik (roadmap 9.1): Jolt statik kütüphanesi motor DLL'ine linklenir; Jolt yalnızca motorun içinde kullanılır. -->
+    <ProjectReference Include="..\third_party\projects\Jolt\Jolt.vcxproj">
+      <Project>{7d3c1f2a-9b4e-4c8d-a6f1-2e5b9c0d4a17}</Project>
+    </ProjectReference>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

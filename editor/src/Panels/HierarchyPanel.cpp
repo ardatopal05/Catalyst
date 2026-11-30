@@ -81,7 +81,7 @@ void HierarchyPanel::onImGuiRender(EditorContext& context) {
 
 	ImGui::BeginChild("##tree", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None);
 	// Sahnenin adı (kökler buraya bırakılabilir)
-	const std::string sceneLabel = std::string(ICON_FA_MOUNTAIN_SUN "  ") + scene.getName() + (context.isPlaying() ? "  (oynatılıyor)" : "");
+	const std::string sceneLabel = std::string(ICON_FA_MOUNTAIN_SUN "  ") + scene.getName() + (context.playState == PlayState::Simulate ? "  (simulate)" : context.isPlaying() ? "  (oynatılıyor)" : "");
 	ImGui::TextDisabled("%s", sceneLabel.c_str());
 
 	m_visible.clear();

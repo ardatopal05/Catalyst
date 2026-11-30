@@ -30,9 +30,11 @@
 // Sahne ve bileşenler
 #include "Catalyst/Scene/Behaviour.h"
 #include "Catalyst/Scene/Camera.h"
+#include "Catalyst/Scene/Colliders.h"
 #include "Catalyst/Scene/Entity.h"
 #include "Catalyst/Scene/Light.h"
 #include "Catalyst/Scene/MeshRenderer.h"
+#include "Catalyst/Scene/RigidBody.h"
 #include "Catalyst/Scene/Scene.h"
 #include "Catalyst/Scene/Transform.h"
 

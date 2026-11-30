@@ -3,7 +3,8 @@
 ```
 third_party/
 ├── include/<lib>/        header-only kütüphaneler ve derlenmiş kütüphanelerin başlıkları (ExternalIncludePath)
-├── src/<lib>/            engine projesine kaynak olarak eklenen dosyalar (.c / .cpp)
+├── src/<lib>/            engine projesine kaynak olarak eklenen dosyalar (.c / .cpp) ya da kendi projesiyle derlenen kaynaklar
+├── projects/<lib>/       büyük kaynak kütüphanelerin kendi statik kütüphane projeleri (.vcxproj, çözümde "third_party" klasörü)
 ├── bin/                  çalışma zamanı DLL'leri; derlemede her uygulamanın çıktı klasörüne kopyalanır
 └── lib/
     ├── <lib>.lib         Debug/Release ayrımı gerektirmeyen saf C kütüphaneleri
@@ -22,11 +23,12 @@ Yollar `build/Catalyst.Common.props`'ta tanımlı; `.vcxproj`'lara elle yol yaz�
 | Hazır binary | Resmi sürümün `.lib`'ini `lib/` altına koy. |
 | Çalışma zamanı DLL'i | `bin/` altına koy; `Catalyst.Common.props` derlemede exe'lerin yanına kopyalar. Mümkünse `LoadLibrary` ile yükle (DLL yoksa program açılmazlık etmez, hata log'a düşer). |
 | Hazır binary'si olmayan büyük kütüphane | Kendi build sistemiyle **bir kez** derle; Debug ve Release `.lib`'lerini `lib/Debug/` ve `lib/Release/` altına koy. |
+| Büyük kaynak kütüphane, kendi projesiyle | Kaynakları `src/<lib>/` altına koy; `projects/<lib>/<lib>.vcxproj` statik kütüphane projesi (`Catalyst.Common.props`'u içeri alır, uyarılar kapalı) çözümde derlenir ve motor ona `ProjectReference` ile bağlanır. Konfigürasyonlar ve define'lar motorla kendiliğinden aynı kalır (Debug/Release/Dist ayrı `.lib` gerekmez). |
 
 Dikkat:
 - **C++ kütüphaneleri Debug ve Release için ayrı derlenmeli** (`_ITERATOR_DEBUG_LEVEL` ve CRT farkı → `LNK2038`).
 - Saf C kütüphaneleri tek `.lib` ile iki konfigürasyonda çalışır. Release CRT'si ile derlendikleri için Debug'da `msvcrt.lib` yok sayılır (Common.props), böylece süreçte tek CRT kalır.
-- Önceden derlenmiş bir kütüphaneyi derlerken kullanılan define'lar, onu kullanırken de aynı olmalı (ör. Jolt'un `JPH_*` ayarları).
+- Önceden derlenmiş bir kütüphaneyi derlerken kullanılan define'lar, onu kullanırken de aynı olmalı (ör. Jolt'un `JPH_*` ayarları). Jolt'unkiler `Catalyst.Common.props`'ta tek yerde (`CatalystJoltDefines`), hem Jolt projesi hem motor oradan alır; motor başlangıçta `JPH::VerifyJoltVersionID()` ile denetler.
 
 ## Kütüphaneler
 
@@ -53,6 +55,7 @@ Dikkat:
 | yaml-cpp | 0.9.0 | Kaynak (`src/` altındaki bütün `.cpp`'ler engine projesinde; motor DLL'i dışa açar (`yaml_cpp_EXPORTS`), diğer projeler içeri alır; yalnızca motorun içinde kullanılır: `engine/src/Serialization`, `Asset`; kullanıcı başlıkları görmez) | `include/yaml-cpp/`, `src/yaml-cpp/` | https://github.com/jbeder/yaml-cpp/releases/tag/yaml-cpp-0.9.0 | MIT (`src/yaml-cpp/LICENSE`) |
 | ImGuizmo | `105e4fde45` (master, 2026-10-10) | Kaynak (`ImGuizmo.cpp` engine projesinde, ImGui ile aynı DLL'de ve aynı `IMGUI_API` ile; ImGui 1.93 ile uyumlu ilk commit) | `src/imguizmo/` (include: `<imguizmo/ImGuizmo.h>`) | https://github.com/CedricGuillemet/ImGuizmo (`src/ImGuizmo.h`, `src/ImGuizmo.cpp`) | MIT (`src/imguizmo/LICENSE`) |
 | DirectX 12 başlıkları | `D3D12_SDK_VERSION` 620 | Header-only | `include/d3dx12/` | Bkz. not | Bkz. not |
+| Jolt Physics | 5.7.0 | Kaynak, kendi statik kütüphane projesiyle (`projects/Jolt/Jolt.vcxproj`: `Jolt.cmake`'in temel `JOLT_PHYSICS_SRC_FILES` listesindeki 130 `.cpp`; ObjectStream ve GPU compute derlenmez). Statik `.lib` motor DLL'ine linklenir; yalnızca motorun içinde kullanılır (`engine/src/Physics/PhysicsWorld.cpp`; kullanıcı başlıkları görmez). Define'lar `Catalyst.Common.props`'ta: Debug'da `JPH_DEBUG;JPH_ENABLE_ASSERTS`, Release/Dist'te yok (`JPH_DEBUG_RENDERER`, `JPH_PROFILE_ENABLED`, `JPH_DOUBLE_PRECISION` kapalı) | `src/Jolt/` (orijinal `Jolt/` klasörünün tamamı; `Hair` kodu `Shaders/` başlıklarını include ettiği için o da var; include: `<Jolt/Jolt.h>`) | https://github.com/jrouwe/JoltPhysics/releases/tag/v5.7.0 | MIT (`src/Jolt/LICENSE`) |
 
 Editörün yazı tipleri `third_party/` altında değil, editörün kendi kaynaklarında durur (`editor/resources/fonts/`, lisansları yanında):
 Inter 4.1 (`InterVariable.ttf`, SIL OFL 1.1, https://github.com/rsms/inter/releases/tag/v4.1) ve Font Awesome 6.7.2 Free Solid

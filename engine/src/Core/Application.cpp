@@ -6,6 +6,7 @@
 #include "Core/CrashHandler.h"
 #include "Core/FileSystem/FileSystem.h"
 #include "Core/Input/GameInput.h"
+#include "Physics/PhysicsWorld.h"
 #include "Core/Input/InputActions.h"
 #include "Core/Input/InputState.h"
 #include "Core/Log/EngineLog.h"
@@ -172,6 +173,8 @@ void Application::shutdown() {
 			layer->onDetach();
 		}
 		m_imguiLayer = nullptr;
+		// Sahneler (ve fizik dünyaları) layer'larla gitti: Jolt'un iş parçacıkları burada kapanır (DLL boşaltılırken değil).
+		PhysicsWorld::shutdownRuntime();
 		m_fileWatchers.clear();
 		m_assets.reset();
 		m_jobs.reset();

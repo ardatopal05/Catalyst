@@ -106,7 +106,9 @@ TEST_SUITE("SceneCopy") {
 	}
 
 	TEST_CASE("bileşen kayıt defteri: yerleşik tipler") {
-		CHECK(ComponentRegistry::getBuiltinTypes().size() == 4);
+		CHECK(ComponentRegistry::getBuiltinTypes().size() == static_cast<size_t>(Detail::ComponentId::Count));
+		CHECK(ComponentRegistry::find("RigidBody") != nullptr);	// fizik (Faz 9)
+		CHECK(ComponentRegistry::find("CapsuleCollider")->category == "Fizik");
 		const ComponentType* light = ComponentRegistry::find("Light");
 		REQUIRE(light != nullptr);
 		CHECK(light->id == Detail::ComponentId::Light);

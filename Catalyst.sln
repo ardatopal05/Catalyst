@@ -17,6 +17,10 @@ Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "HeaderTool", "tools\HeaderT
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tools", "tools", "{6B9A3F7E-2C41-4E8B-9D5A-1F0C7E3B2A10}"
 EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "Jolt", "third_party\projects\Jolt\Jolt.vcxproj", "{7D3C1F2A-9B4E-4C8D-A6F1-2E5B9C0D4A17}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "third_party", "third_party", "{3A8E5C21-7F64-4D19-B2C0-9E1D6F4A8B53}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|x64 = Debug|x64
@@ -60,6 +64,12 @@ Global
 		{8F3C2A61-5D7E-4B09-A2C4-6E1F9B7D3A52}.Release|x64.Build.0 = Release|x64
 		{8F3C2A61-5D7E-4B09-A2C4-6E1F9B7D3A52}.Dist|x64.ActiveCfg = Dist|x64
 		{8F3C2A61-5D7E-4B09-A2C4-6E1F9B7D3A52}.Dist|x64.Build.0 = Dist|x64
+		{7D3C1F2A-9B4E-4C8D-A6F1-2E5B9C0D4A17}.Debug|x64.ActiveCfg = Debug|x64
+		{7D3C1F2A-9B4E-4C8D-A6F1-2E5B9C0D4A17}.Debug|x64.Build.0 = Debug|x64
+		{7D3C1F2A-9B4E-4C8D-A6F1-2E5B9C0D4A17}.Release|x64.ActiveCfg = Release|x64
+		{7D3C1F2A-9B4E-4C8D-A6F1-2E5B9C0D4A17}.Release|x64.Build.0 = Release|x64
+		{7D3C1F2A-9B4E-4C8D-A6F1-2E5B9C0D4A17}.Dist|x64.ActiveCfg = Dist|x64
+		{7D3C1F2A-9B4E-4C8D-A6F1-2E5B9C0D4A17}.Dist|x64.Build.0 = Dist|x64
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -67,6 +77,7 @@ Global
 	GlobalSection(NestedProjects) = preSolution
 		{C3703DF7-F705-415E-97DB-46D01213CA85} = {6B9A3F7E-2C41-4E8B-9D5A-1F0C7E3B2A10}
 		{4E2B7C91-8D3A-4F6E-B15C-7A9D2E0F3C48} = {6B9A3F7E-2C41-4E8B-9D5A-1F0C7E3B2A10}
+		{7D3C1F2A-9B4E-4C8D-A6F1-2E5B9C0D4A17} = {3A8E5C21-7F64-4D19-B2C0-9E1D6F4A8B53}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {929CD41B-950D-4FFF-AFC7-FFC3971C2CA6}

@@ -53,6 +53,7 @@ namespace Catalyst::Editor {
 
 		// Play modu
 		void play();
+		void simulate();
 		void stop();
 		void togglePause();
 

@@ -1,8 +1,10 @@
 #include "Reflection/BuiltinTypes.h"
 #include "Catalyst/Reflection.h"
 #include "Catalyst/Scene/Camera.h"
+#include "Catalyst/Scene/Colliders.h"
 #include "Catalyst/Scene/Light.h"
 #include "Catalyst/Scene/MeshRenderer.h"
+#include "Catalyst/Scene/RigidBody.h"
 #include "Catalyst/Scene/Scene.h"
 #include "Catalyst/Scene/Transform.h"
 
@@ -32,6 +34,33 @@ void Reflection::registerBuiltinTypes() {
 		.field("intensity", &Light::intensity, { .minimum = 0.0f, .hasMinimum = true })
 		.field("range", &Light::range, { .minimum = 0.0f, .hasMinimum = true, .tooltip = "Nokta / spot: ışığın ulaştığı mesafe (birim)" })
 		.field("spotAngle", &Light::spotAngle, { .rangeMin = 1.0f, .rangeMax = 179.0f, .hasRange = true, .tooltip = "Spot: koninin tam açısı (derece)" });
+
+	// Fizik (roadmap 9.1)
+	reflectEnum<BodyType>({ { "Static", BodyType::Static }, { "Kinematic", BodyType::Kinematic }, { "Dynamic", BodyType::Dynamic } });
+	reflect<RigidBody>("RigidBody")
+		.field("type", &RigidBody::type, { .tooltip = "Static: hareket etmez. Kinematic: script hareket ettirir, diğerlerini iter. Dynamic: fizik hareket ettirir." })
+		.field("mass", &RigidBody::mass, { .minimum = 0.001f, .hasMinimum = true, .tooltip = "Kütle (kg)" })
+		.field("friction", &RigidBody::friction, { .minimum = 0.0f, .hasMinimum = true, .tooltip = "Sürtünme: 0 buz, 1 lastik" })
+		.field("bounciness", &RigidBody::bounciness, { .rangeMin = 0.0f, .rangeMax = 1.0f, .hasRange = true, .tooltip = "Sekme: 0 sekmez, 1 enerji kaybetmez" })
+		.field("linearDamping", &RigidBody::linearDamping, { .minimum = 0.0f, .hasMinimum = true, .tooltip = "Hareketin yavaşlaması (hava direnci gibi)" })
+		.field("angularDamping", &RigidBody::angularDamping, { .minimum = 0.0f, .hasMinimum = true, .tooltip = "Dönmenin yavaşlaması" })
+		.field("useGravity", &RigidBody::useGravity)
+		.field("freezeRotationX", &RigidBody::freezeRotationX, { .tooltip = "X ekseni etrafında dönmesin" })
+		.field("freezeRotationY", &RigidBody::freezeRotationY, { .tooltip = "Y ekseni etrafında dönmesin" })
+		.field("freezeRotationZ", &RigidBody::freezeRotationZ, { .tooltip = "Z ekseni etrafında dönmesin" });
+	reflect<BoxCollider>("BoxCollider")
+		.field("size", &BoxCollider::size, { .tooltip = "Kenar uzunlukları (ölçekle çarpılır)" })
+		.field("center", &BoxCollider::center, { .tooltip = "Nesnenin merkezine göre kaydırma" })
+		.field("isTrigger", &BoxCollider::isTrigger, { .tooltip = "Çarpışmaz, yalnızca içine girildiğini bildirir" });
+	reflect<SphereCollider>("SphereCollider")
+		.field("radius", &SphereCollider::radius, { .minimum = 0.001f, .hasMinimum = true })
+		.field("center", &SphereCollider::center)
+		.field("isTrigger", &SphereCollider::isTrigger, { .tooltip = "Çarpışmaz, yalnızca içine girildiğini bildirir" });
+	reflect<CapsuleCollider>("CapsuleCollider")
+		.field("radius", &CapsuleCollider::radius, { .minimum = 0.001f, .hasMinimum = true })
+		.field("height", &CapsuleCollider::height, { .minimum = 0.0f, .hasMinimum = true, .tooltip = "Uçlar dahil toplam boy (Y ekseni)" })
+		.field("center", &CapsuleCollider::center)
+		.field("isTrigger", &CapsuleCollider::isTrigger, { .tooltip = "Çarpışmaz, yalnızca içine girildiğini bildirir" });
 
 	reflect<Environment>("Environment", TypeKind::Struct)
 		.field("ambientColor", &Environment::ambientColor)

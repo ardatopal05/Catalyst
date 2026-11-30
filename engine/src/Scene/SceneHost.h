@@ -8,6 +8,8 @@
 #include <memory>
 
 namespace Catalyst {
+	class PhysicsWorld;
+
 	// Sahneyi çalıştıranların (sandbox, ileride editör ve oyun player'ı) ve motorun sistemlerinin (SceneRenderer,
 	// Model) kullandığı arayüz. Oyun kodu bunları görmez; kullanıcı başlıklarında yalnızca script'lerin ihtiyacı var.
 	//
@@ -55,8 +57,13 @@ namespace Catalyst {
 		static void stopRuntime(Scene& scene);
 		static bool isRunning(const Scene& scene) { return scene.m_data->running; }
 
-		// Play: script'ler (onStart, onUpdate) -> ertelenen silmeler -> transform'lar.
+		// Play: onStart'lar -> sabit adımlar (her birinde onFixedUpdate, fizik) -> fiziğin Transform'ları (yumuşatılmış)
+		// -> onUpdate'ler -> ertelenen silmeler -> transform'lar.
 		static void updateRuntime(Scene& scene, Timestep ts);
+		// Editörde Simulate: yalnızca fizik (script'ler çalışmaz). Stop'ta stopRuntime.
+		static void updateSimulation(Scene& scene, Timestep ts);
+		// Sahnenin fizik dünyası (çalışmıyorsa nullptr).
+		static PhysicsWorld* getPhysics(Scene& scene);
 		// Edit: yalnızca transform'lar (script ve fizik çalışmaz).
 		static void updateEditor(Scene& scene, Timestep ts);
 		// Dünya matrislerini günceller (değişen yoksa ucuz). SceneRenderer çizmeden önce çağırır.
@@ -67,5 +74,9 @@ namespace Catalyst {
 
 		// Ertelenmiş entity silmelerini ve Behaviour kaldırmalarını yapar (onDestroy'larıyla).
 		static void processPending(SceneData& data);
+	private:
+		// Sabit adımlar: onFixedUpdate'ler (scripted: script'i olan entity'ler; Simulate'te boş) ve fizik; sonra fiziğin
+		// Transform'ları.
+		static void stepPhysics(Scene& scene, Timestep ts, const std::vector<entt::entity>& scripted);
 	};
 }

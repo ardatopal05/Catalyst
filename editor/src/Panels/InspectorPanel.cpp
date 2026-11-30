@@ -20,6 +20,10 @@ namespace {
 		if (type == "Camera") return ICON_FA_VIDEO;
 		if (type == "Light") return ICON_FA_LIGHTBULB;
 		if (type == "MeshRenderer") return ICON_FA_CUBE;
+		if (type == "RigidBody") return ICON_FA_WEIGHT_HANGING;
+		if (type == "BoxCollider") return ICON_FA_VECTOR_SQUARE;
+		if (type == "SphereCollider") return ICON_FA_CIRCLE;
+		if (type == "CapsuleCollider") return ICON_FA_CAPSULES;
 		return ICON_FA_CODE;	// script
 	}
 
@@ -330,10 +334,15 @@ void InspectorPanel::drawAddComponent(EditorContext& context, Entity entity) {
 
 	entt::registry& registry = SceneHost::getRegistry(*entity.getScene());
 	const entt::entity handle = SceneHost::getHandle(entity);
-	ImGui::SeparatorText("Bileşenler");
+	// Yerleşik bileşenler kategorilerine göre (Render, Fizik...), kayıt sırasıyla; boş kategori başlığı çıkmaz.
+	std::string_view category;
 	for (const ComponentType& component : ComponentRegistry::getBuiltinTypes()) {
 		if (!component.removable || component.has(registry, handle) || !matches(component.name))
 			continue;
+		if (component.category != category) {
+			category = component.category;
+			ImGui::SeparatorText(std::string(category).c_str());
+		}
 		const std::string label = std::string(componentIcon(component.name)) + "  " + std::string(component.name);
 		if (ImGui::Selectable(label.c_str())) {
 			context.execute(std::make_unique<AddComponentCommand>(entity.getID(), std::string(component.name), false));

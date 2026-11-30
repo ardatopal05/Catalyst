@@ -55,6 +55,9 @@
     <Filter Include="..\editor\src\Scripting">
       <UniqueIdentifier>{667ca7f9-94ca-4d82-ac13-30ece8e6819f}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Physics">
+      <UniqueIdentifier>{20f6217a-e6bd-4f71-bce0-dff4532fd05b}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="main.cpp" />
@@ -180,6 +183,9 @@
     </ClCompile>
     <ClCompile Include="Core\InputActionTests.cpp">
       <Filter>Core</Filter>
+    </ClCompile>
+    <ClCompile Include="Physics\PhysicsTests.cpp">
+      <Filter>Physics</Filter>
     </ClCompile>
   </ItemGroup>
 </Project>

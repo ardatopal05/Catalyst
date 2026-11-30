@@ -740,6 +740,59 @@ void EditorSelfTest::update() {
 		m_step = 100;
 		return;
 	}
+	// --- Fizik (roadmap 9.1), şablondan yeni projede ---
+	case 800: {
+		if (m_frames < 30)
+			return;
+		const Entity cube = Actions::createEntity(m_context, Actions::CreateKind::Cube);
+		m_root = cube ? cube.getID() : UUID::invalid();
+		check(cube && cube.getComponent<BoxCollider>() != nullptr, "menüden oluşturulan küp collider'ıyla gelir");
+		const Entity ground = m_context.editScene->findByName("Zemin");
+		check(ground && ground.getComponent<BoxCollider>() != nullptr, "şablonun zemininde collider var");
+		if (!cube) {
+			m_step = 100;
+			return;
+		}
+		const ComponentRef transform{ "Transform" };
+		const std::string before = captureComponent(cube, transform);
+		cube.getTransform().position = Vector3(0.0f, 4.0f, 0.0f);
+		m_context.execute(std::make_unique<TransformsCommand>(std::vector<TransformsCommand::Change>{ { m_root, before, captureComponent(cube, transform) } }));
+		m_context.execute(std::make_unique<AddComponentCommand>(m_root, "RigidBody", false));
+		check(cube.getComponent<RigidBody>() != nullptr, "RigidBody eklenir");
+		m_hooks.simulate();
+		m_scriptsStarted = std::chrono::steady_clock::now();
+		m_step = 801;
+		return;
+	}
+	case 801: {
+		if (std::chrono::steady_clock::now() - m_scriptsStarted < std::chrono::milliseconds(2500))
+			return;
+		const Entity simulated = m_context.runtimeScene ? m_context.runtimeScene->findByID(m_root) : Entity();
+		const Entity edited = m_context.editScene->findByID(m_root);
+		CATALYST_INFO("SELFTEST: Simulate'te küp y = {0:.3f}", simulated ? simulated.getTransform().position.y : -1.0f);
+		check(m_context.playState == PlayState::Simulate && simulated && std::abs(simulated.getTransform().position.y - 0.5f) < 0.006f,
+			"Simulate'te küp zemine düşüp oturur");
+		check(edited && edited.getTransform().position.y == 4.0f, "Simulate düzenlenen sahneyi değiştirmez");
+		m_hooks.stop();
+		check(!m_context.isPlaying() && !m_context.runtimeScene, "Stop'ta Simulate biter");
+		m_hooks.play();
+		m_scriptsStarted = std::chrono::steady_clock::now();
+		m_step = 802;
+		return;
+	}
+	case 802: {
+		if (std::chrono::steady_clock::now() - m_scriptsStarted < std::chrono::milliseconds(2500))
+			return;
+		const Entity running = m_context.runtimeScene ? m_context.runtimeScene->findByID(m_root) : Entity();
+		CATALYST_INFO("SELFTEST: Play'de küp y = {0:.3f}", running ? running.getTransform().position.y : -1.0f);
+		check(running && std::abs(running.getTransform().position.y - 0.5f) < 0.006f, "Play'de küp zemine düşüp oturur");
+		m_hooks.stop();
+		const Entity edited = m_context.editScene->findByID(m_root);
+		check(edited && edited.getTransform().position.y == 4.0f, "Stop'ta sahne Play öncesi halinde");
+		m_context.selection.select(m_root);	// collider'ı sahne görünümünde (ekran görüntüsü için)
+		m_step = 100;
+		return;
+	}
 	// --- IDE'de açma (pencereyi betik denetler) ---
 	case 500: {
 		if (m_frames < 30)

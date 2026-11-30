@@ -48,6 +48,7 @@ namespace Catalyst::Editor {
 			uint64_t frame = 0;
 		};
 		void addSceneGizmos(EditorContext& context);
+		void drawColliders(Entity entity);
 		void drawOverlay(EditorContext& context, const ImVec2& imageMin, const ImVec2& imageSize);
 		void drawToolbar(EditorContext& context);
 		void handleClicks(EditorContext& context, const ImVec2& imageMin);

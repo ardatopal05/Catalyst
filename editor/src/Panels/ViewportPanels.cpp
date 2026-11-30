@@ -125,6 +125,37 @@ void SceneViewPanel::update(EditorContext& context, float deltaTime) {
 	m_camera.update(deltaTime, m_hovered);
 }
 
+void SceneViewPanel::drawColliders(Entity entity) {
+	// Seçili nesnenin fizik şekilleri (Unity'deki yeşil çizgiler); trigger'lar sarı. Boyutlar fiziğin kullandığıyla aynı:
+	// dünya ölçeğiyle çarpılmış, nesnenin konumu ve dönüşüyle.
+	const Transform& transform = entity.getTransform();
+	const Vector3 scale = transform.getWorldScale();
+	const glm::vec3 absScale(std::abs(scale.x), std::abs(scale.y), std::abs(scale.z));
+	const glm::mat4 pose = glm::translate(glm::mat4(1.0f), toGlm(transform.getWorldPosition())) * glm::mat4_cast(toGlm(transform.getWorldRotation()));
+	const auto color = [](bool trigger) { return trigger ? glm::vec4(0.95f, 0.85f, 0.30f, 0.9f) : glm::vec4(0.35f, 0.95f, 0.45f, 0.9f); };
+	const auto offset = [&](const Vector3& center) { return glm::vec3(center.x * scale.x, center.y * scale.y, center.z * scale.z); };
+	if (const BoxCollider* box = entity.getComponent<BoxCollider>()) {
+		const glm::vec3 size = glm::max(glm::abs(toGlm(box->size)) * absScale, glm::vec3(0.01f));
+		DebugDraw::box(pose * glm::translate(glm::mat4(1.0f), offset(box->center)) * glm::scale(glm::mat4(1.0f), size), color(box->isTrigger));
+	}
+	if (const SphereCollider* sphere = entity.getComponent<SphereCollider>()) {
+		const float radius = sphere->radius * std::max({ absScale.x, absScale.y, absScale.z });
+		const glm::vec3 center = glm::vec3(pose * glm::vec4(offset(sphere->center), 1.0f));
+		DebugDraw::sphere(center, radius, color(sphere->isTrigger), 24);
+	}
+	if (const CapsuleCollider* capsule = entity.getComponent<CapsuleCollider>()) {
+		const float radius = capsule->radius * std::max(absScale.x, absScale.z);
+		const float half = std::max(capsule->height * absScale.y * 0.5f - radius, 0.0f);
+		const glm::vec3 center = offset(capsule->center);
+		const glm::vec4 lineColor = color(capsule->isTrigger);
+		const auto world = [&](const glm::vec3& local) { return glm::vec3(pose * glm::vec4(center + local, 1.0f)); };
+		DebugDraw::sphere(world(glm::vec3(0.0f, half, 0.0f)), radius, lineColor, 24);
+		DebugDraw::sphere(world(glm::vec3(0.0f, -half, 0.0f)), radius, lineColor, 24);
+		for (const glm::vec3 side : { glm::vec3(radius, 0.0f, 0.0f), glm::vec3(-radius, 0.0f, 0.0f), glm::vec3(0.0f, 0.0f, radius), glm::vec3(0.0f, 0.0f, -radius) })
+			DebugDraw::line(world(side + glm::vec3(0.0f, half, 0.0f)), world(side - glm::vec3(0.0f, half, 0.0f)), lineColor);
+	}
+}
+
 void SceneViewPanel::addSceneGizmos(EditorContext& context) {
 	if (m_showGrid)
 		DebugDraw::grid({ 0.0f, 0.0f, 0.0f }, 40.0f, 1.0f, { 0.32f, 0.32f, 0.36f, 0.55f }, 10);
@@ -156,6 +187,8 @@ void SceneViewPanel::addSceneGizmos(EditorContext& context) {
 		AABB bounds;
 		if (context.assets && computeBounds(*context.assets, entity, bounds))
 			DebugDraw::box(bounds.getCenter(), bounds.getExtents(), selectionColor);
+		// Seçim kutusundan sonra: aynı kenarlarda (küp gibi) collider'ın yeşili görünsün.
+		drawColliders(entity);
 	}
 }
 
@@ -511,7 +544,8 @@ void SceneViewPanel::onImGuiRender(EditorContext& context) {
 	handleClicks(context, imageMin);
 
 	// Bilgi: sağ altta kamera hızı / kontroller
-	const std::string info = context.isPlaying() ? std::string(ICON_FA_PLAY "  Oynatılıyor") : std::string();
+	const std::string info = context.playState == PlayState::Simulate ? std::string(ICON_FA_FLASK "  Simulate: yalnızca fizik")
+		: context.isPlaying() ? std::string(ICON_FA_PLAY "  Oynatılıyor") : std::string();
 	if (!info.empty())
 		ImGui::GetWindowDrawList()->AddText(ImVec2(imageMin.x + 8.0f, imageMin.y + 6.0f), IM_COL32(255, 200, 90, 230), info.c_str());
 	ImGui::End();
@@ -565,7 +599,8 @@ void GameViewPanel::onImGuiRender(EditorContext& context) {
 	ImGui::SetNextItemWidth(110.0f);
 	ImGui::Combo("##aspect", &m_aspect, aspects, IM_ARRAYSIZE(aspects));
 	ImGui::SameLine();
-	ImGui::TextDisabled("%s", context.isPlaying() ? ICON_FA_PLAY "  oyun çalışıyor" : "oyun duruyor: Play ile başlar");
+	ImGui::TextDisabled("%s", context.playState == PlayState::Simulate ? ICON_FA_FLASK "  Simulate: yalnızca fizik, script'ler çalışmıyor"
+		: context.isPlaying() ? ICON_FA_PLAY "  oyun çalışıyor" : "oyun duruyor: Play ile başlar");
 
 	const ImVec2 available = ImGui::GetContentRegionAvail();
 	ImVec2 size(std::max(available.x, 1.0f), std::max(available.y, 1.0f));

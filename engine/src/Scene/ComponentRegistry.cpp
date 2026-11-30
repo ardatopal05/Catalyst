@@ -43,6 +43,10 @@ namespace {
 			result[static_cast<size_t>(Detail::ComponentId::Camera)] = makeType<Camera>("Camera", "Render");
 			result[static_cast<size_t>(Detail::ComponentId::Light)] = makeType<Light>("Light", "Render");
 			result[static_cast<size_t>(Detail::ComponentId::MeshRenderer)] = makeType<MeshRenderer>("MeshRenderer", "Render");
+			result[static_cast<size_t>(Detail::ComponentId::RigidBody)] = makeType<RigidBody>("RigidBody", "Fizik");
+			result[static_cast<size_t>(Detail::ComponentId::BoxCollider)] = makeType<BoxCollider>("BoxCollider", "Fizik");
+			result[static_cast<size_t>(Detail::ComponentId::SphereCollider)] = makeType<SphereCollider>("SphereCollider", "Fizik");
+			result[static_cast<size_t>(Detail::ComponentId::CapsuleCollider)] = makeType<CapsuleCollider>("CapsuleCollider", "Fizik");
 			return result;
 		}();
 		return types;

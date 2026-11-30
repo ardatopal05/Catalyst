@@ -32,17 +32,19 @@ namespace Catalyst::Editor {
 		//   Console'da dosya:satır ile (tıklanınca açılacak konum) görünür; düzeltilince yeniden yüklenir.
 		// input: roadmap 9.2, şablondan yeni projede: bir script action'ları (Move, Jump, Fire) okur; klavye ve simüle edilen
 		//   gamepad action'ları tetikler; Oyun görünümü odakta değilken oyun girdi görmez.
-		enum class Mode : uint8_t { Basic, Workflow, Reopen, Scripting, Ide, Criteria, Input };
+		// physics: roadmap 9.1, şablondan yeni projede: menüden küp (collider'ıyla), RigidBody; Simulate'te ve Play'de zemine
+		//   düşüp oturur; düzenlenen sahne değişmez.
+		enum class Mode : uint8_t { Basic, Workflow, Reopen, Scripting, Ide, Criteria, Input, Physics };
 		struct Hooks {
 			std::function<bool()> save;
-			std::function<void()> play, stop;
+			std::function<void()> play, stop, simulate;
 			const ScriptingSystem* scripting = nullptr;
 			const ExternalEditor* externalEditor = nullptr;
 		};
 		EditorSelfTest(EditorContext& context, SceneViewPanel& sceneView, ContentBrowserPanel& contentBrowser, Mode mode, Hooks hooks)
 			: m_context(context), m_sceneView(sceneView), m_contentBrowser(contentBrowser), m_hooks(std::move(hooks)),
 			m_step(mode == Mode::Workflow ? 200 : mode == Mode::Reopen ? 300 : mode == Mode::Scripting ? 400 : mode == Mode::Ide ? 500
-				: mode == Mode::Criteria ? 600 : mode == Mode::Input ? 700 : 0) {}
+				: mode == Mode::Criteria ? 600 : mode == Mode::Input ? 700 : mode == Mode::Physics ? 800 : 0) {}
 		// Her frame, sahne çizilmeden önce.
 		void update();
 		bool isFinished() const { return m_finished; }

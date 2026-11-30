@@ -82,6 +82,9 @@
     <Filter Include="src\Scripting">
       <UniqueIdentifier>{3aff1b81-05d7-4464-8e46-9dd0f32163f7}</UniqueIdentifier>
     </Filter>
+    <Filter Include="src\Physics">
+      <UniqueIdentifier>{01a3a761-ce76-463c-8ccb-6764876e6ef3}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="include\Catalyst.h">
@@ -398,6 +401,15 @@
     </ClInclude>
     <ClInclude Include="include\Catalyst\GamepadCodes.h">
       <Filter>include\Catalyst</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Physics\PhysicsWorld.h">
+      <Filter>src\Physics</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Catalyst\Scene\RigidBody.h">
+      <Filter>include\Catalyst\Scene</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Catalyst\Scene\Colliders.h">
+      <Filter>include\Catalyst\Scene</Filter>
     </ClInclude>
     <ClCompile Include="src\Asset\AssetHandles.cpp">
       <Filter>src\Asset</Filter>
@@ -740,6 +752,9 @@
     </ClCompile>
     <ClCompile Include="src\Core\Input\InputNames.cpp">
       <Filter>src\Core\Input</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Physics\PhysicsWorld.cpp">
+      <Filter>src\Physics</Filter>
     </ClCompile>
     <None Include="..\build\Catalyst.Common.props">
       <Filter>build</Filter>

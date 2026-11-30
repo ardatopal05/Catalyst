@@ -18,7 +18,8 @@ namespace Catalyst {
 	//       void onUpdate(Timestep ts) override { getTransform().rotate(Vector3::up, speed * ts); }
 	//   };
 	//
-	// Sıra: onCreate (eklenince / oyun başlarken) -> onStart (ilk onUpdate'ten hemen önce) -> her frame onUpdate
+	// Sıra: onCreate (eklenince / oyun başlarken) -> onStart (ilk onUpdate'ten hemen önce) -> her fizik adımında
+	// onFixedUpdate -> her frame onUpdate
 	// -> onDestroy (Behaviour, entity'si ya da oyun durunca). Pasif entity'lerde ve devre dışı Behaviour'larda
 	// onUpdate çağrılmaz. Sahne düzenlenirken (oyun çalışmıyorken) hiçbiri çağrılmaz.
 	class CATALYST_API Behaviour {
@@ -34,6 +35,9 @@ namespace Catalyst {
 		virtual void onStart() {}
 		// Unity: Update. ts: bu frame'in süresi (saniye); hareketi frame hızından bağımsız yapmak için çarpın.
 		virtual void onUpdate(Timestep /*ts*/) {}
+		// Unity: FixedUpdate. Her fizik adımında bir kez, sabit aralıkla (saniyede 60; ts hep aynı). Sürekli kuvvetler
+		// (RigidBody::addForce) burada uygulanır. Bir frame'de hiç ya da birden fazla kez çağrılabilir.
+		virtual void onFixedUpdate(Timestep /*ts*/) {}
 		// Unity: OnDestroy.
 		virtual void onDestroy() {}
 

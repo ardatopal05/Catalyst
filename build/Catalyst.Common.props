@@ -26,6 +26,9 @@
     <!-- Tracy (Debug + Release; Dist'te kapalı). Bu define'lar Tracy başlığını include eden BÜTÜN projelerde aynı olmalı.
          ON_DEMAND: veri yalnızca profiler bağlıyken toplanır. ONLY_LOCALHOST: yalnızca 127.0.0.1'i dinler (firewall uyarısı yok). -->
     <CatalystProfilerDefines>TRACY_ENABLE;TRACY_ON_DEMAND;TRACY_ONLY_LOCALHOST</CatalystProfilerDefines>
+    <!-- Jolt Physics (roadmap 9.1): bu define'lar Jolt'un yapılarının düzenini değiştirir; Jolt'u derleyen proje ile onun
+         başlıklarını include eden (motor) aynı değerleri görmeli. Debug'da Jolt'un kendi denetimleri ve assert'leri açık. -->
+    <CatalystJoltDefines Condition="'$(Configuration)'=='Debug'">JPH_DEBUG;JPH_ENABLE_ASSERTS</CatalystJoltDefines>
     <!-- Tracy istemcisi motor DLL'inde: motor dışa açar, diğerleri içeri alır. -->
     <CatalystProfilerDefines Condition="'$(MSBuildProjectName)'=='Catalyst'">$(CatalystProfilerDefines);TRACY_EXPORTS</CatalystProfilerDefines>
     <CatalystProfilerDefines Condition="'$(MSBuildProjectName)'!='Catalyst'">$(CatalystProfilerDefines);TRACY_IMPORTS</CatalystProfilerDefines>
@@ -75,7 +78,7 @@
 
   <ItemDefinitionGroup Condition="'$(Configuration)'=='Debug'">
     <ClCompile>
-      <PreprocessorDefinitions>CATALYST_DEBUG;_DEBUG;$(CatalystProfilerDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>CATALYST_DEBUG;_DEBUG;$(CatalystProfilerDefines);$(CatalystJoltDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <Optimization>Disabled</Optimization>
       <RuntimeLibrary>MultiThreadedDebugDLL</RuntimeLibrary>
     </ClCompile>

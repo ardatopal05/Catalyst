@@ -88,11 +88,13 @@ void EditorLayer::onAttach() {
 			: argument == "--self-test=scripting" ? EditorSelfTest::Mode::Scripting
 			: argument == "--self-test=ide" ? EditorSelfTest::Mode::Ide
 			: argument == "--self-test=criteria" ? EditorSelfTest::Mode::Criteria
-			: argument == "--self-test=input" ? EditorSelfTest::Mode::Input : EditorSelfTest::Mode::Basic;
+			: argument == "--self-test=input" ? EditorSelfTest::Mode::Input
+			: argument == "--self-test=physics" ? EditorSelfTest::Mode::Physics : EditorSelfTest::Mode::Basic;
 		EditorSelfTest::Hooks hooks;
 		hooks.save = [this] { return saveScene(); };
 		hooks.play = [this] { play(); };
 		hooks.stop = [this] { stop(); };
+		hooks.simulate = [this] { simulate(); };
 		hooks.scripting = m_scripting.get();
 		hooks.externalEditor = m_externalEditor.get();
 		m_selfTest = std::make_unique<EditorSelfTest>(m_context, m_sceneView, m_contentBrowser, mode, std::move(hooks));
@@ -260,6 +262,14 @@ void EditorLayer::play() {
 	m_focusQueue.push_back(m_gameView.getTitle());
 }
 
+void EditorLayer::simulate() {
+	if (m_context.isPlaying())
+		return;
+	// Yalnızca fizik: düzenlenen sahnenin kopyasında, script'ler çalışmadan (yerleşimi denemek için).
+	m_context.runtimeScene = SceneHost::copy(*m_context.editScene);
+	m_context.playState = PlayState::Simulate;
+}
+
 void EditorLayer::stop() {
 	if (!m_context.runtimeScene)
 		return;
@@ -291,6 +301,9 @@ void EditorLayer::onUpdate(Timestep ts) {
 	if (m_context.runtimeScene) {
 		if (m_context.playState == PlayState::Play) {
 			SceneHost::updateRuntime(*m_context.runtimeScene, ts);
+		}
+		else if (m_context.playState == PlayState::Simulate) {
+			SceneHost::updateSimulation(*m_context.runtimeScene, ts);
 		}
 		else if (m_context.stepRequested) {
 			SceneHost::updateRuntime(*m_context.runtimeScene, Timestep(1.0f / 60.0f));
@@ -597,16 +610,19 @@ void EditorLayer::drawToolbar() {
 		ImGui::SetTooltip("Yinele (Ctrl+Y)");
 
 	const float buttonWidth = ImGui::GetFrameHeight() * 1.6f;
-	const float groupWidth = buttonWidth * 3.0f + ImGui::GetStyle().ItemSpacing.x * 2.0f;
+	const float groupWidth = buttonWidth * 4.0f + ImGui::GetStyle().ItemSpacing.x * 3.0f;
 	ImGui::SameLine((ImGui::GetWindowWidth() - groupWidth) * 0.5f);
 	const bool playing = m_context.isPlaying();
 	if (Gui::toggleButton(playing ? ICON_FA_STOP "##play" : ICON_FA_PLAY "##play", playing, playing ? "Durdur (Ctrl+P)" : "Oynat (Ctrl+P)"))
 		playing ? stop() : play();
 	ImGui::SameLine();
+	const bool simulating = m_context.playState == PlayState::Simulate;
+	ImGui::BeginDisabled(simulating);	// Simulate'te duraklatma yok (Stop ile biter)
 	if (Gui::toggleButton(ICON_FA_PAUSE "##pause", m_context.playState == PlayState::Paused, "Duraklat (Ctrl+Shift+P)")) {
 		if (playing)
 			togglePause();
 	}
+	ImGui::EndDisabled();
 	ImGui::SameLine();
 	ImGui::BeginDisabled(m_context.playState != PlayState::Paused);
 	if (ImGui::Button(ICON_FA_FORWARD_STEP "##step"))
@@ -614,6 +630,11 @@ void EditorLayer::drawToolbar() {
 	ImGui::EndDisabled();
 	if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled))
 		ImGui::SetTooltip("Tek frame ilerlet (duraklatılmışken)");
+	ImGui::SameLine();
+	ImGui::BeginDisabled(m_context.isPlaying() && !simulating);
+	if (Gui::toggleButton(ICON_FA_FLASK "##simulate", simulating, "Simulate: yalnızca fizik, script'ler çalışmaz (Stop ile geri döner)"))
+		simulating ? stop() : simulate();
+	ImGui::EndDisabled();
 	drawScriptStatus();
 	ImGui::PopStyleVar();
 	ImGui::Dummy(ImVec2(0.0f, 2.0f));
@@ -853,6 +874,8 @@ void EditorLayer::updateTitle() {
 		title += " [oynatılıyor]";
 	else if (m_context.playState == PlayState::Paused)
 		title += " [duraklatıldı]";
+	else if (m_context.playState == PlayState::Simulate)
+		title += " [simulate]";
 	if (title != m_lastTitle) {
 		Application::get().getWindow().setTitle(title);
 		m_lastTitle = title;
