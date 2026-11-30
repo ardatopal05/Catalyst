@@ -5,6 +5,6 @@ Project Catalyst is a long-term personal project focused on building a modern cr
 Project Catalyst is planned to support multiple graphics APIs, including:
 - OpenGL
 - Vulkan
-- Direct3D 11/12
+- Direct3D 12
 
-> Catalsyt is a prototype name. Subject to change. Currently, there's no Vulkan and DirectX support for now.
+> Catalsyt is a prototype name. Subject to change. Currently, there's no DirectX support for now.
