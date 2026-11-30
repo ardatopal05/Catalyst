@@ -330,6 +330,9 @@ void ContentBrowserPanel::drawItem(EditorContext& context, const Item& item, flo
 		else if (item.type == AssetType::Scene) {
 			context.requestedScene = item.id;
 		}
+		else if (ScriptProject::isScriptFile(item.path) && context.openScript) {
+			context.openScript(item.path, 0, 0);
+		}
 	}
 	// Sürükle: sahneye, Hiyerarşi'ye, Inspector alanlarına ve klasörlere.
 	if (item.id.isValid() && ImGui::BeginDragDropSource()) {

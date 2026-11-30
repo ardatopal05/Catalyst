@@ -271,6 +271,46 @@ std::optional<ChildProcess::Result> ChildProcess::run(const Options& options, st
 	return Result{ process.getExitCode(), process.getOutput() };
 }
 
+bool ChildProcess::launchDetached(const std::filesystem::path& executable, const std::string& commandLine,
+	const std::filesystem::path& workingDirectory, std::string* error, uint32_t* processId) {
+#ifdef _WIN32
+	std::string full = quoteArgument(std::string(reinterpret_cast<const char*>(executable.u8string().c_str())));
+	if (!commandLine.empty())
+		full += " " + commandLine;
+	std::wstring wide = widen(full);
+	STARTUPINFOW startup{};
+	startup.cb = sizeof(startup);
+	PROCESS_INFORMATION process{};
+	// CREATE_NO_WINDOW yalnızca konsol programlarını etkiler (ör. code.cmd'yi çalıştıran cmd): pencere açılmaz.
+	// Editör bir iş nesnesinin (Job) içinde çalışıyorsa (ör. bir başlatıcı) açılan IDE onunla kapanmasın: Job'dan ayrılır;
+	// Job buna izin vermiyorsa ayrılmadan.
+	const DWORD flags = CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP;
+	const wchar_t* directory = workingDirectory.empty() ? nullptr : workingDirectory.c_str();
+	BOOL created = CreateProcessW(executable.c_str(), wide.data(), nullptr, nullptr, FALSE, flags | CREATE_BREAKAWAY_FROM_JOB, nullptr, directory,
+		&startup, &process);
+	if (!created && GetLastError() == ERROR_ACCESS_DENIED)
+		created = CreateProcessW(executable.c_str(), wide.data(), nullptr, nullptr, FALSE, flags, nullptr, directory, &startup, &process);
+	if (!created) {
+		if (error)
+			*error = lastError("CreateProcess");
+		return false;
+	}
+	if (processId)
+		*processId = static_cast<uint32_t>(process.dwProcessId);
+	CloseHandle(process.hThread);
+	CloseHandle(process.hProcess);
+	return true;
+#else
+	(void)executable;
+	(void)commandLine;
+	(void)workingDirectory;
+	(void)processId;
+	if (error)
+		*error = "bu platformda desteklenmiyor";
+	return false;
+#endif
+}
+
 void ChildProcess::close() {
 #ifdef _WIN32
 	if (m_reader.joinable())

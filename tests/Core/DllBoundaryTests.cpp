@@ -34,6 +34,13 @@ TEST_SUITE("DllBoundary") {
 		CHECK(ComponentRegistry::findBehaviourType(probe.name) == &probe);
 	}
 
+	TEST_CASE("Time: oyun kodu motorun saatini okur") {
+		// Motor her frame günceller (Application); burada yalnızca okumanın derlenip motordan geldiği.
+		CHECK(Time::getDeltaTime().getSeconds() >= 0.0f);
+		CHECK(Time::getElapsedTime() >= 0.0);
+		CHECK(Time::getFrameCount() == Time::getFrameCount());
+	}
+
 	TEST_CASE("log tamponu tek kopya: bu modülün log çağrısı motorun tamponunda") {
 		// Test programı log'u kendisi kurmaz; burada geçici klasöre kurulur ve test sonunda kapatılır.
 		const bool ownsLog = !Log::isInitialized();

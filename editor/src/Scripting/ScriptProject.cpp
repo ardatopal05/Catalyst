@@ -260,6 +260,27 @@ bool ScriptProject::generate(const ScriptProjectPaths& paths, const std::vector<
 	if (!writeIfChanged(paths.getSolutionFile(), Bom + crlf(solution.str()), anyChanged, error))
 		return false;
 
+	// --- GameModule.vcxproj.user: Visual Studio'da F5. Komut editörün kendisi ama --debug-play ile kısa ömürlü bir
+	// başlatıcı olarak çalışır: projeyle açık editör varsa hata ayıklayıcıyı ona bağlar ve Play'e aldırır (yeni editör açılmaz),
+	// yoksa editörü açar. Script'lerde durma noktaları çalışır (editör modülün kopyasını yükler; PDB'nin yolu DLL'de). Her
+	// konfigürasyon kendi editörünü (aynı CRT) çalıştırır.
+	std::ostringstream user;
+	user << "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
+		<< "<Project ToolsVersion=\"Current\" xmlns=\"http://schemas.microsoft.com/developer/msbuild/2003\">\n";
+	for (const char* configuration : Configurations) {
+		const fs::path editor = fs::path(paths.engineRoot) / "bin" / configuration / "editor" / "CatalystEditor.exe";
+		user << "  <PropertyGroup Condition=\"'$(Configuration)|$(Platform)'=='" << configuration << "|x64'\">\n"
+			<< "    <LocalDebuggerCommand>" << escape(toUtf8(editor.lexically_normal().make_preferred())) << "</LocalDebuggerCommand>\n"
+			<< "    <LocalDebuggerCommandArguments>" << escape("--project \"" + toUtf8(fs::path(paths.projectRoot).lexically_normal().make_preferred()) + "\" --debug-play")
+			<< "</LocalDebuggerCommandArguments>\n"
+			<< "    <LocalDebuggerWorkingDirectory>" << escape(toUtf8(fs::path(paths.projectRoot).lexically_normal().make_preferred())) << "</LocalDebuggerWorkingDirectory>\n"
+			<< "    <DebuggerFlavor>WindowsLocalDebugger</DebuggerFlavor>\n"
+			<< "  </PropertyGroup>\n";
+	}
+	user << "</Project>\n";
+	if (!writeIfChanged(fs::path(paths.getProjectFile()) += ".user", Bom + crlf(user.str()), anyChanged, error))
+		return false;
+
 	if (changed)
 		*changed = anyChanged;
 	return true;

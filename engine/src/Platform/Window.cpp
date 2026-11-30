@@ -221,6 +221,15 @@ void Window::setTitle(const std::string& title) {
 	refreshTitle();
 }
 
+void Window::focus() {
+	if (!m_window)
+		return;
+	if (glfwGetWindowAttrib(m_window, GLFW_ICONIFIED))
+		glfwRestoreWindow(m_window);
+	glfwShowWindow(m_window);
+	glfwFocusWindow(m_window);
+}
+
 void Window::setShowFrameStats(bool show) {
 	m_showFrameStats = show;
 	refreshTitle();

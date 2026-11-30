@@ -1,5 +1,6 @@
 #include <Catalyst.h>
 
+#include "EditorInstance.h"
 #include "EditorLayer.h"
 #include "EditorPreferences.h"
 #include "Hub/HubLayer.h"
@@ -14,6 +15,8 @@ using namespace Catalyst;
 //   CatalystEditor.exe                                   Hub: son projeler, yeni proje, proje aç
 //   CatalystEditor.exe --project <klasör ya da .cproject> [--rhi=opengl|vulkan]
 //   CatalystEditor.exe --new-project <klasör> [--template Empty3D]   (geliştirme/test: şablondan oluşturup açar)
+//   CatalystEditor.exe --project <klasör> --debug-play     Visual Studio'da F5 (pencere açmaz: açık editörü Play'e alır)
+//   CatalystEditor.exe --project <klasör> --play           script'ler yüklenince Play'e gir
 namespace {
 	int runHub(const ApplicationCommandLineArgs& args) {
 		// Hub'ın kendi küçük "projesi": pencere düzeni ve log'u kullanıcı klasöründe.
@@ -40,6 +43,7 @@ int main(int argc, char** argv) {
 	const ApplicationCommandLineArgs args{ argc, argv };
 	std::filesystem::path projectPath, newProject;
 	std::string templateName = "Empty3D";
+	bool debugPlay = false;
 	for (int i = 1; i < argc; ++i) {
 		const std::string_view argument = args[i];
 		if (argument == "--project" && i + 1 < argc)
@@ -50,7 +54,11 @@ int main(int argc, char** argv) {
 			newProject = args[++i];
 		else if (argument == "--template" && i + 1 < argc)
 			templateName = args[++i];
+		else if (argument == "--debug-play")
+			debugPlay = true;
 	}
+	if (debugPlay && !projectPath.empty())
+		return Editor::DebugLauncher::run(projectPath);
 	if (!newProject.empty()) {
 		std::string error;
 		const std::optional<Project> created = Editor::createProjectFromTemplate(newProject.parent_path(), newProject.filename().string(),

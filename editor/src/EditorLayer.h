@@ -1,5 +1,6 @@
 #pragma once
 #include "EditorContext.h"
+#include "EditorInstance.h"
 #include "EditorPreferences.h"
 #include "EditorSelfTest.h"
 #include "Panels/ConsolePanel.h"
@@ -9,11 +10,13 @@
 #include "Panels/LightingPanel.h"
 #include "Panels/SettingsWindows.h"
 #include "Panels/ViewportPanels.h"
+#include "Scripting/ExternalEditor.h"
 #include "Scripting/ScriptingSystem.h"
 #include "UI/DebugPanels.h"
 
 #include <Catalyst.h>
 
+#include <chrono>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -59,6 +62,11 @@ namespace Catalyst::Editor {
 		void drawMenuBar();
 		void drawToolbar();
 		void drawScriptStatus();
+		void drawNotifications();
+		void notify(ScriptingSystem::Notification::Kind kind, std::string text);
+		// Visual Studio'da F5: öne gel, Oyun görünümüne geç, en yeni script'ler yüklenince Play.
+		void requestPlayFromDebugger();
+		void updatePlayRequest();
 		void drawModals();
 		void updateTitle();
 
@@ -67,6 +75,18 @@ namespace Catalyst::Editor {
 		std::unique_ptr<SceneRenderer> m_renderer;
 		// Projenin oyun kodu (GameModule): sahneden önce yüklenir, sahneden sonra boşaltılır (Behaviour'ların kodu orada).
 		std::unique_ptr<ScriptingSystem> m_scripting;
+		std::unique_ptr<ExternalEditor> m_externalEditor;	// script'leri Visual Studio / VS Code'da açar
+		ExternalEditorKind getExternalEditor() const;
+		std::unique_ptr<EditorInstance> m_instance;	// açık editörün adresi (F5 bulur)
+		bool m_playRequested = false;
+		std::chrono::steady_clock::time_point m_playRequestTime{};
+		struct Toast {
+			ScriptingSystem::Notification::Kind kind;
+			std::string text;
+			double time = 0.0;
+		};
+		std::vector<Toast> m_toasts;
+		std::optional<ExternalEditorKind> m_externalEditorOverride;	// komut satırı: --external-editor=<tür> (geliştirme)
 
 		HierarchyPanel m_hierarchy;
 		InspectorPanel m_inspector;

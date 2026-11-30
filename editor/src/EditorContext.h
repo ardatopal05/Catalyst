@@ -4,6 +4,8 @@
 #include "Project/Project.h"
 #include "Selection.h"
 
+#include <filesystem>
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -38,6 +40,9 @@ namespace Catalyst::Editor {
 		bool focusRequested = false;
 		// Bir panelin açılmasını istediği sahne (Project'te çift tık, Inspector'da "Aç"); EditorLayer işler.
 		UUID requestedScene = UUID::invalid();
+		// Bir script'i (line > 0 ise o satırda) tercih edilen düzenleyicide açar (Project'te çift tık, Konsol'daki
+		// derleme hatası); EditorLayer bağlar.
+		std::function<void(const std::filesystem::path& file, int line, int column)> openScript;
 
 		Scene& getActiveScene() { return runtimeScene ? *runtimeScene : *editScene; }
 		bool isPlaying() const { return playState != PlayState::Edit; }

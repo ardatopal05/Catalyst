@@ -42,6 +42,9 @@ namespace Catalyst::Editor {
 
 		// Bulunamazsa nullopt ve error (kullanıcıya gösterilecek açıklama). Sonuç önbelleğe alınır.
 		static std::optional<std::filesystem::path> findMSBuild(std::string* error = nullptr);
+		// Visual Studio Installer'ın vswhere'ini çalıştırır; çıktısı (UTF-8 için -utf8 verin). vswhere yoksa ya da hata
+		// verirse nullopt.
+		static std::optional<std::string> runVswhere(const std::vector<std::string>& arguments);
 
 		bool start(const ScriptProjectPaths& paths, std::string* error = nullptr);
 		bool isRunning() const { return m_process != nullptr; }

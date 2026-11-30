@@ -172,5 +172,11 @@
     <ClCompile Include="..\editor\src\Scripting\ScriptProject.cpp">
       <Filter>..\editor\src\Scripting</Filter>
     </ClCompile>
+    <ClCompile Include="..\editor\src\Scripting\ExternalEditor.cpp">
+      <Filter>..\editor\src\Scripting</Filter>
+    </ClCompile>
+    <ClCompile Include="..\editor\src\EditorInstance.cpp">
+      <Filter>..\editor\src</Filter>
+    </ClCompile>
   </ItemGroup>
 </Project>

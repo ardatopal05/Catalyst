@@ -29,18 +29,16 @@ namespace {
 		return std::string(text.substr(begin, end - begin + 1));
 	}
 
-	std::optional<fs::path> runVswhere(const fs::path& vswhere, const std::vector<std::string>& selection) {
-		ChildProcess::Options options;
-		options.executable = vswhere;
-		options.arguments = selection;
+	std::optional<fs::path> findMSBuildWith(const std::vector<std::string>& selection) {
+		std::vector<std::string> arguments = selection;
 		for (const char* argument : { "-products", "*", "-requires", "Microsoft.Component.MSBuild", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
 				"-utf8", "-find", "MSBuild\\**\\Bin\\MSBuild.exe" })
-			options.arguments.emplace_back(argument);
-		const std::optional<ChildProcess::Result> result = ChildProcess::run(options, std::chrono::seconds(30));
-		if (!result || result->exitCode != 0)
+			arguments.emplace_back(argument);
+		const std::optional<std::string> output = ScriptBuilder::runVswhere(arguments);
+		if (!output)
 			return std::nullopt;
 		// İlk satır (birden fazla kurulum/sürüm olabilir).
-		const std::string first = trim(result->output.substr(0, result->output.find('\n')));
+		const std::string first = trim(output->substr(0, output->find('\n')));
 		std::error_code ec;
 		if (first.empty() || !fs::exists(fromUtf8(first), ec))
 			return std::nullopt;
@@ -48,30 +46,37 @@ namespace {
 	}
 }
 
+std::optional<std::string> ScriptBuilder::runVswhere(const std::vector<std::string>& arguments) {
+	fs::path programFiles = "C:\\Program Files (x86)";
+	char* value = nullptr;
+	size_t length = 0;
+	if (_dupenv_s(&value, &length, "ProgramFiles(x86)") == 0 && value) {
+		programFiles = value;
+		std::free(value);
+	}
+	const fs::path vswhere = programFiles / "Microsoft Visual Studio" / "Installer" / "vswhere.exe";
+	std::error_code ec;
+	if (!fs::exists(vswhere, ec))
+		return std::nullopt;
+	ChildProcess::Options options;
+	options.executable = vswhere;
+	options.arguments = arguments;
+	const std::optional<ChildProcess::Result> result = ChildProcess::run(options, std::chrono::seconds(30));
+	if (!result || result->exitCode != 0)
+		return std::nullopt;
+	return result->output;
+}
+
 std::optional<fs::path> ScriptBuilder::findMSBuild(std::string* error) {
 	static std::mutex mutex;
 	static std::optional<std::optional<fs::path>> cached;
 	std::lock_guard lock(mutex);
 	if (!cached) {
-		fs::path programFiles = "C:\\Program Files (x86)";
-		char* value = nullptr;
-		size_t length = 0;
-		if (_dupenv_s(&value, &length, "ProgramFiles(x86)") == 0 && value) {
-			programFiles = value;
-			std::free(value);
-		}
-		const fs::path vswhere = programFiles / "Microsoft Visual Studio" / "Installer" / "vswhere.exe";
-		std::error_code ec;
-		if (fs::exists(vswhere, ec)) {
-			// Önce motorun araç takımının (v143) geldiği Visual Studio 2022, yoksa en yenisi.
-			std::optional<fs::path> found = runVswhere(vswhere, { "-version", "[17.0,18.0)", "-latest" });
-			if (!found)
-				found = runVswhere(vswhere, { "-latest", "-prerelease" });
-			cached = found;
-		}
-		else {
-			cached = std::optional<fs::path>();
-		}
+		// Önce motorun araç takımının (v143) geldiği Visual Studio 2022, yoksa en yenisi.
+		std::optional<fs::path> found = findMSBuildWith({ "-version", "[17.0,18.0)", "-latest" });
+		if (!found)
+			found = findMSBuildWith({ "-latest", "-prerelease" });
+		cached = found;
 	}
 	if (!*cached && error) {
 		*error = "Script'leri derlemek için Visual Studio 2022 (\"C++ ile masaüstü geliştirme\" iş yükü) ya da \"Build Tools for Visual Studio\" "

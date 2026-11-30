@@ -4,6 +4,7 @@
 #include "Panels/ContentBrowserPanel.h"
 #include "Panels/ViewportPanels.h"
 #include "Scene/ComponentRegistry.h"
+#include "Scripting/ExternalEditor.h"
 #include "Scripting/ScriptingSystem.h"
 
 #include <format>
@@ -103,6 +104,43 @@ void EditorSelfTest::writeRotator(const std::string& extra) {
 	std::ofstream(path, std::ios::binary | std::ios::trunc) << source;
 	m_scriptsStarted = std::chrono::steady_clock::now();
 	m_reloadsBefore = m_hooks.scripting ? m_hooks.scripting->getReloadCount() : 0;
+}
+
+void EditorSelfTest::writePlayerController(const std::string& extra) {
+	// Kullanıcının IDE'de yazacağı gibi (tek dosya, Unity'deki gibi).
+	const std::filesystem::path scripts = m_context.project.getScriptsDirectory() / "Scripts";
+	std::error_code ec;
+	std::filesystem::create_directories(scripts, ec);
+	std::ofstream(scripts / "PlayerController.h", std::ios::binary | std::ios::trunc)
+		<< "#pragma once\n#include <Catalyst/Script.h>\nusing namespace Catalyst;\n\n"
+		<< "// WASD ile yerde hareket.\n"
+		<< "class PlayerController : public Behaviour {\npublic:\n"
+		<< "\tCATALYST_MIN(0)\n\tCATALYST_TOOLTIP(\"Birim/saniye\")\n\tfloat speed = 5.0f;\n" << extra << "\n"
+		<< "\tvoid onUpdate(Timestep ts) override {\n"
+		<< "\t\tVector3 move;\n"
+		<< "\t\tif (Input::isKeyHeld(Key::W)) move.z -= 1.0f;\n"
+		<< "\t\tif (Input::isKeyHeld(Key::S)) move.z += 1.0f;\n"
+		<< "\t\tif (Input::isKeyHeld(Key::A)) move.x -= 1.0f;\n"
+		<< "\t\tif (Input::isKeyHeld(Key::D)) move.x += 1.0f;\n"
+		<< "\t\tif (move.lengthSquared() > 0.0f)\n"
+		<< "\t\t\tgetTransform().translate(move.normalized() * speed * ts, Space::World);\n"
+		<< "\t}\n};\n";
+	m_scriptsStarted = std::chrono::steady_clock::now();
+	m_reloadsBefore = m_hooks.scripting ? m_hooks.scripting->getReloadCount() : 0;
+}
+
+float* EditorSelfTest::playerSpeed() {
+	const Entity player = m_context.getActiveScene().findByID(m_root);
+	const Reflection::TypeInfo* type = Reflection::findType("PlayerController");
+	const Reflection::FieldInfo* field = type ? type->findField("speed") : nullptr;
+	if (!player || !field)
+		return nullptr;
+	for (size_t i = 0; i < SceneHost::getBehaviourCount(player); ++i) {
+		const Catalyst::Detail::BehaviourType* behaviourType = SceneHost::getBehaviourType(player, i);
+		if (behaviourType && behaviourType->name == "PlayerController")
+			return static_cast<float*>(field->getAddress(SceneHost::getBehaviour(player, i)));
+	}
+	return nullptr;
 }
 
 void EditorSelfTest::update() {
@@ -424,6 +462,142 @@ void EditorSelfTest::update() {
 		check(m_hooks.scripting->getStatus() == ScriptingSystem::Status::Ready && m_hooks.scripting->getReloadCount() == m_reloadsBefore + 1
 			&& speed && *speed == 45.0f && !rotatorField("wobble"), "hata düzeltilince yeniden yüklenir; silinen alan kalkar");
 		CATALYST_INFO("SELFTEST: son derleme {0:.1f} sn", m_hooks.scripting->getLastCompileSeconds());
+		m_step = 100;
+		return;
+	}
+	// --- Roadmap 8 bitti kriteri (şablondan yeni projede) ---
+	case 600: {
+		if (m_frames < 30)
+			return;
+		writePlayerController("");
+		m_step = 601;
+		return;
+	}
+	case 601: {
+		if (!waitForScripts(m_reloadsBefore))
+			return;
+		check(ComponentRegistry::findBehaviourType("PlayerController") != nullptr, "PlayerController.h oluşturulup editörden derlenir");
+		// Entity'ye ekle, speed'i Inspector'dan ayarla (Inspector'ın kullandığı komut), kaydet.
+		const Entity player = Actions::createEntity(m_context, Actions::CreateKind::Cube);
+		m_root = player ? player.getID() : UUID::invalid();
+		if (player)
+			player.setName("Oyuncu");
+		m_context.execute(std::make_unique<AddComponentCommand>(m_root, "PlayerController", true));
+		const ComponentRef controller{ "PlayerController", true, 0 };
+		float* speed = playerSpeed();
+		check(player && speed && *speed == 5.0f, "PlayerController entity'ye eklenir");
+		if (!speed) {
+			m_step = 100;
+			return;
+		}
+		const std::string before = captureComponent(player, controller);
+		*speed = 8.0f;
+		m_context.execute(std::make_unique<ComponentDataCommand>("speed", m_root, controller, before, captureComponent(player, controller)));
+		check(*playerSpeed() == 8.0f, "speed Inspector'dan ayarlanır");
+		const bool saved = m_hooks.save && m_hooks.save();
+		check(saved, "sahne kaydedilir");
+		// Editör açıkken kod değişir (koşma tuşu eklenir) ve kaydedilir.
+		writePlayerController("\tfloat sprint = 2.0f;\n");
+		m_step = 602;
+		return;
+	}
+	case 602: {
+		if (!waitForScripts(m_reloadsBefore))
+			return;
+		const float* speed = playerSpeed();
+		check(m_hooks.scripting->getReloadCount() == m_reloadsBefore + 1 && Reflection::findType("PlayerController")->findField("sprint"),
+			"kod değişince editör yeniden derleyip yükler");
+		check(speed && *speed == 8.0f, "Inspector'daki speed hot reload'dan sonra korunur");
+		check(!m_context.history.isDirty(), "hot reload sahneyi değiştirilmiş saymaz");
+		// Play: W basılı (ileri, -Z)
+		m_startPosition = m_context.editScene->findByID(m_root).getTransform().position;
+		m_sceneText = SceneSerializer::serialize(*m_context.editScene);
+		m_hooks.play();
+		InputState::getGlobal().pressKey(Key::W);
+		m_playSeconds = 0.0f;
+		m_stepFrames = 0;
+		m_step = 603;
+		return;
+	}
+	case 603: {
+		// Oyunun bu frame'lerde gördüğü süre (script ts ile çarpar; ilk frame önceki uzun frame'i taşıyabilir).
+		m_playSeconds += Time::getDeltaTime().getSeconds();
+		if (++m_stepFrames < 20)
+			return;
+		InputState::getGlobal().releaseKey(Key::W);
+		const Entity running = m_context.runtimeScene ? m_context.runtimeScene->findByID(m_root) : Entity();
+		const Vector3 moved = running ? running.getTransform().position - m_startPosition : Vector3::zero;
+		CATALYST_INFO("SELFTEST: W ile {0:.3f} birim, oyun süresi {1:.3f} sn, speed 8 -> beklenen {2:.3f}", -moved.z, m_playSeconds, 8.0f * m_playSeconds);
+		check(running && std::abs(-moved.z - 8.0f * m_playSeconds) < 0.01f && std::abs(moved.x) < 1.0e-4f,
+			"Play'de W ile ileri gider (speed x süre kadar)");
+		InputState::getGlobal().pressKey(Key::D);
+		m_startPosition = running ? running.getTransform().position : Vector3::zero;
+		m_stepFrames = 0;
+		m_step = 604;
+		return;
+	}
+	case 604: {
+		if (++m_stepFrames < 10)
+			return;
+		InputState::getGlobal().releaseKey(Key::D);
+		const Entity running = m_context.runtimeScene ? m_context.runtimeScene->findByID(m_root) : Entity();
+		check(running && running.getTransform().position.x > m_startPosition.x + 0.02f, "Play'de D ile sağa gider");
+		m_hooks.stop();
+		std::string afterStop = SceneSerializer::serialize(*m_context.editScene);
+		check(!m_context.isPlaying() && afterStop == m_sceneText, "Stop'ta sahne Play öncesi halinde");
+		// Derleme hatası
+		writePlayerController("\tfloat sprint = 2.0f\n");	// noktalı virgül yok
+		m_step = 605;
+		return;
+	}
+	case 605: {
+		if (!waitForScripts(m_reloadsBefore))
+			return;
+		const ScriptingSystem& scripting = *m_hooks.scripting;
+		const std::filesystem::path file = m_context.project.getScriptsDirectory() / "Scripts" / "PlayerController.h";
+		// Console'daki satır: tıklanınca açılacak konum o satırdan çözülür.
+		bool opensAtLine = false;
+		std::vector<LogEntry> entries;
+		Log::getBuffer().copySince(0, entries);
+		for (const LogEntry& entry : entries) {
+			if (entry.level < LogLevel::Error || entry.message.find("PlayerController.h(") == std::string::npos)
+				continue;
+			const std::optional<SourceLocation> location = ExternalEditor::parseLocation(entry.message, m_context.project.getRoot());
+			std::error_code ec;
+			opensAtLine |= location && std::filesystem::equivalent(location->file, file, ec) && location->line > 0;
+		}
+		check(scripting.getStatus() == ScriptingSystem::Status::Failed && scripting.getErrorCount() > 0, "derleme hatası bildirilir");
+		check(opensAtLine, "hata Console'da dosya:satır ile, tıklanınca açılacak konumuyla");
+		check(scripting.getModule().isLoaded() && playerSpeed() && *playerSpeed() == 8.0f, "derleme başarısızsa önceki sürüm çalışmaya devam eder");
+		writePlayerController("\tfloat sprint = 2.0f;\n");
+		m_step = 606;
+		return;
+	}
+	case 606: {
+		if (!waitForScripts(m_reloadsBefore))
+			return;
+		check(m_hooks.scripting->getStatus() == ScriptingSystem::Status::Ready && playerSpeed() && *playerSpeed() == 8.0f,
+			"hata düzeltilince yeniden yüklenir");
+		m_step = 100;
+		return;
+	}
+	// --- IDE'de açma (pencereyi betik denetler) ---
+	case 500: {
+		if (m_frames < 30)
+			return;
+		const std::filesystem::path file = m_context.project.getScriptsDirectory() / "Scripts" / "Rotator.h";
+		check(std::filesystem::exists(file) && m_context.openScript != nullptr, "açılacak script var");
+		if (m_context.openScript)
+			m_context.openScript(file, 7, 2);
+		m_scriptsStarted = std::chrono::steady_clock::now();
+		m_step = 501;
+		return;
+	}
+	case 501: {
+		const bool busy = m_hooks.externalEditor && m_hooks.externalEditor->isBusy();
+		if (busy && std::chrono::steady_clock::now() - m_scriptsStarted < std::chrono::minutes(3))
+			return;
+		check(!busy, "düzenleyiciye açma işi bitti");
 		m_step = 100;
 		return;
 	}

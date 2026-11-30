@@ -58,6 +58,7 @@ EditorPreferences EditorPreferences::load() {
 	Yaml::readKey(*root, "uiScale", preferences.uiScale);
 	preferences.uiScale = std::clamp(preferences.uiScale, 0.75f, 2.0f);
 	Yaml::readKey(*root, "clearConsoleOnPlay", preferences.clearConsoleOnPlay);
+	Yaml::readKey(*root, "externalEditor", preferences.externalEditor);
 	if (const YAML::Node recent = (*root)["recentProjects"]; recent && recent.IsSequence()) {
 		for (const YAML::Node& node : recent) {
 			RecentProject project;
@@ -79,6 +80,8 @@ void EditorPreferences::save() const {
 	out << YAML::BeginMap;
 	out << YAML::Key << "uiScale" << YAML::Value << uiScale;
 	out << YAML::Key << "clearConsoleOnPlay" << YAML::Value << clearConsoleOnPlay;
+	if (!externalEditor.empty())
+		out << YAML::Key << "externalEditor" << YAML::Value << externalEditor;
 	out << YAML::Key << "recentProjects" << YAML::Value << YAML::BeginSeq;
 	for (const RecentProject& project : recentProjects) {
 		out << YAML::BeginMap;

@@ -47,6 +47,11 @@ namespace Catalyst {
 		// Kısa komutlar için (ör. vswhere): çalıştırır ve bekler. Başlatılamaz ya da zaman aşımına uğrarsa nullopt.
 		static std::optional<Result> run(const Options& options, std::chrono::milliseconds timeout, std::string* error = nullptr);
 
+		// Bağımsız bir süreç başlatır ve beklemez (editörün açtığı Visual Studio / VS Code): Job'a bağlanmaz, editör
+		// kapanınca kapanmaz; çıktısı okunmaz. commandLine tırnaklanmış argümanlardır (UTF-8; çalıştırılan dosya hariç).
+		static bool launchDetached(const std::filesystem::path& executable, const std::string& commandLine,
+			const std::filesystem::path& workingDirectory = {}, std::string* error = nullptr, uint32_t* processId = nullptr);
+
 		// Windows komut satırı kurallarıyla tırnaklanmış argüman (boşluk, tırnak ve ters bölüler).
 		static std::string quoteArgument(const std::string& argument);
 	private:

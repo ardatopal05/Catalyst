@@ -90,8 +90,21 @@ int main(int argc, char** argv) {
 		std::cout << warning.file << "(" << warning.line << "): warning CHT100: " << warning.message << "\n";
 
 	bool existingOk = false;
-	if (readFile(output, existingOk) == code && existingOk)
-		return 0;	// değişmedi: dosyaya dokunma (yeniden derleme olmasın)
+	if (readFile(output, existingOk) == code && existingOk) {
+		// İçerik aynı: dosyaya dokunulmaz (yeniden derleme olmasın). Ama bir başlık üretilen dosyadan yeniyse dokunulur:
+		// başlığın içeriği (fonksiyon gövdesi, bir yazım hatası) değişmiş olabilir ve derleyici bunu ancak üretilen dosyanın
+		// bağımlılığı olarak görür. MSBuild'in dosya izleyicisi bazı klasörleri (ör. %TEMP%) izlemez; tek dosyalık
+		// script'ler (yalnızca .h) bu yüzden ona bırakılmaz.
+		std::error_code timeError;
+		const auto outputTime = std::filesystem::last_write_time(output, timeError);
+		const bool newerHeader = !timeError && std::any_of(headers.begin(), headers.end(), [&](const auto& header) {
+			std::error_code headerError;
+			const auto headerTime = std::filesystem::last_write_time(header.first, headerError);
+			return !headerError && headerTime > outputTime;
+		});
+		if (!newerHeader)
+			return 0;
+	}
 	std::error_code ec;
 	std::filesystem::create_directories(output.parent_path(), ec);
 	std::ofstream file(output, std::ios::binary | std::ios::trunc);

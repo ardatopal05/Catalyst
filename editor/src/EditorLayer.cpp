@@ -55,6 +55,14 @@ void EditorLayer::onAttach() {
 	// bitince sahnedeki script'ler çözülür.
 	m_scripting = std::make_unique<ScriptingSystem>(m_context.project);
 	m_scripting->initialize();
+	m_externalEditor = std::make_unique<ExternalEditor>(m_scripting->getPaths());
+	m_instance = std::make_unique<EditorInstance>(m_context.project.getRoot());
+	m_context.openScript = [this](const std::filesystem::path& file, int line, int column) {
+		const ExternalEditorKind kind = getExternalEditor();
+		if (kind == ExternalEditorKind::VisualStudio)
+			m_scripting->ensureProjectFiles();
+		m_externalEditor->openFile(kind, file, line, column);
+	};
 
 	// Proje en son açık olan sahneyle (yoksa başlangıç sahnesiyle) açılır.
 	const ProjectSettings& settings = m_context.project.getSettings();
@@ -62,20 +70,30 @@ void EditorLayer::onAttach() {
 	const UUID scene = last.isValid() && m_context.assets->getMetadata(last) ? last : settings.startScene;
 	if (!(scene.isValid() && openScene(scene)))
 		newScene();
-#ifndef CATALYST_DIST
 	const ApplicationCommandLineArgs& args = app.getSpecification().commandLineArgs;
 	for (int i = 1; i < args.count; ++i) {
+		// Visual Studio'da F5 açık editör yokken editörü bununla açar: script'ler yüklenince Play.
+		if (std::string_view(args[i]) == "--play")
+			requestPlayFromDebugger();
+	}
+#ifndef CATALYST_DIST
+	for (int i = 1; i < args.count; ++i) {
 		const std::string_view argument = args[i];
+		if (argument.starts_with("--external-editor="))
+			m_externalEditorOverride = ExternalEditor::fromString(argument.substr(std::string_view("--external-editor=").size()));
 		if (!argument.starts_with("--self-test"))
 			continue;
 		const EditorSelfTest::Mode mode = argument == "--self-test=workflow" ? EditorSelfTest::Mode::Workflow
 			: argument == "--self-test=reopen" ? EditorSelfTest::Mode::Reopen
-			: argument == "--self-test=scripting" ? EditorSelfTest::Mode::Scripting : EditorSelfTest::Mode::Basic;
+			: argument == "--self-test=scripting" ? EditorSelfTest::Mode::Scripting
+			: argument == "--self-test=ide" ? EditorSelfTest::Mode::Ide
+			: argument == "--self-test=criteria" ? EditorSelfTest::Mode::Criteria : EditorSelfTest::Mode::Basic;
 		EditorSelfTest::Hooks hooks;
 		hooks.save = [this] { return saveScene(); };
 		hooks.play = [this] { play(); };
 		hooks.stop = [this] { stop(); };
 		hooks.scripting = m_scripting.get();
+		hooks.externalEditor = m_externalEditor.get();
 		m_selfTest = std::make_unique<EditorSelfTest>(m_context, m_sceneView, m_contentBrowser, mode, std::move(hooks));
 	}
 #endif
@@ -91,6 +109,9 @@ void EditorLayer::onDetach() {
 	m_context.editScene.reset();
 	// Behaviour'lar sahneyle birlikte yok edildi; modül ancak şimdi boşaltılabilir.
 	m_scripting->shutdown();
+	m_context.openScript = nullptr;
+	m_externalEditor.reset();
+	m_instance.reset();
 	m_renderer.reset();
 	m_context.renderer = nullptr;
 	saveLastScene();
@@ -255,8 +276,14 @@ void EditorLayer::togglePause() {
 
 void EditorLayer::onUpdate(Timestep ts) {
 	RHI::Device& device = Application::get().getGraphicsDevice();
+	// Visual Studio'da F5 (açık editöre Play isteği)
+	if (m_instance && m_instance->takePlayRequest())
+		requestPlayFromDebugger();
 	// Script'ler: değişince derlenir; derleme bitince (yalnızca Edit modunda) yeniden yüklenir.
 	m_scripting->update(*m_context.editScene, m_context.isEditing());
+	for (ScriptingSystem::Notification& notification : m_scripting->takeNotifications())
+		notify(notification.kind, std::move(notification.text));
+	updatePlayRequest();
 	if (m_context.runtimeScene) {
 		if (m_context.playState == PlayState::Play) {
 			SceneHost::updateRuntime(*m_context.runtimeScene, ts);
@@ -382,6 +409,7 @@ void EditorLayer::onImGuiRender() {
 		ImGui::ShowDemoWindow(&m_showImGuiDemo);
 	if (playing)
 		ImGui::PopStyleColor(2);
+	drawNotifications();
 	// Varsayılan düzende her dock'un ilk sekmesi önde (pencereler bir frame önce oluşmuş olmalı).
 	if (!m_focusQueue.empty() && ImGui::GetFrameCount() > 2) {
 		ImGui::SetWindowFocus(m_focusQueue.front());
@@ -491,8 +519,17 @@ void EditorLayer::drawMenuBar() {
 		ImGui::EndMenu();
 	}
 	if (ImGui::BeginMenu("Script")) {
+		const ExternalEditorKind editor = getExternalEditor();
+		const std::string open = editor == ExternalEditorKind::System ? std::string(ICON_FA_FOLDER_OPEN "  Script klasörünü aç")
+			: std::format(ICON_FA_CODE "  Projeyi {} ile aç", ExternalEditor::getName(editor));
+		if (ImGui::MenuItem(open.c_str())) {
+			m_scripting->ensureProjectFiles();
+			m_externalEditor->openProject(editor);
+		}
 		if (ImGui::MenuItem(ICON_FA_HAMMER "  Script'leri derle", nullptr, false, !m_scripting->isCompiling()))
 			m_scripting->requestCompile();
+		ImGui::Separator();
+		ImGui::MenuItem(m_preferencesWindow.getTitle(), nullptr, &m_preferencesWindow.open);
 		ImGui::EndMenu();
 	}
 	if (ImGui::BeginMenu("Pencere")) {
@@ -573,6 +610,84 @@ void EditorLayer::drawToolbar() {
 	drawScriptStatus();
 	ImGui::PopStyleVar();
 	ImGui::Dummy(ImVec2(0.0f, 2.0f));
+}
+
+void EditorLayer::requestPlayFromDebugger() {
+	// Oynuyorsa önce durur: yeni derlenen kod Stop'tan sonra yüklenir, oyun onunla yeniden başlar.
+	stop();
+	Application::get().getWindow().focus();
+	m_gameView.open = true;
+	m_focusQueue.push_back(m_gameView.getTitle());
+	m_playRequested = true;
+	m_playRequestTime = std::chrono::steady_clock::now();
+	CATALYST_INFO("Visual Studio: oyun başlatılıyor (script'ler hazır olunca).");
+	notify(ScriptingSystem::Notification::Kind::Info, "Visual Studio: oyun başlatılıyor...");
+}
+
+void EditorLayer::updatePlayRequest() {
+	if (!m_playRequested || !m_context.isEditing())
+		return;
+	// Kaydetmenin dosya izleyicisine ulaşması için kısa bir bekleme; sonra süren derleme bitene kadar ve en yeni modül
+	// yüklenene kadar (Visual Studio'nun az önce derlediği). Bir şey takılırsa en geç 90 sn sonra yine de başlar.
+	const auto waited = std::chrono::steady_clock::now() - m_playRequestTime;
+	if (waited < std::chrono::milliseconds(600))
+		return;
+	if (!m_scripting->prepareForPlay(*m_context.editScene) && waited < std::chrono::seconds(90))
+		return;
+	m_playRequested = false;
+	play();
+	m_focusQueue.push_back(m_gameView.getTitle());
+	CATALYST_INFO("Visual Studio: Play ({0} ms sonra; script'ler: {1}).",
+		std::chrono::duration_cast<std::chrono::milliseconds>(waited).count(), m_scripting->getModule().isLoaded() ? "yüklü" : "yok");
+}
+
+void EditorLayer::notify(ScriptingSystem::Notification::Kind kind, std::string text) {
+	m_toasts.push_back({ kind, std::move(text), ImGui::GetTime() });
+	if (m_toasts.size() > 4)
+		m_toasts.erase(m_toasts.begin());
+}
+
+void EditorLayer::drawNotifications() {
+	// Sağ altta, en yenisi altta; birkaç saniye sonra solarak kaybolur. Her şeyin üstünde (ön plan çizimi), tıklamayı engellemez.
+	const double now = ImGui::GetTime();
+	std::erase_if(m_toasts, [&](const Toast& toast) {
+		return now - toast.time > (toast.kind == ScriptingSystem::Notification::Kind::Error ? 7.0 : 4.0);
+	});
+	if (m_toasts.empty())
+		return;
+	ImGuiViewport* viewport = ImGui::GetMainViewport();
+	ImDrawList* draw = ImGui::GetForegroundDrawList(viewport);
+	const ImGuiStyle& style = ImGui::GetStyle();
+	const ImVec2 padding(style.WindowPadding.x, style.FramePadding.y + 4.0f);
+	float bottom = viewport->WorkPos.y + viewport->WorkSize.y - 14.0f;
+	for (size_t i = m_toasts.size(); i-- > 0;) {
+		const Toast& toast = m_toasts[i];
+		const double duration = toast.kind == ScriptingSystem::Notification::Kind::Error ? 7.0 : 4.0;
+		const float alpha = static_cast<float>(std::clamp((duration - (now - toast.time)) / 0.5, 0.0, 1.0));
+		const char* icon = toast.kind == ScriptingSystem::Notification::Kind::Success ? ICON_FA_CIRCLE_CHECK
+			: toast.kind == ScriptingSystem::Notification::Kind::Error ? ICON_FA_CIRCLE_XMARK : ICON_FA_CIRCLE_INFO;
+		const ImVec4 accent = toast.kind == ScriptingSystem::Notification::Kind::Success ? ImVec4(0.55f, 0.80f, 0.55f, alpha)
+			: toast.kind == ScriptingSystem::Notification::Kind::Error ? ImVec4(0.95f, 0.45f, 0.40f, alpha) : ImVec4(0.55f, 0.72f, 0.95f, alpha);
+		const ImVec2 iconSize = ImGui::CalcTextSize(icon), textSize = ImGui::CalcTextSize(toast.text.c_str());
+		const float gap = style.ItemSpacing.x + 2.0f;
+		const ImVec2 size(padding.x * 2.0f + iconSize.x + gap + textSize.x, padding.y * 2.0f + std::max(iconSize.y, textSize.y));
+		const ImVec2 max(viewport->WorkPos.x + viewport->WorkSize.x - 14.0f, bottom), min(max.x - size.x, max.y - size.y);
+		ImVec4 background = style.Colors[ImGuiCol_PopupBg];
+		background.w = 0.96f * alpha;
+		draw->AddRectFilled(min, max, ImGui::ColorConvertFloat4ToU32(background), 6.0f);
+		draw->AddRect(min, max, ImGui::ColorConvertFloat4ToU32(ImVec4(accent.x, accent.y, accent.z, 0.6f * alpha)), 6.0f);
+		draw->AddText(ImVec2(min.x + padding.x, min.y + padding.y), ImGui::ColorConvertFloat4ToU32(accent), icon);
+		ImVec4 text = style.Colors[ImGuiCol_Text];
+		text.w *= alpha;
+		draw->AddText(ImVec2(min.x + padding.x + iconSize.x + gap, min.y + padding.y), ImGui::ColorConvertFloat4ToU32(text), toast.text.c_str());
+		bottom = min.y - 6.0f;
+	}
+}
+
+ExternalEditorKind EditorLayer::getExternalEditor() const {
+	if (m_externalEditorOverride)
+		return *m_externalEditorOverride;
+	return ExternalEditor::fromString(m_preferences.externalEditor).value_or(ExternalEditor::getDefault());
 }
 
 void EditorLayer::drawScriptStatus() {

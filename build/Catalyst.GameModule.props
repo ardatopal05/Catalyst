@@ -15,8 +15,12 @@
 
   <PropertyGroup>
     <TargetName>GameModule</TargetName>
-    <OutDir>$(MSBuildProjectDirectory)\bin\$(Configuration)\</OutDir>
-    <IntDir>$(MSBuildProjectDirectory)\obj\$(Configuration)\</IntDir>
+    <!-- Visual Studio'nun içinden derleme (F5, Ctrl+Shift+B) ayrı klasörlere yazar: aynı anda editör de derleyebilir (VS
+         F5'te önce dosyaları kaydeder, kaydetme editörün derlemesini başlatır) ve iki derleme birbirinin dosyasına
+         dokunmamalı. Editör iki çıktıdan yeni olanı yükler. -->
+    <CatalystOutputSuffix Condition="'$(BuildingInsideVisualStudio)'=='true'">-VS</CatalystOutputSuffix>
+    <OutDir>$(MSBuildProjectDirectory)\bin\$(Configuration)$(CatalystOutputSuffix)\</OutDir>
+    <IntDir>$(MSBuildProjectDirectory)\obj\$(Configuration)$(CatalystOutputSuffix)\</IntDir>
     <LinkIncremental>false</LinkIncremental>
     <CatalystEngineBinDir>$(CatalystRoot)bin\$(Configuration)\</CatalystEngineBinDir>
     <CatalystHeaderTool>$(CatalystEngineBinDir)HeaderTool\CatalystHeaderTool.exe</CatalystHeaderTool>
@@ -25,8 +29,6 @@
          kilitler: her derleme farklı adlı bir PDB yazar ki bir sonraki link onun üzerine yazmaya çalışmasın (roadmap 8.3).
          Eskileri editör siler. -->
     <CatalystPdbStamp>$([System.DateTime]::Now.ToString('yyyyMMdd-HHmmss-fff'))</CatalystPdbStamp>
-    <!-- Proje Temp altında olabilir (ör. testler): MSBuild'in buna dair uyarısı Console'u kirletmesin. -->
-    <IgnoreWarnIntDirInTempDetected>true</IgnoreWarnIntDirInTempDetected>
   </PropertyGroup>
 
   <ItemDefinitionGroup>

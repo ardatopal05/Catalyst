@@ -77,6 +77,7 @@
     <ClCompile Include="src\Commands\SceneCommands.cpp" />
     <ClCompile Include="src\EditorActions.cpp" />
     <ClCompile Include="src\EditorCamera.cpp" />
+    <ClCompile Include="src\EditorInstance.cpp" />
     <ClCompile Include="src\EditorLayer.cpp" />
     <ClCompile Include="src\EditorPreferences.cpp" />
     <ClCompile Include="src\EditorSelfTest.cpp" />
@@ -90,6 +91,7 @@
     <ClCompile Include="src\Panels\LightingPanel.cpp" />
     <ClCompile Include="src\Panels\SettingsWindows.cpp" />
     <ClCompile Include="src\Panels\ViewportPanels.cpp" />
+    <ClCompile Include="src\Scripting\ExternalEditor.cpp" />
     <ClCompile Include="src\Scripting\ScriptBuilder.cpp" />
     <ClCompile Include="src\Scripting\ScriptingSystem.cpp" />
     <ClCompile Include="src\Scripting\ScriptProject.cpp" />
@@ -103,6 +105,7 @@
     <ClInclude Include="src\EditorActions.h" />
     <ClInclude Include="src\EditorCamera.h" />
     <ClInclude Include="src\EditorContext.h" />
+    <ClInclude Include="src\EditorInstance.h" />
     <ClInclude Include="src\EditorLayer.h" />
     <ClInclude Include="src\EditorPreferences.h" />
     <ClInclude Include="src\EditorSelfTest.h" />
@@ -116,6 +119,7 @@
     <ClInclude Include="src\Panels\Panel.h" />
     <ClInclude Include="src\Panels\SettingsWindows.h" />
     <ClInclude Include="src\Panels\ViewportPanels.h" />
+    <ClInclude Include="src\Scripting\ExternalEditor.h" />
     <ClInclude Include="src\Scripting\ScriptBuilder.h" />
     <ClInclude Include="src\Scripting\ScriptingSystem.h" />
     <ClInclude Include="src\Scripting\ScriptProject.h" />

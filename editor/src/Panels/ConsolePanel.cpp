@@ -1,5 +1,6 @@
 #include "Panels/ConsolePanel.h"
 #include "EditorContext.h"
+#include "Scripting/ExternalEditor.h"
 #include "UI/EditorUI.h"
 
 #include <imgui/imgui.h>
@@ -49,7 +50,7 @@ void ConsolePanel::clear() {
 	m_lastSequence = Log::getBuffer().getLastSequence();
 }
 
-void ConsolePanel::onImGuiRender(EditorContext& /*context*/) {
+void ConsolePanel::onImGuiRender(EditorContext& context) {
 	// Yeni mesajlar (panel kapalıyken de toplanır: açılınca kaybolmuş olmasın).
 	std::vector<LogEntry> incoming;
 	Log::getBuffer().copySince(m_lastSequence, incoming);
@@ -147,10 +148,20 @@ void ConsolePanel::onImGuiRender(EditorContext& /*context*/) {
 			const std::string first = row.entry.message.substr(0, row.entry.message.find('\n'));
 			const std::string line = std::format("{}  [{}] {}{}", levelIcon(row.entry.level), row.entry.time.substr(0, 8), first,
 				row.count > 1 ? std::format("   ({})", row.count) : std::string());
-			if (ImGui::Selectable(line.c_str(), m_selected == static_cast<size_t>(i)))
+			if (ImGui::Selectable(line.c_str(), m_selected == static_cast<size_t>(i), ImGuiSelectableFlags_AllowDoubleClick))
 				m_selected = static_cast<size_t>(i);
 			ImGui::PopStyleColor();
+			// Derleme hatası gibi kaynak konumu olan mesaj (dosya(satır,sütun): ...): çift tık kodda açar.
+			const std::optional<SourceLocation> location = ExternalEditor::parseLocation(row.entry.message, context.project.getRoot());
+			if (location && context.openScript) {
+				if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+					context.openScript(location->file, location->line, location->column);
+				if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
+					ImGui::SetTooltip("Çift tık: kodda aç (%d. satır)", location->line);
+			}
 			if (ImGui::BeginPopupContextItem("##row")) {
+				if (location && context.openScript && ImGui::MenuItem(ICON_FA_CODE "  Kodda aç"))
+					context.openScript(location->file, location->line, location->column);
 				if (ImGui::MenuItem(ICON_FA_COPY "  Kopyala"))
 					ImGui::SetClipboardText(row.entry.message.c_str());
 				ImGui::EndPopup();

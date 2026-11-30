@@ -9,6 +9,7 @@
 namespace Catalyst::Editor {
 	class ContentBrowserPanel;
 	class SceneViewPanel;
+	class ExternalEditor;
 	class ScriptingSystem;
 
 	// Geliştirme: editörün gerçek kod yollarını (GPU'dan seçme, sürükle-bırakla materyal atama, komutlar ve undo)
@@ -24,15 +25,22 @@ namespace Catalyst::Editor {
 		// scripting: hot reload (roadmap 8.3), workflow'un oluşturduğu projede: Rotator'ın Inspector'daki değeri kod
 		//   değişip yeniden yüklenince korunur, yeni alan varsayılanını alır; derleme hatası Console'a düşer ve eski modül
 		//   yüklü kalır; düzeltilince yeniden yüklenir.
-		enum class Mode : uint8_t { Basic, Workflow, Reopen, Scripting };
+		// ide: Rotator.h'yi seçilen düzenleyicide 7. satırda açtırır ve işin bitmesini bekler (açılan pencereyi test eden
+		//   betik denetler ve kapatır; günlük testlerde çalıştırılmaz: Visual Studio / VS Code penceresi açar).
+		// criteria: roadmap 8 bitti kriteri, şablondan yeni projede: PlayerController yazılır ve derlenir, entity'ye eklenir,
+		//   speed Inspector'dan ayarlanır; kod değişince değer korunur; Play'de WASD ile hareket eder; derleme hatası
+		//   Console'da dosya:satır ile (tıklanınca açılacak konum) görünür; düzeltilince yeniden yüklenir.
+		enum class Mode : uint8_t { Basic, Workflow, Reopen, Scripting, Ide, Criteria };
 		struct Hooks {
 			std::function<bool()> save;
 			std::function<void()> play, stop;
 			const ScriptingSystem* scripting = nullptr;
+			const ExternalEditor* externalEditor = nullptr;
 		};
 		EditorSelfTest(EditorContext& context, SceneViewPanel& sceneView, ContentBrowserPanel& contentBrowser, Mode mode, Hooks hooks)
 			: m_context(context), m_sceneView(sceneView), m_contentBrowser(contentBrowser), m_hooks(std::move(hooks)),
-			m_step(mode == Mode::Workflow ? 200 : mode == Mode::Reopen ? 300 : mode == Mode::Scripting ? 400 : 0) {}
+			m_step(mode == Mode::Workflow ? 200 : mode == Mode::Reopen ? 300 : mode == Mode::Scripting ? 400 : mode == Mode::Ide ? 500
+				: mode == Mode::Criteria ? 600 : 0) {}
 		// Her frame, sahne çizilmeden önce.
 		void update();
 		bool isFinished() const { return m_finished; }
@@ -45,6 +53,8 @@ namespace Catalyst::Editor {
 		float* rotatorField(const char* name);
 		bool waitForScripts(uint32_t reloadsBefore);
 		void writeRotator(const std::string& extra);
+		void writePlayerController(const std::string& extra);
+		float* playerSpeed();
 		Vector3 pointOf(Entity entity) const;
 
 		EditorContext& m_context;
@@ -68,5 +78,7 @@ namespace Catalyst::Editor {
 		std::chrono::steady_clock::time_point m_scriptsStarted{};
 		uint32_t m_reloadsBefore = 0;
 		std::string m_rotatorSource;
+		Vector3 m_startPosition;
+		float m_playSeconds = 0.0f;
 	};
 }

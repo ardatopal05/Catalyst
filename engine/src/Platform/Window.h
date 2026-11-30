@@ -76,6 +76,10 @@ namespace Catalyst {
 		const std::string& getTitle() const { return m_data.title; }
 		void setTitle(const std::string& title);
 
+		// Pencereyi öne getirir (simge durumundaysa açar). Windows yalnızca öndeki sürecin izin verdiği pencereyi öne alır
+		// (ör. Visual Studio'nun başlattığı süreç AllowSetForegroundWindow ile izin verir); yoksa görev çubuğunda yanıp söner.
+		void focus();
+
 		// Başlıkta frame istatistikleri gösterilsin mi?
 		bool isShowingFrameStats() const { return m_showFrameStats; }
 		void setShowFrameStats(bool show);

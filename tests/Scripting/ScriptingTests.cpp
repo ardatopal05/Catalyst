@@ -4,6 +4,8 @@
 #include "Platform/ChildProcess.h"
 #include "Scene/ComponentRegistry.h"
 #include "Scene/SceneHost.h"
+#include "EditorInstance.h"
+#include "Scripting/ExternalEditor.h"
 #include "Scripting/ScriptBuilder.h"
 #include "Scripting/ScriptProject.h"
 #include "Scripting/ScriptRegistry.h"
@@ -12,6 +14,14 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+
+#ifndef WIN32_LEAN_AND_MEAN
+	#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+	#define NOMINMAX
+#endif
+#include <windows.h>
 
 using namespace Catalyst;
 using namespace Catalyst::Editor;
@@ -230,6 +240,11 @@ TEST_SUITE("Scripting") {
 		const std::string solution = readAll(paths.getSolutionFile());
 		CHECK(solution.find("\"GameModule\", \"GameModule.vcxproj\"") != std::string::npos);
 		CHECK(paths.getSolutionFile().filename() == "Oyunum.sln");
+		// F5: editörü bu projeyle başlatır (her konfigürasyon kendi editörünü).
+		const std::string user = readAll(std::filesystem::path(paths.getProjectFile()) += ".user");
+		CHECK(user.find("<LocalDebuggerCommand>C:\\Motor\\bin\\Debug\\editor\\CatalystEditor.exe</LocalDebuggerCommand>") != std::string::npos);
+		CHECK(user.find("C:\\Motor\\bin\\Release\\editor\\CatalystEditor.exe") != std::string::npos);
+		CHECK(user.find("--project &quot;") != std::string::npos);
 
 		// Aynı girdiyle ikinci kez: hiçbir dosya yeniden yazılmaz. Yeni script: proje değişir.
 		REQUIRE(ScriptProject::generate(paths, scripts, &changed));
@@ -237,6 +252,43 @@ TEST_SUITE("Scripting") {
 		std::ofstream(assets / "Scripts" / "Camera2.h") << "#pragma once\n";
 		REQUIRE(ScriptProject::generate(paths, ScriptProject::collectScripts(assets), &changed));
 		CHECK(changed);
+	}
+
+	TEST_CASE("Konsol mesajındaki kaynak konumu (çift tıkla kodda açma)") {
+		const std::filesystem::path base = "C:\\Oyun";
+		const auto relative = ExternalEditor::parseLocation("Assets\\Scripts\\Player.h(12,9): error C2065: 'hiz': tanımsız", base);
+		REQUIRE(relative.has_value());
+		CHECK(relative->file == std::filesystem::path("C:\\Oyun\\Assets\\Scripts\\Player.h"));
+		CHECK(relative->line == 12);
+		CHECK(relative->column == 9);
+		const auto absolute = ExternalEditor::parseLocation("D:\\Başka\\Enemy.h(3): warning CHT100: kaydedilemiyor", base);
+		REQUIRE(absolute.has_value());
+		CHECK(absolute->file == std::filesystem::path(u8"D:\\Başka\\Enemy.h"));
+		CHECK(absolute->line == 3);
+		CHECK(absolute->column == 0);
+		CHECK_FALSE(ExternalEditor::parseLocation("Script'ler derlendi (2.4 sn).", base).has_value());
+		CHECK_FALSE(ExternalEditor::parseLocation("Proje açıldı: Oyun (C:\\Oyun)", base).has_value());
+		CHECK_FALSE(ExternalEditor::parseLocation("error LNK2019: çözümlenmemiş dış sembol", base).has_value());
+
+		CHECK(ExternalEditor::fromString(ExternalEditor::toString(ExternalEditorKind::VisualStudioCode)) == ExternalEditorKind::VisualStudioCode);
+		CHECK_FALSE(ExternalEditor::fromString("Notepad").has_value());
+	}
+
+	TEST_CASE("Visual Studio'da F5: projeyle açık editör bulunur ve ona oynat isteği gider") {
+		TempDirectory temp("CatalystEditorInstanceTest");
+		CHECK(EditorInstance::findRunning(temp.path) == 0);	// açık editör yok
+		CHECK_FALSE(EditorInstance::requestPlay(temp.path));
+		{
+			EditorInstance instance(temp.path);
+			CHECK(EditorInstance::findRunning(temp.path) == static_cast<uint32_t>(GetCurrentProcessId()));
+			CHECK(EditorInstance::findRunning(temp.path / "." ) != 0);	// aynı klasörün farklı yazımı
+			CHECK(EditorInstance::findRunning(temp.path / "Baska") == 0);
+			CHECK_FALSE(instance.takePlayRequest());
+			CHECK(EditorInstance::requestPlay(temp.path));
+			CHECK(instance.takePlayRequest());
+			CHECK_FALSE(instance.takePlayRequest());	// istek başına bir kez
+		}
+		CHECK(EditorInstance::findRunning(temp.path) == 0);	// editör kapanınca adres kalkar
 	}
 
 	TEST_CASE("yeni script'in sınıf adı ve şablonu") {

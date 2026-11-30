@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace Catalyst {
@@ -27,6 +28,13 @@ namespace Catalyst::Editor {
 	// modül yüklü kalır. Visual Studio'dan derlenen modül de (DLL değişince) aynı şekilde yüklenir.
 	class ScriptingSystem {
 	public:
+		// Editörün köşesinde kısa süre görünen not (kaydedildi, derlendi, başarısız).
+		struct Notification {
+			enum class Kind : uint8_t { Info, Success, Error };
+			Kind kind = Kind::Info;
+			std::string text;
+		};
+
 		enum class Status : uint8_t {
 			NoScripts,		// projede script yok
 			Ready,			// modül güncel ve yüklü
@@ -50,6 +58,13 @@ namespace Catalyst::Editor {
 
 		// "Script'leri derle": değişiklik olmasa da derler.
 		void requestCompile() { m_compileRequested = true; }
+		// IDE'de açmadan önce: proje dosyaları (çözüm, F5 ayarları) güncel olsun (projede script olmasa da).
+		bool ensureProjectFiles();
+		// Play'den hemen önce (Visual Studio'da F5): derleme sürüyorsa false (beklenir); en yeni modül yüklü değilse şimdi
+		// yükler (Edit modunda) ve true. Böylece oyun, Visual Studio'nun az önce derlediği kodla başlar.
+		bool prepareForPlay(Scene& editScene);
+		// Son çağrıdan beri biriken notlar.
+		std::vector<Notification> takeNotifications() { return std::exchange(m_notifications, {}); }
 
 		Status getStatus() const;
 		bool isCompiling() const { return m_builder.isRunning() || m_compileRequested; }
@@ -66,6 +81,10 @@ namespace Catalyst::Editor {
 		std::vector<std::filesystem::path> collectScripts() const;
 		bool isProjectScript(const std::filesystem::path& path) const;
 		bool isModuleFresh(const std::vector<std::filesystem::path>& scripts) const;
+		// Editörün ve Visual Studio'nun çıktılarından en yeni olanı (yoksa boş).
+		std::filesystem::path getNewestLibrary() const;
+		bool isNewerLibraryAvailable() const;
+		void notify(Notification::Kind kind, std::string text) { m_notifications.push_back({ kind, std::move(text) }); }
 		void startBuild();
 		void onBuildFinished(const ScriptBuilder::Result& result);
 		void checkExternalBuild();
@@ -85,6 +104,10 @@ namespace Catalyst::Editor {
 		uint32_t m_reloadCount = 0;
 		double m_lastCompileSeconds = 0.0;
 		bool m_unavailableReported = false;
+		bool m_canReload = true;					// son update'te Edit modunda mıydı
+		bool m_ownBuildFinished = false;			// bekleyen yükleme editörün kendi derlemesinden mi
+		std::vector<std::string> m_changedScripts;	// derlemeyi tetikleyen dosyalar (not için)
+		std::vector<Notification> m_notifications;
 
 		// Dışarıda (Visual Studio'dan) derlenen DLL: değiştiği görülen zaman ve o zamandan beri sabit mi.
 		std::chrono::steady_clock::time_point m_lastExternalCheck{};

@@ -23,7 +23,9 @@ namespace Catalyst::Editor {
 
 		std::filesystem::path getProjectFile() const { return buildDirectory / "GameModule.vcxproj"; }
 		std::filesystem::path getSolutionFile() const;
+		// Editörün derlediği modül ve Visual Studio'nun içinden derlenen (ayrı klasörde: iki derleme aynı anda çalışabilir).
 		std::filesystem::path getOutputLibrary() const { return buildDirectory / "bin" / configuration / "GameModule.dll"; }
+		std::filesystem::path getVisualStudioOutputLibrary() const { return buildDirectory / "bin" / (configuration + "-VS") / "GameModule.dll"; }
 		std::filesystem::path getShadowDirectory() const { return buildDirectory / "Loaded"; }
 	};
 

@@ -1,5 +1,6 @@
 #include "Panels/SettingsWindows.h"
 #include "EditorContext.h"
+#include "Scripting/ExternalEditor.h"
 #include "UI/EditorUI.h"
 
 #include <imgui/imgui.h>
@@ -87,6 +88,19 @@ void PreferencesWindow::onImGuiRender(EditorContext& /*context*/) {
 		if (ImGui::Checkbox("##clearOnPlay", &m_clearConsoleOnPlay)) {
 			m_preferences.clearConsoleOnPlay = m_clearConsoleOnPlay;
 			changed = true;
+		}
+		Gui::property("Script düzenleyici", "Script'e çift tıklayınca ve Konsol'daki derleme hatasına çift tıklayınca açılan program.");
+		const ExternalEditorKind current = ExternalEditor::fromString(m_preferences.externalEditor).value_or(ExternalEditor::getDefault());
+		if (ImGui::BeginCombo("##externalEditor", ExternalEditor::getName(current))) {
+			for (const ExternalEditorKind kind : { ExternalEditorKind::VisualStudio, ExternalEditorKind::VisualStudioCode, ExternalEditorKind::System }) {
+				const bool available = ExternalEditor::find(kind).has_value();
+				const std::string label = std::string(ExternalEditor::getName(kind)) + (available ? "" : "  (bulunamadı)");
+				if (ImGui::Selectable(label.c_str(), kind == current, available ? 0 : ImGuiSelectableFlags_Disabled)) {
+					m_preferences.externalEditor = std::string(ExternalEditor::toString(kind));
+					changed = true;
+				}
+			}
+			ImGui::EndCombo();
 		}
 		Gui::endProperties();
 	}

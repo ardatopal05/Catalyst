@@ -20,6 +20,9 @@ namespace Catalyst::Editor {
 	struct EditorPreferences {
 		float uiScale = 1.0f;				// arayüz ölçeği (yazı tipi + boşluklar); editör yeniden açılınca uygulanır
 		bool clearConsoleOnPlay = true;
+		// Script'lerin açıldığı program (Scripting/ExternalEditor: "VisualStudio", "VisualStudioCode", "System"). Boşsa
+		// kurulu olan ilki.
+		std::string externalEditor;
 		std::vector<RecentProject> recentProjects;
 
 		static std::filesystem::path getDirectory();
