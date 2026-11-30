@@ -72,6 +72,7 @@
     <ClInclude Include="include\Catalyst\Asset.h" />
     <ClInclude Include="include\Catalyst\Debug.h" />
     <ClInclude Include="include\Catalyst\Export.h" />
+    <ClInclude Include="include\Catalyst\GamepadCodes.h" />
     <ClInclude Include="include\Catalyst\Input.h" />
     <ClInclude Include="include\Catalyst\KeyCodes.h" />
     <ClInclude Include="include\Catalyst\Math\Color.h" />
@@ -109,6 +110,9 @@
     <ClInclude Include="src\Core\CrashHandler.h" />
     <ClInclude Include="src\Core\FileSystem\FileSystem.h" />
     <ClInclude Include="src\Core\Handle.h" />
+    <ClInclude Include="src\Core\Input\GameInput.h" />
+    <ClInclude Include="src\Core\Input\InputActions.h" />
+    <ClInclude Include="src\Core\Input\InputNames.h" />
     <ClInclude Include="src\Core\Input\InputState.h" />
     <ClInclude Include="src\Core\JobSystem.h" />
     <ClInclude Include="src\Core\Layer.h" />
@@ -412,6 +416,8 @@
     <ClCompile Include="src\Core\Debug.cpp" />
     <ClCompile Include="src\Core\FileSystem\FileSystem.cpp" />
     <ClCompile Include="src\Core\Input\Input.cpp" />
+    <ClCompile Include="src\Core\Input\InputActions.cpp" />
+    <ClCompile Include="src\Core\Input\InputNames.cpp" />
     <ClCompile Include="src\Core\Input\InputState.cpp" />
     <ClCompile Include="src\Core\JobSystem.cpp" />
     <ClCompile Include="src\Core\LayerStack.cpp" />

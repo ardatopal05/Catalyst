@@ -1,5 +1,6 @@
 #include "Platform/Window.h"
 #include "Core/Assert.h"
+#include "Core/Input/InputState.h"
 #include "Core/Log/EngineLog.h"
 #include "Core/Profiler.h"
 #include "Events/ApplicationEvent.h"
@@ -219,6 +220,31 @@ void Window::waitEvents() {
 void Window::setTitle(const std::string& title) {
 	m_data.title = title;
 	refreshTitle();
+}
+
+void Window::pollGamepads(InputState& input) const {
+	// GLFW'nin gamepad eşlemesi (SDL_GameControllerDB) olan cihazlar: Xbox, PlayStation, Switch Pro vb. aynı düzende.
+	for (int index = 0; index < InputState::MaxGamepads; ++index) {
+		if (input.isGamepadSimulated(index))
+			continue;
+		const int joystick = GLFW_JOYSTICK_1 + index;
+		GLFWgamepadstate state;
+		if (!glfwJoystickIsGamepad(joystick) || !glfwGetGamepadState(joystick, &state)) {
+			input.setGamepad(index, false);
+			continue;
+		}
+		InputState::GamepadButtons buttons{};
+		for (size_t button = 0; button < buttons.size(); ++button)
+			buttons[button] = state.buttons[button] == GLFW_PRESS;
+		InputState::GamepadAxes axes{};
+		axes[GamepadAxis::LeftX] = state.axes[GLFW_GAMEPAD_AXIS_LEFT_X];
+		axes[GamepadAxis::LeftY] = -state.axes[GLFW_GAMEPAD_AXIS_LEFT_Y];	// GLFW'de aşağı pozitif; bizde yukarı
+		axes[GamepadAxis::RightX] = state.axes[GLFW_GAMEPAD_AXIS_RIGHT_X];
+		axes[GamepadAxis::RightY] = -state.axes[GLFW_GAMEPAD_AXIS_RIGHT_Y];
+		axes[GamepadAxis::LeftTrigger] = (state.axes[GLFW_GAMEPAD_AXIS_LEFT_TRIGGER] + 1.0f) * 0.5f;	// -1..1 -> 0..1
+		axes[GamepadAxis::RightTrigger] = (state.axes[GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER] + 1.0f) * 0.5f;
+		input.setGamepad(index, true, buttons, axes);
+	}
 }
 
 void Window::focus() {

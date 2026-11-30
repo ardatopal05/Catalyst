@@ -1,23 +1,44 @@
 #include "Panels/SettingsWindows.h"
 #include "EditorContext.h"
+#include "Core/Input/InputActions.h"
+#include "Core/Input/InputNames.h"
+#include "Core/Input/InputState.h"
 #include "Scripting/ExternalEditor.h"
 #include "UI/EditorUI.h"
 
 #include <imgui/imgui.h>
 
 #include <algorithm>
+#include <format>
 
 using namespace Catalyst;
 using namespace Catalyst::Editor;
 
 void ProjectSettingsWindow::onImGuiRender(EditorContext& context) {
-	if (!open)
+	if (!open) {
+		m_listenBinding = SIZE_MAX;
 		return;
-	ImGui::SetNextWindowSize(ImVec2(520.0f, 320.0f), ImGuiCond_FirstUseEver);
+	}
+	ImGui::SetNextWindowSize(ImVec2(760.0f, 480.0f), ImGuiCond_FirstUseEver);
 	if (!ImGui::Begin(getTitle(), &open)) {
 		ImGui::End();
 		return;
 	}
+	if (ImGui::BeginTabBar("##projectSettings")) {
+		if (ImGui::BeginTabItem(ICON_FA_GEAR "  Genel")) {
+			drawGeneral(context);
+			ImGui::EndTabItem();
+		}
+		if (ImGui::BeginTabItem(ICON_FA_GAMEPAD "  Girdi")) {
+			drawInput(context);
+			ImGui::EndTabItem();
+		}
+		ImGui::EndTabBar();
+	}
+	ImGui::End();
+}
+
+void ProjectSettingsWindow::drawGeneral(EditorContext& context) {
 	Project& project = context.project;
 	ProjectSettings& settings = project.getSettings();
 	if (!ImGui::IsAnyItemActive())
@@ -60,13 +81,245 @@ void ProjectSettingsWindow::onImGuiRender(EditorContext& context) {
 		Gui::endProperties();
 	}
 	ImGui::SeparatorText("Sonraki fazlarda");
-	ImGui::TextDisabled("Input eşlemeleri ve fizik katmanları (Faz 9), build ayarları (Faz 12).");
+	ImGui::TextDisabled("Fizik katmanları (Faz 9), build ayarları (Faz 12).");
 	if (changed) {
 		std::string error;
 		if (!project.save(&error))
 			CATALYST_ERROR("Proje kaydedilemedi: {0}", error);
 	}
-	ImGui::End();
+}
+
+bool ProjectSettingsWindow::keyPicker(const char* id, KeyCode& key, size_t binding, size_t slot, float width) {
+	ImGui::PushID(id);
+	bool changed = false;
+	const bool listening = m_listenBinding == binding && m_listenSlot == slot;
+	const std::string name(InputNames::key(key));
+	const std::string label = listening ? std::string(ICON_FA_KEYBOARD "  Bir tuşa basın...") : (name.empty() ? std::string("(yok)") : name);
+	if (ImGui::Button(label.c_str(), ImVec2(listening ? 0.0f : width, 0.0f))) {
+		m_listenBinding = listening ? SIZE_MAX : binding;
+		m_listenSlot = slot;
+	}
+	if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+		ImGui::SetTooltip("Tıklayın, sonra atanacak tuşa basın (Escape: iptal).");
+	if (listening) {
+		const InputState& input = InputState::getGlobal();
+		if (input.isKeyDown(Key::Escape)) {
+			m_listenBinding = SIZE_MAX;
+		}
+		else {
+			for (const KeyCode candidate : InputNames::allKeys()) {
+				if (input.isKeyDown(candidate)) {
+					key = candidate;
+					m_listenBinding = SIZE_MAX;
+					changed = true;
+					break;
+				}
+			}
+		}
+	}
+	ImGui::PopID();
+	return changed;
+}
+
+namespace {
+	const char* bindingLabel(InputBinding::Kind kind) {
+		switch (kind) {
+		case InputBinding::Kind::Key: return ICON_FA_KEYBOARD "  Tuş";
+		case InputBinding::Kind::MouseButton: return ICON_FA_COMPUTER_MOUSE "  Fare tuşu";
+		case InputBinding::Kind::GamepadButton: return ICON_FA_GAMEPAD "  Gamepad tuşu";
+		case InputBinding::Kind::GamepadAxis: return ICON_FA_GAMEPAD "  Gamepad ekseni";
+		case InputBinding::Kind::Keys: return ICON_FA_KEYBOARD "  Tuşlar";
+		case InputBinding::Kind::GamepadStick: return ICON_FA_GAMEPAD "  Gamepad çubuğu";
+		case InputBinding::Kind::MouseDelta: return ICON_FA_COMPUTER_MOUSE "  Fare hareketi";
+		}
+		return "";
+	}
+
+	template<typename Names>
+	bool nameCombo(const char* id, uint16_t& code, size_t count, Names&& names) {
+		bool changed = false;
+		ImGui::SetNextItemWidth(150.0f);
+		if (ImGui::BeginCombo(id, std::string(names(code)).c_str())) {
+			for (uint16_t value = 0; value < count; ++value) {
+				if (ImGui::Selectable(std::string(names(value)).c_str(), value == code)) {
+					code = value;
+					changed = true;
+				}
+			}
+			ImGui::EndCombo();
+		}
+		return changed;
+	}
+}
+
+void ProjectSettingsWindow::drawInput(EditorContext& context) {
+	// Düzenlenen kopya; her değişiklik hemen uygulanır (Play'deki oyun da görür) ve ProjectSettings/Input.yaml'a yazılır.
+	std::vector<InputAction> actions = InputActions::get();
+	bool changed = false;
+	ImGui::TextDisabled("Oyun kodu: Input::isActionDown(\"Jump\"), Input::getActionVector(\"Move\")");
+
+	// Sol: action'lar
+	ImGui::BeginChild("##actions", ImVec2(200.0f, 0.0f), ImGuiChildFlags_Borders);
+	for (size_t i = 0; i < actions.size(); ++i) {
+		const char* icon = actions[i].type == InputActionType::Vector2 ? ICON_FA_ARROWS_UP_DOWN_LEFT_RIGHT
+			: actions[i].type == InputActionType::Axis ? ICON_FA_ARROWS_LEFT_RIGHT : ICON_FA_CIRCLE_DOT;
+		if (ImGui::Selectable(std::format("{}  {}##{}", icon, actions[i].name, i).c_str(), m_selectedAction == i)) {
+			m_selectedAction = i;
+			m_listenBinding = SIZE_MAX;
+		}
+	}
+	ImGui::Spacing();
+	if (ImGui::Button(ICON_FA_PLUS "  Action ekle")) {
+		std::string name = "YeniAction";
+		for (int n = 2; std::any_of(actions.begin(), actions.end(), [&](const InputAction& a) { return a.name == name; }); ++n)
+			name = "YeniAction" + std::to_string(n);
+		actions.push_back({ name, InputActionType::Button, {}, 0.2f });
+		m_selectedAction = actions.size() - 1;
+		changed = true;
+	}
+	if (ImGui::Button(ICON_FA_ROTATE_LEFT "  Varsayılanlar")) {
+		actions = InputActions::getDefaults();
+		m_selectedAction = 0;
+		changed = true;
+	}
+	if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+		ImGui::SetTooltip("Move, Look, Jump, Fire, Sprint (yaptığınız değişiklikler silinir).");
+	ImGui::EndChild();
+	ImGui::SameLine();
+
+	// Sağ: seçili action
+	ImGui::BeginChild("##action", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders);
+	if (m_selectedAction < actions.size()) {
+		InputAction& action = actions[m_selectedAction];
+		if (!ImGui::IsAnyItemActive())
+			m_actionNameBuffer = action.name;
+		if (Gui::beginProperties("##actionProperties")) {
+			Gui::property("Ad", "Oyun kodu action'ı bu adla sorgular.");
+			Gui::inputText("##actionName", m_actionNameBuffer);
+			if (ImGui::IsItemDeactivatedAfterEdit() && !m_actionNameBuffer.empty() && m_actionNameBuffer != action.name
+				&& std::none_of(actions.begin(), actions.end(), [&](const InputAction& a) { return a.name == m_actionNameBuffer; })) {
+				action.name = m_actionNameBuffer;
+				changed = true;
+			}
+			Gui::property("Tür", "Button: basılı mı (Jump). Axis: tek eksen -1..1. Vector2: iki eksen (Move, Look).");
+			const char* types[] = { "Button", "Axis", "Vector2" };
+			int type = static_cast<int>(action.type);
+			if (ImGui::Combo("##type", &type, types, IM_ARRAYSIZE(types))) {
+				action.type = static_cast<InputActionType>(type);
+				changed = true;
+			}
+			Gui::property("Ölü bölge", "Çubuk ve eksenlerde bundan küçük sapma yok sayılır.");
+			changed |= ImGui::SliderFloat("##deadZone", &action.deadZone, 0.0f, 0.9f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+			Gui::endProperties();
+		}
+
+		ImGui::SeparatorText("Bağlamalar");
+		size_t remove = SIZE_MAX;
+		for (size_t b = 0; b < action.bindings.size(); ++b) {
+			InputBinding& binding = action.bindings[b];
+			ImGui::PushID(static_cast<int>(b));
+			ImGui::AlignTextToFramePadding();
+			ImGui::TextUnformatted(bindingLabel(binding.kind));
+			ImGui::SameLine(150.0f);
+			switch (binding.kind) {
+			case InputBinding::Kind::Key:
+				changed |= keyPicker("##key", binding.code, b, 0);
+				break;
+			case InputBinding::Kind::Keys: {
+				const bool vector = action.type == InputActionType::Vector2;
+				const char* parts[] = { vector ? "yukarı" : "negatif", vector ? "aşağı" : "pozitif", "sol", "sağ" };
+				for (size_t k = 0; k < (vector ? 4u : 2u); ++k) {
+					if (k > 0)
+						ImGui::SameLine();
+					changed |= keyPicker(parts[k], binding.keys[k], b, k, 52.0f);
+					if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort) && !(m_listenBinding == b && m_listenSlot == k))
+						ImGui::SetTooltip("%s", parts[k]);
+				}
+				break;
+			}
+			case InputBinding::Kind::MouseButton:
+				changed |= nameCombo("##mouse", binding.code, Mouse::ButtonCount, [](uint16_t value) { return InputNames::mouseButton(value); });
+				break;
+			case InputBinding::Kind::GamepadButton:
+				changed |= nameCombo("##button", binding.code, GamepadButton::Count,
+					[](uint16_t value) { return InputNames::gamepadButton(static_cast<GamepadButtonCode>(value)); });
+				break;
+			case InputBinding::Kind::GamepadAxis:
+				changed |= nameCombo("##axis", binding.code, GamepadAxis::Count,
+					[](uint16_t value) { return InputNames::gamepadAxis(static_cast<GamepadAxisCode>(value)); });
+				break;
+			case InputBinding::Kind::GamepadStick:
+				changed |= nameCombo("##stick", binding.code, 2, [](uint16_t value) { return std::string_view(value == 1 ? "Sağ" : "Sol"); });
+				break;
+			case InputBinding::Kind::MouseDelta:
+				ImGui::TextDisabled("frame başına piksel");
+				break;
+			}
+			if (binding.kind != InputBinding::Kind::Key && binding.kind != InputBinding::Kind::MouseButton && binding.kind != InputBinding::Kind::GamepadButton) {
+				ImGui::SameLine();
+				ImGui::SetNextItemWidth(70.0f);
+				changed |= ImGui::DragFloat("##scale", &binding.scale, 0.01f, -10.0f, 10.0f, "x%.2f");
+				if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+					ImGui::SetTooltip("Çarpan (-1: ters çevir; fare hareketinde hassasiyet).");
+			}
+			ImGui::SameLine();
+			if (ImGui::SmallButton(ICON_FA_TRASH))
+				remove = b;
+			ImGui::PopID();
+		}
+		if (remove < action.bindings.size()) {
+			action.bindings.erase(action.bindings.begin() + static_cast<std::ptrdiff_t>(remove));
+			m_listenBinding = SIZE_MAX;
+			changed = true;
+		}
+		if (ImGui::Button(ICON_FA_PLUS "  Bağlama ekle"))
+			ImGui::OpenPopup("##addBinding");
+		if (ImGui::BeginPopup("##addBinding")) {
+			using Kind = InputBinding::Kind;
+			const auto add = [&](InputBinding binding) {
+				action.bindings.push_back(binding);
+				changed = true;
+			};
+			if (ImGui::MenuItem(bindingLabel(Kind::Key)))
+				add({ Kind::Key, Key::Space, {}, 1.0f });
+			if (ImGui::MenuItem(action.type == InputActionType::Vector2 ? ICON_FA_KEYBOARD "  Tuşlar (WASD gibi)" : ICON_FA_KEYBOARD "  İki tuş (negatif / pozitif)"))
+				add({ Kind::Keys, 0, { Key::W, Key::S, Key::A, Key::D }, 1.0f });
+			if (ImGui::MenuItem(bindingLabel(Kind::MouseButton)))
+				add({ Kind::MouseButton, Mouse::ButtonLeft, {}, 1.0f });
+			if (ImGui::MenuItem(bindingLabel(Kind::MouseDelta)))
+				add({ Kind::MouseDelta, 0, {}, 0.1f });
+			if (ImGui::MenuItem(bindingLabel(Kind::GamepadButton)))
+				add({ Kind::GamepadButton, GamepadButton::A, {}, 1.0f });
+			if (ImGui::MenuItem(bindingLabel(Kind::GamepadAxis)))
+				add({ Kind::GamepadAxis, GamepadAxis::LeftX, {}, 1.0f });
+			if (ImGui::MenuItem(bindingLabel(Kind::GamepadStick)))
+				add({ Kind::GamepadStick, 0, {}, 1.0f });
+			ImGui::EndPopup();
+		}
+
+		ImGui::Spacing();
+		ImGui::Separator();
+		if (ImGui::Button(ICON_FA_TRASH "  Action'ı sil")) {
+			actions.erase(actions.begin() + static_cast<std::ptrdiff_t>(m_selectedAction));
+			m_selectedAction = actions.empty() ? 0 : std::min(m_selectedAction, actions.size() - 1);
+			m_listenBinding = SIZE_MAX;
+			changed = true;
+		}
+		// Bağlı gamepad'ler (deneme kolaylığı)
+		ImGui::SameLine();
+		int connected = 0;
+		for (int index = 0; index < InputState::MaxGamepads; ++index)
+			connected += InputState::getGlobal().isGamepadConnected(index) ? 1 : 0;
+		ImGui::TextDisabled("%s  %d gamepad bağlı", ICON_FA_GAMEPAD, connected);
+	}
+	ImGui::EndChild();
+
+	if (changed) {
+		InputActions::set(std::move(actions));
+		std::string error;
+		if (!InputActions::save(context.project.getRoot() / InputActions::SettingsFile, &error))
+			CATALYST_ERROR("Girdi ayarları kaydedilemedi: {0}", error);
+	}
 }
 
 void PreferencesWindow::onImGuiRender(EditorContext& /*context*/) {

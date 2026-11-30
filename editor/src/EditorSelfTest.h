@@ -30,7 +30,9 @@ namespace Catalyst::Editor {
 		// criteria: roadmap 8 bitti kriteri, şablondan yeni projede: PlayerController yazılır ve derlenir, entity'ye eklenir,
 		//   speed Inspector'dan ayarlanır; kod değişince değer korunur; Play'de WASD ile hareket eder; derleme hatası
 		//   Console'da dosya:satır ile (tıklanınca açılacak konum) görünür; düzeltilince yeniden yüklenir.
-		enum class Mode : uint8_t { Basic, Workflow, Reopen, Scripting, Ide, Criteria };
+		// input: roadmap 9.2, şablondan yeni projede: bir script action'ları (Move, Jump, Fire) okur; klavye ve simüle edilen
+		//   gamepad action'ları tetikler; Oyun görünümü odakta değilken oyun girdi görmez.
+		enum class Mode : uint8_t { Basic, Workflow, Reopen, Scripting, Ide, Criteria, Input };
 		struct Hooks {
 			std::function<bool()> save;
 			std::function<void()> play, stop;
@@ -40,7 +42,7 @@ namespace Catalyst::Editor {
 		EditorSelfTest(EditorContext& context, SceneViewPanel& sceneView, ContentBrowserPanel& contentBrowser, Mode mode, Hooks hooks)
 			: m_context(context), m_sceneView(sceneView), m_contentBrowser(contentBrowser), m_hooks(std::move(hooks)),
 			m_step(mode == Mode::Workflow ? 200 : mode == Mode::Reopen ? 300 : mode == Mode::Scripting ? 400 : mode == Mode::Ide ? 500
-				: mode == Mode::Criteria ? 600 : 0) {}
+				: mode == Mode::Criteria ? 600 : mode == Mode::Input ? 700 : 0) {}
 		// Her frame, sahne çizilmeden önce.
 		void update();
 		bool isFinished() const { return m_finished; }
@@ -55,6 +57,8 @@ namespace Catalyst::Editor {
 		void writeRotator(const std::string& extra);
 		void writePlayerController(const std::string& extra);
 		float* playerSpeed();
+		// Çalışan sahnedeki bir Behaviour alanı (reflection'la).
+		void* runtimeField(UUID entity, std::string_view type, std::string_view field);
 		Vector3 pointOf(Entity entity) const;
 
 		EditorContext& m_context;

@@ -13,6 +13,7 @@ struct GLFWwindow;
 struct GLFWcursor;
 
 namespace Catalyst {
+	class InputState;
 
 	enum class CursorMode {
 		Normal,	// görünür, serbest
@@ -75,6 +76,9 @@ namespace Catalyst {
 		// setTitle istatistikleri silmez.
 		const std::string& getTitle() const { return m_data.title; }
 		void setTitle(const std::string& title);
+
+		// Bağlı gamepad'leri yoklar ve input'a yazar (her frame, olaylardan sonra).
+		void pollGamepads(InputState& input) const;
 
 		// Pencereyi öne getirir (simge durumundaysa açar). Windows yalnızca öndeki sürecin izin verdiği pencereyi öne alır
 		// (ör. Visual Studio'nun başlattığı süreç AllowSetForegroundWindow ile izin verir); yoksa görev çubuğunda yanıp söner.

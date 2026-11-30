@@ -387,6 +387,18 @@
     <ClInclude Include="src\Scripting\ScriptRegistry.h">
       <Filter>src\Scripting</Filter>
     </ClInclude>
+    <ClInclude Include="src\Core\Input\InputActions.h">
+      <Filter>src\Core\Input</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Core\Input\InputNames.h">
+      <Filter>src\Core\Input</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Core\Input\GameInput.h">
+      <Filter>src\Core\Input</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Catalyst\GamepadCodes.h">
+      <Filter>include\Catalyst</Filter>
+    </ClInclude>
     <ClCompile Include="src\Asset\AssetHandles.cpp">
       <Filter>src\Asset</Filter>
     </ClCompile>
@@ -722,6 +734,12 @@
     </ClCompile>
     <ClCompile Include="src\Scripting\ScriptRegistry.cpp">
       <Filter>src\Scripting</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Core\Input\InputActions.cpp">
+      <Filter>src\Core\Input</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Core\Input\InputNames.cpp">
+      <Filter>src\Core\Input</Filter>
     </ClCompile>
     <None Include="..\build\Catalyst.Common.props">
       <Filter>build</Filter>

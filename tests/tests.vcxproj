@@ -72,6 +72,7 @@
     <ClCompile Include="..\editor\src\Scripting\ScriptBuilder.cpp" />
     <ClCompile Include="..\editor\src\Scripting\ScriptProject.cpp" />
     <ClCompile Include="Core\DllBoundaryTests.cpp" />
+    <ClCompile Include="Core\InputActionTests.cpp" />
     <ClCompile Include="Editor\EditorCommandTests.cpp" />
     <ClCompile Include="main.cpp" />
     <ClCompile Include="Asset\AssetRegistryTests.cpp" />

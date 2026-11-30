@@ -178,5 +178,8 @@
     <ClCompile Include="..\editor\src\EditorInstance.cpp">
       <Filter>..\editor\src</Filter>
     </ClCompile>
+    <ClCompile Include="Core\InputActionTests.cpp">
+      <Filter>Core</Filter>
+    </ClCompile>
   </ItemGroup>
 </Project>

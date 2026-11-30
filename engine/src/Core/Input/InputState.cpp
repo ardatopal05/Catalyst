@@ -44,6 +44,20 @@ void InputState::onEvent(const Event& event) {
 	}
 }
 
+void InputState::setGamepad(int index, bool connected, const GamepadButtons& buttons, const GamepadAxes& axes) {
+	if (!isValidGamepad(index))
+		return;
+	Gamepad& gamepad = m_gamepads[static_cast<size_t>(index)];
+	std::bitset<GamepadButton::Count> held;
+	for (size_t button = 0; button < buttons.size(); ++button)
+		held.set(button, connected && buttons[button]);
+	gamepad.pressedThisFrame = held & ~gamepad.held;
+	gamepad.releasedThisFrame = gamepad.held & ~held;
+	gamepad.held = held;
+	gamepad.axes = connected ? axes : GamepadAxes{};
+	gamepad.connected = connected;
+}
+
 void InputState::releaseAll() {
 	m_keysHeld.reset();
 	m_buttonsHeld.reset();

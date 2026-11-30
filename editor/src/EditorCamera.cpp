@@ -1,4 +1,5 @@
 #include "EditorCamera.h"
+#include "Core/Input/InputState.h"
 
 #include <imgui/imgui.h>
 
@@ -59,27 +60,29 @@ void EditorCamera::setMode(Mode mode) {
 }
 
 bool EditorCamera::update(float deltaTime, bool hovered) {
-	const bool alt = Input::isKeyHeld(Key::LeftAlt) || Input::isKeyHeld(Key::RightAlt);
+	// Editörün kendi girdisi (ham): oyunun girdisi (Input::) yalnızca Play'de Oyun görünümüne yönlendirilir.
+	const InputState& input = InputState::getGlobal();
+	const bool alt = input.isKeyHeld(Key::LeftAlt) || input.isKeyHeld(Key::RightAlt);
 	// Bir hareket ancak fare görünümün üstündeyken başlar; başladıysa tuş bırakılana kadar sürer.
 	if (m_mode == Mode::None && hovered) {
-		if (Input::isMouseButtonDown(Mouse::ButtonRight))
+		if (input.isMouseButtonDown(Mouse::ButtonRight))
 			setMode(Mode::Fly);
-		else if (alt && Input::isMouseButtonDown(Mouse::ButtonLeft))
+		else if (alt && input.isMouseButtonDown(Mouse::ButtonLeft))
 			setMode(Mode::Orbit);
-		else if (Input::isMouseButtonDown(Mouse::ButtonMiddle))
+		else if (input.isMouseButtonDown(Mouse::ButtonMiddle))
 			setMode(Mode::Pan);
 	}
-	if ((m_mode == Mode::Fly && !Input::isMouseButtonHeld(Mouse::ButtonRight))
-		|| (m_mode == Mode::Orbit && !Input::isMouseButtonHeld(Mouse::ButtonLeft))
-		|| (m_mode == Mode::Pan && !Input::isMouseButtonHeld(Mouse::ButtonMiddle)))
+	if ((m_mode == Mode::Fly && !input.isMouseButtonHeld(Mouse::ButtonRight))
+		|| (m_mode == Mode::Orbit && !input.isMouseButtonHeld(Mouse::ButtonLeft))
+		|| (m_mode == Mode::Pan && !input.isMouseButtonHeld(Mouse::ButtonMiddle)))
 		setMode(Mode::None);
 
-	Vector2 mouse = Input::getMouseMovement();
+	Vector2 mouse(input.getMouseDelta().x, input.getMouseDelta().y);
 	if (m_skipFrames > 0) {
 		--m_skipFrames;
 		mouse = Vector2(0.0f, 0.0f);
 	}
-	const Vector2 scroll = Input::getMouseScroll();
+	const Vector2 scroll(input.getMouseScroll().x, input.getMouseScroll().y);
 	bool moved = false;
 
 	switch (m_mode) {
@@ -94,14 +97,14 @@ bool EditorCamera::update(float deltaTime, bool hovered) {
 		if (scroll.y != 0.0f)
 			moveSpeed = std::clamp(moveSpeed * std::pow(1.2f, scroll.y), 0.1f, 500.0f);
 		Vector3 direction;
-		if (Input::isKeyHeld(Key::W)) direction += forward();
-		if (Input::isKeyHeld(Key::S)) direction -= forward();
-		if (Input::isKeyHeld(Key::D)) direction += m_transform.rotation * Vector3::right;
-		if (Input::isKeyHeld(Key::A)) direction -= m_transform.rotation * Vector3::right;
-		if (Input::isKeyHeld(Key::E)) direction += Vector3::up;
-		if (Input::isKeyHeld(Key::Q)) direction -= Vector3::up;
+		if (input.isKeyHeld(Key::W)) direction += forward();
+		if (input.isKeyHeld(Key::S)) direction -= forward();
+		if (input.isKeyHeld(Key::D)) direction += m_transform.rotation * Vector3::right;
+		if (input.isKeyHeld(Key::A)) direction -= m_transform.rotation * Vector3::right;
+		if (input.isKeyHeld(Key::E)) direction += Vector3::up;
+		if (input.isKeyHeld(Key::Q)) direction -= Vector3::up;
 		if (direction.lengthSquared() > 0.0f) {
-			const bool fast = Input::isKeyHeld(Key::LeftShift) || Input::isKeyHeld(Key::RightShift);
+			const bool fast = input.isKeyHeld(Key::LeftShift) || input.isKeyHeld(Key::RightShift);
 			m_transform.position += direction.normalized() * moveSpeed * (fast ? 4.0f : 1.0f) * deltaTime;
 			moved = true;
 		}

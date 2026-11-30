@@ -5,6 +5,8 @@
 #include "Core/Assert.h"
 #include "Core/CrashHandler.h"
 #include "Core/FileSystem/FileSystem.h"
+#include "Core/Input/GameInput.h"
+#include "Core/Input/InputActions.h"
 #include "Core/Input/InputState.h"
 #include "Core/Log/EngineLog.h"
 #include "Core/Profiler.h"
@@ -95,6 +97,8 @@ bool Application::init() {
 
 	// 3) Sanal dosya sistemi
 	FileSystem::init(m_specification.projectDirectory);
+	// Projenin girdi action'ları (ProjectSettings/Input.yaml; yoksa varsayılanlar)
+	InputActions::load(FileSystem::resolve("project://") / InputActions::SettingsFile);
 
 	// 4) Pencere (API'ye özel pencere ayarlarını RHI verir)
 	WindowSpecification windowSpecification;
@@ -243,9 +247,11 @@ void Application::run() {
 		}
 		const Timestep timestep = Time::getDeltaTime();
 
-		// 2) Olaylar (Input durumu olaylarla güncellenir)
+		// 2) Olaylar (Input durumu olaylarla güncellenir), gamepad'ler ve action'lar
 		InputState::getGlobal().beginFrame();
 		m_window->pollEvents();
+		m_window->pollGamepads(InputState::getGlobal());
+		InputActions::update(InputState::getGlobal(), GameInput::isEnabled());
 
 		if (m_minimized) {
 			// Küçültülmüşken çizim yok; bir olay (ör. geri açılma) gelene kadar uyu.
@@ -383,7 +389,7 @@ void Application::updateWindowGraphicsInfo() {
 
 void Application::onEvent(Event& event) {
 	// Ham cihaz durumu, layer'lardan bağımsız olarak her olayla güncellenir.
-	// TODO(Faz 3/7): ImGui fareyi/klavyeyi yakaladığında oyun input bağlamı bu olayları görmemeli.
+	// Oyunun bunları görüp görmediğini GameInput belirler (editörde yalnızca Play'de, Oyun görünümü odaktayken).
 	InputState::getGlobal().onEvent(event);
 
 	EventDispatcher dispatcher(event);

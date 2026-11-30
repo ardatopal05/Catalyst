@@ -3,6 +3,7 @@
 #include "EditorActions.h"
 #include "Panels/ContentBrowserPanel.h"
 #include "Panels/ViewportPanels.h"
+#include "Core/Input/GameInput.h"
 #include "Scene/ComponentRegistry.h"
 #include "Scripting/ExternalEditor.h"
 #include "Scripting/ScriptingSystem.h"
@@ -139,6 +140,20 @@ float* EditorSelfTest::playerSpeed() {
 		const Catalyst::Detail::BehaviourType* behaviourType = SceneHost::getBehaviourType(player, i);
 		if (behaviourType && behaviourType->name == "PlayerController")
 			return static_cast<float*>(field->getAddress(SceneHost::getBehaviour(player, i)));
+	}
+	return nullptr;
+}
+
+void* EditorSelfTest::runtimeField(UUID id, std::string_view typeName, std::string_view fieldName) {
+	const Entity entity = m_context.runtimeScene ? m_context.runtimeScene->findByID(id) : Entity();
+	const Reflection::TypeInfo* type = Reflection::findType(typeName);
+	const Reflection::FieldInfo* field = type ? type->findField(fieldName) : nullptr;
+	if (!entity || !field)
+		return nullptr;
+	for (size_t i = 0; i < SceneHost::getBehaviourCount(entity); ++i) {
+		const Catalyst::Detail::BehaviourType* behaviourType = SceneHost::getBehaviourType(entity, i);
+		if (behaviourType && behaviourType->name == typeName)
+			return field->getAddress(SceneHost::getBehaviour(entity, i));
 	}
 	return nullptr;
 }
@@ -513,6 +528,15 @@ void EditorSelfTest::update() {
 		m_startPosition = m_context.editScene->findByID(m_root).getTransform().position;
 		m_sceneText = SceneSerializer::serialize(*m_context.editScene);
 		m_hooks.play();
+		m_stepFrames = 0;
+		m_step = 610;
+		return;
+	}
+	case 610: {
+		// Play'de Oyun görünümü odağa gelir; oyun girdiyi ancak o zaman görür (roadmap 9.2).
+		if (!GameInput::isEnabled() && ++m_stepFrames < 120)
+			return;
+		check(GameInput::isEnabled(), "Play'de Oyun görünümü odağa gelir, oyun girdi alır");
 		InputState::getGlobal().pressKey(Key::W);
 		m_playSeconds = 0.0f;
 		m_stepFrames = 0;
@@ -542,6 +566,29 @@ void EditorSelfTest::update() {
 		InputState::getGlobal().releaseKey(Key::D);
 		const Entity running = m_context.runtimeScene ? m_context.runtimeScene->findByID(m_root) : Entity();
 		check(running && running.getTransform().position.x > m_startPosition.x + 0.02f, "Play'de D ile sağa gider");
+		// Başka bir panele tıklanınca (Proje) tuşlar oyuna gitmez.
+		ImGui::SetWindowFocus(m_contentBrowser.getTitle());
+		m_stepFrames = 0;
+		m_step = 611;
+		return;
+	}
+	case 611: {
+		if (GameInput::isEnabled() && ++m_stepFrames < 60)
+			return;
+		const Entity running = m_context.runtimeScene ? m_context.runtimeScene->findByID(m_root) : Entity();
+		m_startPosition = running ? running.getTransform().position : Vector3::zero;
+		InputState::getGlobal().pressKey(Key::W);
+		m_stepFrames = 0;
+		m_step = 612;
+		return;
+	}
+	case 612: {
+		if (++m_stepFrames < 10)
+			return;
+		InputState::getGlobal().releaseKey(Key::W);
+		const Entity running = m_context.runtimeScene ? m_context.runtimeScene->findByID(m_root) : Entity();
+		check(!GameInput::isEnabled() && running && running.getTransform().position == m_startPosition,
+			"Oyun görünümü odakta değilken tuşlar oyuna gitmez");
 		m_hooks.stop();
 		std::string afterStop = SceneSerializer::serialize(*m_context.editScene);
 		check(!m_context.isPlaying() && afterStop == m_sceneText, "Stop'ta sahne Play öncesi halinde");
@@ -578,6 +625,118 @@ void EditorSelfTest::update() {
 			return;
 		check(m_hooks.scripting->getStatus() == ScriptingSystem::Status::Ready && playerSpeed() && *playerSpeed() == 8.0f,
 			"hata düzeltilince yeniden yüklenir");
+		m_step = 100;
+		return;
+	}
+	// --- Input v2 (roadmap 9.2), şablondan yeni projede ---
+	case 700: {
+		if (m_frames == 1) {
+			const std::filesystem::path scripts = m_context.project.getScriptsDirectory() / "Scripts";
+			std::error_code ec;
+			std::filesystem::create_directories(scripts, ec);
+			std::ofstream(scripts / "InputProbe.h", std::ios::binary)
+				<< "#pragma once\n#include <Catalyst/Script.h>\nusing namespace Catalyst;\n\n"
+				<< "// Action'ların değerlerini alanlara yazar (test okur).\n"
+				<< "class InputProbe : public Behaviour {\npublic:\n"
+				<< "\tVector2 move;\n\tfloat fire = 0.0f;\n\tint jumps = 0;\n\tbool jumpHeld = false;\n\tbool gamepad = false;\n\n"
+				<< "\tvoid onUpdate(Timestep ts) override {\n"
+				<< "\t\tmove = Input::getActionVector(\"Move\");\n"
+				<< "\t\tfire = Input::getActionValue(\"Fire\");\n"
+				<< "\t\tjumpHeld = Input::isActionHeld(\"Jump\");\n"
+				<< "\t\tif (Input::isActionDown(\"Jump\"))\n\t\t\t++jumps;\n"
+				<< "\t\tgamepad = Input::isGamepadConnected();\n"
+				<< "\t}\n};\n";
+			m_scriptsStarted = std::chrono::steady_clock::now();
+			m_reloadsBefore = 0;
+		}
+		if (m_frames < 30)
+			return;
+		m_step = 701;
+		return;
+	}
+	case 701: {
+		if (!waitForScripts(m_reloadsBefore) && ComponentRegistry::findBehaviourType("InputProbe") == nullptr)
+			return;
+		check(ComponentRegistry::findBehaviourType("InputProbe") != nullptr, "action'ları okuyan script derlenir");
+		const Entity probe = Actions::createEntity(m_context, Actions::CreateKind::Empty);
+		m_root = probe ? probe.getID() : UUID::invalid();
+		m_context.execute(std::make_unique<AddComponentCommand>(m_root, "InputProbe", true));
+		m_hooks.play();
+		m_stepFrames = 0;
+		m_step = 702;
+		return;
+	}
+	case 702: {
+		if (!GameInput::isEnabled() && ++m_stepFrames < 120)
+			return;
+		check(GameInput::isEnabled(), "Play'de Oyun görünümü odağa gelir");
+		InputState::getGlobal().pressKey(Key::W);
+		InputState::getGlobal().pressKey(Key::D);
+		m_stepFrames = 0;
+		m_step = 703;
+		return;
+	}
+	case 703: {
+		if (++m_stepFrames < 3)
+			return;
+		const auto* move = static_cast<const Vector2*>(runtimeField(m_root, "InputProbe", "move"));
+		check(move && std::abs(move->x - 0.7071f) < 0.001f && std::abs(move->y - 0.7071f) < 0.001f, "Move: W + D çaprazda (0.71, 0.71)");
+		InputState::getGlobal().releaseKey(Key::W);
+		InputState::getGlobal().releaseKey(Key::D);
+		// Gamepad (simüle): A basılı, sol çubuk sağa, sağ tetik 0.8
+		InputState& input = InputState::getGlobal();
+		input.setGamepadSimulated(0, true);
+		InputState::GamepadButtons buttons{};
+		buttons[GamepadButton::A] = true;
+		InputState::GamepadAxes axes{};
+		axes[GamepadAxis::LeftX] = 1.0f;
+		axes[GamepadAxis::RightTrigger] = 0.8f;
+		input.setGamepad(0, true, buttons, axes);
+		m_stepFrames = 0;
+		m_step = 704;
+		return;
+	}
+	case 704: {
+		if (++m_stepFrames < 4)
+			return;
+		const auto* move = static_cast<const Vector2*>(runtimeField(m_root, "InputProbe", "move"));
+		const auto* fire = static_cast<const float*>(runtimeField(m_root, "InputProbe", "fire"));
+		const auto* jumps = static_cast<const int32_t*>(runtimeField(m_root, "InputProbe", "jumps"));
+		const auto* jumpHeld = static_cast<const bool*>(runtimeField(m_root, "InputProbe", "jumpHeld"));
+		const auto* gamepad = static_cast<const bool*>(runtimeField(m_root, "InputProbe", "gamepad"));
+		check(gamepad && *gamepad, "gamepad bağlı görünür");
+		check(move && std::abs(move->x - 1.0f) < 0.001f && std::abs(move->y) < 0.001f, "Move: sol çubuk");
+		check(jumps && *jumps == 1 && jumpHeld && *jumpHeld, "Jump: gamepad A bir kez Down, sonra Held");
+		check(fire && std::abs(*fire - 0.75f) < 0.001f, "Fire: sağ tetik (ölü bölgeyle 0.75)");
+		// Başka bir panele tıklanınca oyun girdi görmez (gamepad dahil).
+		InputState::getGlobal().setGamepad(0, true, {}, {});
+		ImGui::SetWindowFocus(m_contentBrowser.getTitle());
+		m_stepFrames = 0;
+		m_step = 705;
+		return;
+	}
+	case 705: {
+		if (GameInput::isEnabled() && ++m_stepFrames < 60)
+			return;
+		InputState::GamepadButtons buttons{};
+		buttons[GamepadButton::A] = true;
+		InputState::getGlobal().setGamepad(0, true, buttons, {});
+		InputState::getGlobal().pressKey(Key::W);
+		m_stepFrames = 0;
+		m_step = 706;
+		return;
+	}
+	case 706: {
+		if (++m_stepFrames < 4)
+			return;
+		const auto* move = static_cast<const Vector2*>(runtimeField(m_root, "InputProbe", "move"));
+		const auto* jumps = static_cast<const int32_t*>(runtimeField(m_root, "InputProbe", "jumps"));
+		check(!GameInput::isEnabled() && move && *move == Vector2::zero && jumps && *jumps == 1,
+			"Oyun görünümü odakta değilken oyun girdi görmez (klavye ve gamepad)");
+		InputState::getGlobal().releaseKey(Key::W);
+		InputState::getGlobal().setGamepad(0, false);
+		InputState::getGlobal().setGamepadSimulated(0, false);
+		m_hooks.stop();
 		m_step = 100;
 		return;
 	}

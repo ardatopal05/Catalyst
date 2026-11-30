@@ -87,7 +87,8 @@ void EditorLayer::onAttach() {
 			: argument == "--self-test=reopen" ? EditorSelfTest::Mode::Reopen
 			: argument == "--self-test=scripting" ? EditorSelfTest::Mode::Scripting
 			: argument == "--self-test=ide" ? EditorSelfTest::Mode::Ide
-			: argument == "--self-test=criteria" ? EditorSelfTest::Mode::Criteria : EditorSelfTest::Mode::Basic;
+			: argument == "--self-test=criteria" ? EditorSelfTest::Mode::Criteria
+			: argument == "--self-test=input" ? EditorSelfTest::Mode::Input : EditorSelfTest::Mode::Basic;
 		EditorSelfTest::Hooks hooks;
 		hooks.save = [this] { return saveScene(); };
 		hooks.play = [this] { play(); };
@@ -254,6 +255,9 @@ void EditorLayer::play() {
 	// Play: düzenlenen sahnenin kopyası çalışır; Stop'ta kopya atılır (Unity'deki gibi).
 	m_context.runtimeScene = SceneHost::copy(*m_context.editScene);
 	m_context.playState = PlayState::Play;
+	// Unity'deki gibi: Play'de Oyun görünümü odağa gelir (oyunun girdisi onun odağına bağlı).
+	m_gameView.open = true;
+	m_focusQueue.push_back(m_gameView.getTitle());
 }
 
 void EditorLayer::stop() {
@@ -360,6 +364,9 @@ void EditorLayer::handleShortcuts() {
 			Actions::paste(m_context);
 		return;
 	}
+	// Oyun girdi alırken (Play, Oyun görünümü odakta) tek tuşluk kısayollar oyunundur (W gizmo değiştirmez, Delete silmez).
+	if (m_gameView.isReceivingInput(m_context))
+		return;
 	if (pressed(ImGuiKey_Delete))
 		Actions::deleteSelection(m_context);
 	if (pressed(ImGuiKey_F2))

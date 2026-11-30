@@ -1,5 +1,6 @@
 #include "Panels/ViewportPanels.h"
 #include "EditorContext.h"
+#include "Core/Input/GameInput.h"
 #include "UI/EditorUI.h"
 #include "UI/ImGuiTextures.h"
 
@@ -541,8 +542,15 @@ void GameViewPanel::render(EditorContext& context, RHI::Device& device, RHI::Com
 	context.renderer->composite(commandList, m_target.getColor(), m_display.getColor());
 }
 
+bool GameViewPanel::isReceivingInput(const EditorContext& context) const {
+	return m_focused && context.playState == PlayState::Play;
+}
+
 void GameViewPanel::onImGuiRender(EditorContext& context) {
 	m_visible = false;
+	// Oyunun girdisi (Input::, action'lar) yalnızca Play'de ve bu görünüm odaktayken (Unity'deki gibi): Inspector'da yazılan
+	// tuşlar oyuna gitmez. Fare konumu görüntünün sol üst köşesine göre. Bir sonraki frame'in script'leri bunu görür.
+	GameInput::setRouting(false);
 	if (!open)
 		return;
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(4.0f, 4.0f));
@@ -584,6 +592,19 @@ void GameViewPanel::onImGuiRender(EditorContext& context) {
 	}
 	else {
 		ImGui::Dummy(size);
+	}
+	const ImVec2 origin = ImGui::GetItemRectMin();
+	m_focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
+	GameInput::setRouting(context.playState == PlayState::Play && m_focused, glm::vec2(origin.x, origin.y));
+	if (context.playState == PlayState::Play && !m_focused) {
+		// Odakta değilken oyunun tuş almadığı belli olsun.
+		const char* hint = ICON_FA_KEYBOARD "  Girdi için Oyun görünümüne tıklayın";
+		const ImVec2 hintSize = ImGui::CalcTextSize(hint);
+		const ImVec2 position(origin.x + (size.x - hintSize.x) * 0.5f, origin.y + 8.0f);
+		ImDrawList* draw = ImGui::GetWindowDrawList();
+		draw->AddRectFilled(ImVec2(position.x - 8.0f, position.y - 4.0f), ImVec2(position.x + hintSize.x + 8.0f, position.y + hintSize.y + 4.0f),
+			ImGui::GetColorU32(ImGuiCol_PopupBg, 0.85f), 4.0f);
+		draw->AddText(position, ImGui::GetColorU32(ImGuiCol_Text), hint);
 	}
 	ImGui::End();
 }

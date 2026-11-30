@@ -86,6 +86,10 @@ namespace Catalyst::Editor {
 		RenderTarget m_target, m_display;
 		ImVec2 m_size{ 0.0f, 0.0f };
 		bool m_visible = false;
+		bool m_focused = false;
 		int m_aspect = 0;	// 0: serbest
+	public:
+		// Oyun girdi alıyor mu (Play'de ve bu görünüm odaktayken).
+		bool isReceivingInput(const EditorContext& context) const;
 	};
 }

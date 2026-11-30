@@ -1,22 +1,68 @@
 #include "Catalyst/Input.h"
+#include "Core/Input/GameInput.h"
+#include "Core/Input/InputActions.h"
 #include "Core/Input/InputState.h"
 #include "Math/MathInterop.h"
 
 using namespace Catalyst;
 
-InputState& InputState::getGlobal() {
-	static InputState state;
-	return state;
+namespace {
+	struct Routing {
+		bool enabled = true;
+		glm::vec2 viewportOrigin{ 0.0f };
+	};
+
+	Routing s_routing;
+
+	const InputState& state() {
+		return InputState::getGlobal();
+	}
 }
 
-bool Input::isKeyDown(KeyCode key) { return InputState::getGlobal().isKeyDown(key); }
-bool Input::isKeyHeld(KeyCode key) { return InputState::getGlobal().isKeyHeld(key); }
-bool Input::isKeyUp(KeyCode key) { return InputState::getGlobal().isKeyUp(key); }
+InputState& InputState::getGlobal() {
+	static InputState instance;
+	return instance;
+}
 
-bool Input::isMouseButtonDown(MouseCode button) { return InputState::getGlobal().isMouseButtonDown(button); }
-bool Input::isMouseButtonHeld(MouseCode button) { return InputState::getGlobal().isMouseButtonHeld(button); }
-bool Input::isMouseButtonUp(MouseCode button) { return InputState::getGlobal().isMouseButtonUp(button); }
+void GameInput::setRouting(bool enabled, glm::vec2 viewportOrigin) {
+	s_routing.enabled = enabled;
+	s_routing.viewportOrigin = viewportOrigin;
+}
 
-Vector2 Input::getMousePosition() { return fromGlm(InputState::getGlobal().getMousePosition()); }
-Vector2 Input::getMouseMovement() { return fromGlm(InputState::getGlobal().getMouseDelta()); }
-Vector2 Input::getMouseScroll() { return fromGlm(InputState::getGlobal().getMouseScroll()); }
+bool GameInput::isEnabled() {
+	return s_routing.enabled;
+}
+
+glm::vec2 GameInput::getViewportOrigin() {
+	return s_routing.viewportOrigin;
+}
+
+// --- Action'lar (InputActions her frame, yönlendirmeye göre günceller) ---
+
+bool Input::isActionDown(std::string_view action) { return InputActions::isDown(action); }
+bool Input::isActionHeld(std::string_view action) { return InputActions::isHeld(action); }
+bool Input::isActionUp(std::string_view action) { return InputActions::isUp(action); }
+float Input::getActionValue(std::string_view action) { return InputActions::getValue(action); }
+Vector2 Input::getActionVector(std::string_view action) { return fromGlm(InputActions::getVector(action)); }
+
+// --- Klavye ve fare: oyun girdi görmüyorsa (editörde Oyun görünümü odakta değil) bırakılmış sayılır ---
+
+bool Input::isKeyDown(KeyCode key) { return s_routing.enabled && state().isKeyDown(key); }
+bool Input::isKeyHeld(KeyCode key) { return s_routing.enabled && state().isKeyHeld(key); }
+bool Input::isKeyUp(KeyCode key) { return s_routing.enabled && state().isKeyUp(key); }
+
+bool Input::isMouseButtonDown(MouseCode button) { return s_routing.enabled && state().isMouseButtonDown(button); }
+bool Input::isMouseButtonHeld(MouseCode button) { return s_routing.enabled && state().isMouseButtonHeld(button); }
+bool Input::isMouseButtonUp(MouseCode button) { return s_routing.enabled && state().isMouseButtonUp(button); }
+
+Vector2 Input::getMousePosition() { return fromGlm(state().getMousePosition() - s_routing.viewportOrigin); }
+Vector2 Input::getMouseMovement() { return s_routing.enabled ? fromGlm(state().getMouseDelta()) : Vector2::zero; }
+Vector2 Input::getMouseScroll() { return s_routing.enabled ? fromGlm(state().getMouseScroll()) : Vector2::zero; }
+
+// --- Gamepad ---
+
+bool Input::isGamepadConnected(int gamepad) { return state().isGamepadConnected(gamepad); }
+bool Input::isGamepadButtonDown(GamepadButtonCode button, int gamepad) { return s_routing.enabled && state().isGamepadButtonDown(button, gamepad); }
+bool Input::isGamepadButtonHeld(GamepadButtonCode button, int gamepad) { return s_routing.enabled && state().isGamepadButtonHeld(button, gamepad); }
+bool Input::isGamepadButtonUp(GamepadButtonCode button, int gamepad) { return s_routing.enabled && state().isGamepadButtonUp(button, gamepad); }
+float Input::getGamepadAxis(GamepadAxisCode axis, int gamepad) { return s_routing.enabled ? state().getGamepadAxis(axis, gamepad) : 0.0f; }
