@@ -25,6 +25,8 @@ namespace Catalyst::HeaderTool {
 		int line = 0;
 		bool hasRange = false;
 		std::string rangeMin, rangeMax;	// kaynakta yazıldığı gibi
+		bool hasMinimum = false;
+		std::string minimum;
 		std::string tooltip;		// tırnaklarıyla birlikte, C++ string literal'i
 		bool hideInInspector = false;
 		bool nonSerialized = false;

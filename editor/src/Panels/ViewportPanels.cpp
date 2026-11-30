@@ -133,14 +133,17 @@ void SceneViewPanel::addSceneGizmos(EditorContext& context) {
 		const glm::vec3 position = toGlm(transform.getWorldPosition()), direction = toGlm(transform.forward());
 		if (const Light* light = entity.getComponent<Light>()) {
 			const glm::vec4 color = toGlm(light->color);
+			// Render'ın kullandığı değerler (bir script geçersiz değer vermiş olabilir): menzil negatif değil, açı 1..179.
+			const float range = std::max(light->range, 0.0f);
+			const float spotAngle = std::clamp(light->spotAngle, 1.0f, 179.0f);
 			if (light->type == LightType::Directional)
 				DebugDraw::arrow(position, position + direction * 2.0f, color);
 			else if (light->type == LightType::Point)
-				DebugDraw::sphere(position, light->range, { color.r, color.g, color.b, 0.5f });
+				DebugDraw::sphere(position, range, { color.r, color.g, color.b, 0.5f });
 			else {
-				DebugDraw::arrow(position, position + direction * light->range, color);
-				const float radius = light->range * std::tan(glm::radians(light->spotAngle * 0.5f));
-				DebugDraw::circle(position + direction * light->range, direction, radius, { color.r, color.g, color.b, 0.6f });
+				DebugDraw::arrow(position, position + direction * range, color);
+				const float radius = range * std::tan(glm::radians(spotAngle * 0.5f));
+				DebugDraw::circle(position + direction * range, direction, radius, { color.r, color.g, color.b, 0.6f });
 			}
 		}
 		if (const Camera* camera = entity.getComponent<Camera>()) {

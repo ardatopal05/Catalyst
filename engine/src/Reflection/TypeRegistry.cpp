@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <map>
 #include <mutex>
+#include <type_traits>
 
 using namespace Catalyst;
 using namespace Catalyst::Reflection;
@@ -121,6 +122,50 @@ std::vector<const TypeInfo*> Reflection::getTypes() {
 	for (const auto& [name, entry] : r.types)
 		result.push_back(entry.info.get());
 	return result;
+}
+
+namespace {
+	template<typename T>
+	bool clampNumber(void* value, const FieldAttributes& attributes) {
+		T& number = *static_cast<T*>(value);
+		const T before = number;
+		if (attributes.hasRange && attributes.rangeMax > attributes.rangeMin) {
+			const double clamped = std::clamp(static_cast<double>(number), static_cast<double>(attributes.rangeMin), static_cast<double>(attributes.rangeMax));
+			number = static_cast<T>(clamped);
+		}
+		if (attributes.hasMinimum && static_cast<double>(number) < static_cast<double>(attributes.minimum)) {
+			if constexpr (std::is_unsigned_v<T>)
+				number = attributes.minimum <= 0.0f ? T(0) : static_cast<T>(attributes.minimum);
+			else
+				number = static_cast<T>(attributes.minimum);
+		}
+		return number != before;
+	}
+
+	bool clampScalar(FieldKind kind, void* value, const FieldAttributes& attributes) {
+		switch (kind) {
+		case FieldKind::Int: return clampNumber<int32_t>(value, attributes);
+		case FieldKind::UInt: return clampNumber<uint32_t>(value, attributes);
+		case FieldKind::Int64: return clampNumber<int64_t>(value, attributes);
+		case FieldKind::UInt64: return clampNumber<uint64_t>(value, attributes);
+		case FieldKind::Float: return clampNumber<float>(value, attributes);
+		case FieldKind::Double: return clampNumber<double>(value, attributes);
+		default: return false;
+		}
+	}
+}
+
+bool Reflection::clampToAttributes(const FieldInfo& field, void* fieldAddress) {
+	const FieldAttributes& attributes = field.attributes;
+	if (!attributes.hasRange && !attributes.hasMinimum)
+		return false;
+	if (field.kind != FieldKind::Array)
+		return clampScalar(field.kind, fieldAddress, attributes);
+	bool changed = false;
+	const size_t count = field.array.getSize(fieldAddress);
+	for (size_t i = 0; i < count; ++i)
+		changed |= clampScalar(field.elementKind, field.array.getElement(fieldAddress, i), attributes);
+	return changed;
 }
 
 std::string Reflection::makeTypeName(const char* compilerTypeName) {

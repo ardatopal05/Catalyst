@@ -38,10 +38,13 @@ namespace Catalyst::Reflection {
 		Array,	// std::vector<eleman>; eleman dizi olamaz
 	};
 
+	// Sayı alanlarının sınırları Inspector'da kesindir (yazılan değer de sınırlanır) ve dosyadan okunan değere de uygulanır.
 	struct FieldAttributes {
-		float rangeMin = 0.0f;
+		float rangeMin = 0.0f;		// Unity: [Range(min, max)] (kaydırıcı)
 		float rangeMax = 0.0f;
 		bool hasRange = false;
+		float minimum = 0.0f;		// Unity: [Min(x)] (üst sınırı olmayan alanlar: menzil, yoğunluk, boyut)
+		bool hasMinimum = false;
 		bool hideInInspector = false;
 		bool readOnly = false;
 		std::string tooltip;
@@ -91,6 +94,10 @@ namespace Catalyst::Reflection {
 		std::vector<FieldInfo> fields;
 		CATALYST_API const FieldInfo* findField(std::string_view name) const;
 	};
+
+	// Alanın değerini (dizilerde her elemanı) özelliklerindeki sınırlara çeker: range ve minimum. Yalnızca sayı alanları
+	// (int, unsigned, int64, float, double). Değer değiştiyse true.
+	CATALYST_API bool clampToAttributes(const FieldInfo& field, void* fieldAddress);
 
 	// Aynı isimle yeniden kaydetmek öncekinin yerini alır (Faz 8: hot reload).
 	CATALYST_API void registerType(TypeInfo type);

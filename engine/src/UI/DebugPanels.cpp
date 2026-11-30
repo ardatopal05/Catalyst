@@ -254,13 +254,13 @@ void UI::drawRenderSettingsPanel(SceneRenderSettings& settings, Environment& env
 	ImGui::SameLine();
 	ImGui::Checkbox("Debug çizimleri", &settings.debugDraw);
 	ImGui::Checkbox("Frustum culling", &settings.frustumCulling);
-	ImGui::SliderFloat("Pozlama", &settings.exposure, 0.1f, 8.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
+	ImGui::SliderFloat("Pozlama", &settings.exposure, 0.1f, 8.0f, "%.2f", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
 	if (stats)
 		ImGui::TextDisabled("Son görünüm: %u renderer, %u kırpıldı, %u çizim, %u ışık", stats->renderers, stats->culled, stats->drawCalls, stats->lights);
 
 	ImGui::SeparatorText("Ortam ışığı");
 	ImGui::ColorEdit3("Ortam rengi", &environment.ambientColor.r);
-	ImGui::SliderFloat("Ortam yoğunluğu", &environment.ambientIntensity, 0.0f, 2.0f, "%.2f");
+	ImGui::SliderFloat("Ortam yoğunluğu", &environment.ambientIntensity, 0.0f, 2.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
 	ImGui::End();
 }
 
@@ -335,8 +335,8 @@ void SceneHierarchyPanel::drawInspector(Entity entity) {
 		ImGui::TextDisabled("dünyada (%.2f, %.2f, %.2f)", world.x, world.y, world.z);
 	}
 	if (Camera* camera = entity.getComponent<Camera>(); camera && ImGui::CollapsingHeader("Camera", ImGuiTreeNodeFlags_DefaultOpen)) {
-		ImGui::SliderFloat("Görüş açısı", &camera->fieldOfView, 10.0f, 120.0f, "%.0f°");
-		ImGui::DragFloatRange2("Yakın / uzak", &camera->nearClip, &camera->farClip, 0.05f, 0.01f, 5000.0f, "%.2f", "%.0f");
+		ImGui::SliderFloat("Görüş açısı", &camera->fieldOfView, 10.0f, 120.0f, "%.0f°", ImGuiSliderFlags_AlwaysClamp);
+		ImGui::DragFloatRange2("Yakın / uzak", &camera->nearClip, &camera->farClip, 0.05f, 0.01f, 5000.0f, "%.2f", "%.0f", ImGuiSliderFlags_AlwaysClamp);
 		ImGui::Checkbox("Ana kamera (primary)", &camera->primary);
 		ImGui::ColorEdit3("Arka plan", &camera->backgroundColor.r);
 	}
@@ -345,11 +345,11 @@ void SceneHierarchyPanel::drawInspector(Entity entity) {
 		if (ImGui::Combo("Tür", &type, "Directional\0Point\0Spot\0"))
 			light->type = static_cast<LightType>(type);
 		ImGui::ColorEdit3("Renk", &light->color.r);
-		ImGui::SliderFloat("Yoğunluk", &light->intensity, 0.0f, 10.0f, "%.2f");
+		ImGui::SliderFloat("Yoğunluk", &light->intensity, 0.0f, 10.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
 		if (light->type != LightType::Directional)
-			ImGui::SliderFloat("Menzil", &light->range, 0.1f, 50.0f, "%.1f");
+			ImGui::SliderFloat("Menzil", &light->range, 0.1f, 50.0f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
 		if (light->type == LightType::Spot)
-			ImGui::SliderFloat("Koni açısı", &light->spotAngle, 1.0f, 179.0f, "%.0f°");
+			ImGui::SliderFloat("Koni açısı", &light->spotAngle, 1.0f, 179.0f, "%.0f°", ImGuiSliderFlags_AlwaysClamp);
 	}
 	if (MeshRenderer* renderer = entity.getComponent<MeshRenderer>(); renderer && ImGui::CollapsingHeader("MeshRenderer", ImGuiTreeNodeFlags_DefaultOpen)) {
 		ImGui::Checkbox("Çiz", &renderer->enabled);

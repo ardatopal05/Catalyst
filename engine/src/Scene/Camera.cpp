@@ -13,7 +13,7 @@ Matrix4 Camera::getProjectionMatrix(float aspectRatio) const {
 	const float nearPlane = std::max(nearClip, 1.0e-4f);
 	const float farPlane = std::max(farClip, nearPlane + 1.0e-3f);
 	if (projection == ProjectionType::Orthographic) {
-		const float halfHeight = orthographicSize;
+		const float halfHeight = std::max(orthographicSize, 1.0e-4f);	// negatif görüntüyü ters çevirir, sıfır bozar
 		const float halfWidth = halfHeight * aspect;
 		return fromGlm(glm::ortho(-halfWidth, halfWidth, -halfHeight, halfHeight, nearPlane, farPlane));
 	}

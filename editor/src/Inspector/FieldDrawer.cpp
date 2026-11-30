@@ -5,6 +5,9 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cfloat>
+#include <climits>
+#include <cmath>
 #include <cstring>
 #include <format>
 
@@ -79,7 +82,10 @@ namespace {
 		case FieldKind::Int: {
 			auto* number = static_cast<int32_t*>(value);
 			if (ranged)
-				result.track(ImGui::SliderInt("##v", number, static_cast<int>(attributes.rangeMin), static_cast<int>(attributes.rangeMax)));
+				result.track(ImGui::SliderInt("##v", number, static_cast<int>(attributes.rangeMin), static_cast<int>(attributes.rangeMax), "%d",
+					ImGuiSliderFlags_AlwaysClamp));
+			else if (attributes.hasMinimum)
+				result.track(ImGui::DragInt("##v", number, 0.1f, static_cast<int>(std::ceil(attributes.minimum)), INT_MAX, "%d", ImGuiSliderFlags_AlwaysClamp));
 			else
 				result.track(ImGui::DragInt("##v", number, 0.1f));
 			break;
@@ -96,7 +102,9 @@ namespace {
 		case FieldKind::Float: {
 			auto* number = static_cast<float*>(value);
 			if (ranged)
-				result.track(ImGui::SliderFloat("##v", number, attributes.rangeMin, attributes.rangeMax));
+				result.track(ImGui::SliderFloat("##v", number, attributes.rangeMin, attributes.rangeMax, "%.3f", ImGuiSliderFlags_AlwaysClamp));
+			else if (attributes.hasMinimum)
+				result.track(ImGui::DragFloat("##v", number, 0.05f, attributes.minimum, FLT_MAX, "%.3f", ImGuiSliderFlags_AlwaysClamp));
 			else
 				result.track(ImGui::DragFloat("##v", number, 0.05f, 0.0f, 0.0f, "%.3f"));
 			break;

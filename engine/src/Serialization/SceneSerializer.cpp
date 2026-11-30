@@ -455,6 +455,8 @@ void ReflectionSerializer::read(const YAML::Node& node, const TypeInfo& type, vo
 		else {
 			readValue(value, field.kind, address, field.size, field.enumName, scene);
 		}
+		// Elle düzenlenmiş ya da eski bir dosyadaki geçersiz değer (ör. negatif ışık menzili) geçerli aralığa çekilir.
+		clampToAttributes(field, address);
 	}
 }
 

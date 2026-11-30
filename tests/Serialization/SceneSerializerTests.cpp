@@ -178,6 +178,33 @@ entities:
 		CHECK(saved.find("hiz: 12") != std::string::npos);
 	}
 
+	TEST_CASE("dosyadaki geçersiz sayılar okunurken sınırlarına çekilir (negatif ışık menzili)") {
+		const char* text = R"(formatVersion: 1
+entities:
+  - id: "00000000000000CC"
+    name: "Fener"
+    components:
+      Light: { type: Spot, color: [1, 1, 1, 1], intensity: -3, range: -5, spotAngle: 400 }
+  - id: "00000000000000CD"
+    name: "Kamera"
+    components:
+      Camera: { projection: Orthographic, orthographicSize: -2, nearClip: -1, farClip: 0 }
+)";
+		Scene scene;
+		std::string error;
+		REQUIRE_MESSAGE(SceneSerializer::deserialize(scene, text, &error), error);
+		const Light* light = scene.findByName("Fener").getComponent<Light>();
+		REQUIRE(light != nullptr);
+		CHECK(light->intensity == 0.0f);
+		CHECK(light->range == 0.0f);
+		CHECK(light->spotAngle == 179.0f);
+		const Camera* camera = scene.findByName("Kamera").getComponent<Camera>();
+		REQUIRE(camera != nullptr);
+		CHECK(camera->orthographicSize == 0.01f);
+		CHECK(camera->nearClip == 0.01f);
+		CHECK(camera->farClip == 0.02f);
+	}
+
 	TEST_CASE("eski şema sürümü yükseltilir") {
 		registerTypes();
 		SceneSerializer::registerMigration(Catalyst::Detail::behaviourTypeOf<Courier>().name, [](YAML::Node& data, uint32_t fromVersion) {

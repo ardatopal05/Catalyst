@@ -106,6 +106,31 @@ TEST_SUITE("HeaderTool") {
 		CHECK(warnings[0].line > 0);
 	}
 
+	TEST_CASE("CATALYST_MIN: alt sınır (Unity: [Min])") {
+		const char* script = R"(#include <Catalyst/Script.h>
+using namespace Catalyst;
+class Jumper : public Behaviour {
+public:
+	CATALYST_MIN(0)
+	float height = 2.0f;
+	CATALYST_MIN(0.5f) CATALYST_TOOLTIP("Saniye")
+	float cooldown = 1.0f;
+};
+)";
+		const ParseResult result = parse(script, "Jumper.h");
+		const ParsedClass* jumper = findClass(result, "Jumper");
+		REQUIRE(jumper != nullptr);
+		REQUIRE(jumper->fields.size() == 2);
+		CHECK(jumper->fields[0].hasMinimum);
+		CHECK(jumper->fields[0].minimum == "0");
+		CHECK_FALSE(jumper->fields[0].hasRange);
+		CHECK(jumper->fields[1].minimum == "0.5f");
+		std::vector<Diagnostic> warnings;
+		const std::string code = generate({ result }, { "Jumper.h" }, warnings);
+		CHECK(code.find(".field(\"height\", &::Jumper::height, { .minimum = static_cast<float>(0), .hasMinimum = true })") != std::string::npos);
+		CHECK(code.find(".minimum = static_cast<float>(0.5f), .hasMinimum = true, .tooltip = \"Saniye\"") != std::string::npos);
+	}
+
 	TEST_CASE("oyun modülü için kayıt kodu: tek giriş noktası (roadmap 8.2)") {
 		std::vector<Diagnostic> warnings;
 		const std::string code = generate({ parse(Script, "Guard.h") }, { "Scripts/Guard.h" }, warnings, Output::Module);

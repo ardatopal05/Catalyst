@@ -135,6 +135,8 @@ namespace {
 	struct Attributes {
 		bool hasRange = false;
 		std::string rangeMin, rangeMax;
+		bool hasMinimum = false;
+		std::string minimum;
 		std::string tooltip;
 		bool hideInInspector = false;
 		bool nonSerialized = false;
@@ -445,6 +447,10 @@ namespace {
 				attributes.rangeMin = text(arguments[0]);
 				attributes.rangeMax = text(arguments[1]);
 			}
+			else if (name == "CATALYST_MIN" && arguments.size() == 1) {
+				attributes.hasMinimum = true;
+				attributes.minimum = text(arguments[0]);
+			}
 			else if (name == "CATALYST_TOOLTIP" && !arguments.empty()) {
 				// Yan yana string'ler birleştirilir ("a" "b").
 				for (const Token& token : arguments[0]) {
@@ -625,6 +631,8 @@ namespace {
 				field.hasRange = attributes.hasRange;
 				field.rangeMin = attributes.rangeMin;
 				field.rangeMax = attributes.rangeMax;
+				field.hasMinimum = attributes.hasMinimum;
+				field.minimum = attributes.minimum;
 				field.tooltip = attributes.tooltip;
 				field.hideInInspector = attributes.hideInInspector;
 				parsed.fields.push_back(std::move(field));
@@ -783,6 +791,10 @@ std::string Catalyst::HeaderTool::generate(const std::vector<ParseResult>& files
 				add(std::format(".rangeMin = static_cast<float>({})", field->rangeMin));
 				add(std::format(".rangeMax = static_cast<float>({})", field->rangeMax));
 				add(".hasRange = true");
+			}
+			if (field->hasMinimum) {
+				add(std::format(".minimum = static_cast<float>({})", field->minimum));
+				add(".hasMinimum = true");
 			}
 			if (field->hideInInspector)
 				add(".hideInInspector = true");

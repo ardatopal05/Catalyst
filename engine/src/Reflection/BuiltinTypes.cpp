@@ -20,22 +20,22 @@ void Reflection::registerBuiltinTypes() {
 	reflect<Camera>("Camera")
 		.field("projection", &Camera::projection)
 		.field("fieldOfView", &Camera::fieldOfView, { .rangeMin = 1.0f, .rangeMax = 179.0f, .hasRange = true, .tooltip = "Dikey görüş açısı (derece)" })
-		.field("orthographicSize", &Camera::orthographicSize, { .tooltip = "Görünen yüksekliğin yarısı (birim)" })
-		.field("nearClip", &Camera::nearClip)
-		.field("farClip", &Camera::farClip)
+		.field("orthographicSize", &Camera::orthographicSize, { .minimum = 0.01f, .hasMinimum = true, .tooltip = "Görünen yüksekliğin yarısı (birim)" })
+		.field("nearClip", &Camera::nearClip, { .minimum = 0.01f, .hasMinimum = true, .tooltip = "Bundan yakını çizilmez (birim)" })
+		.field("farClip", &Camera::farClip, { .minimum = 0.02f, .hasMinimum = true, .tooltip = "Bundan uzağı çizilmez (birim)" })
 		.field("primary", &Camera::primary, { .tooltip = "Oyun görüntüsünü bu kamera çizer" })
 		.field("backgroundColor", &Camera::backgroundColor);
 
 	reflect<Light>("Light")
 		.field("type", &Light::type)
 		.field("color", &Light::color)
-		.field("intensity", &Light::intensity, { .rangeMin = 0.0f, .rangeMax = 10.0f, .hasRange = true })
-		.field("range", &Light::range, { .tooltip = "Nokta / spot: ışığın ulaştığı mesafe (birim)" })
+		.field("intensity", &Light::intensity, { .minimum = 0.0f, .hasMinimum = true })
+		.field("range", &Light::range, { .minimum = 0.0f, .hasMinimum = true, .tooltip = "Nokta / spot: ışığın ulaştığı mesafe (birim)" })
 		.field("spotAngle", &Light::spotAngle, { .rangeMin = 1.0f, .rangeMax = 179.0f, .hasRange = true, .tooltip = "Spot: koninin tam açısı (derece)" });
 
 	reflect<Environment>("Environment", TypeKind::Struct)
 		.field("ambientColor", &Environment::ambientColor)
-		.field("ambientIntensity", &Environment::ambientIntensity, { .rangeMin = 0.0f, .rangeMax = 2.0f, .hasRange = true });
+		.field("ambientIntensity", &Environment::ambientIntensity, { .minimum = 0.0f, .hasMinimum = true });
 
 	reflect<MeshRenderer>("MeshRenderer")
 		.field("mesh", &MeshRenderer::mesh)

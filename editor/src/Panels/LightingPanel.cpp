@@ -25,7 +25,7 @@ void LightingPanel::onImGuiRender(EditorContext& context) {
 		Gui::property("Renk", "Hiçbir ışığın doğrudan görmediği yüzeylerin aldığı ışık");
 		result.track(ImGui::ColorEdit3("##ambientColor", &environment.ambientColor.r, ImGuiColorEditFlags_Float));
 		Gui::property("Yoğunluk");
-		result.track(ImGui::DragFloat("##ambientIntensity", &environment.ambientIntensity, 0.01f, 0.0f, 8.0f, "%.2f"));
+		result.track(ImGui::DragFloat("##ambientIntensity", &environment.ambientIntensity, 0.01f, 0.0f, 8.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp));
 		Gui::endProperties();
 	}
 	if (context.isEditing()) {
@@ -43,7 +43,7 @@ void LightingPanel::onImGuiRender(EditorContext& context) {
 		SceneRenderSettings& settings = context.renderer->getSettings();
 		if (Gui::beginProperties("##render")) {
 			Gui::property("Pozlama", "HDR görüntünün ekrana aktarılırken çarpıldığı değer");
-			ImGui::DragFloat("##exposure", &settings.exposure, 0.01f, 0.05f, 16.0f, "%.2f");
+			ImGui::DragFloat("##exposure", &settings.exposure, 0.01f, 0.05f, 16.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
 			Gui::property("Tel kafes");
 			ImGui::Checkbox("##wireframe", &settings.wireframe);
 			Gui::property("Frustum culling", "Kameranın görmediği nesneler çizilmez");
