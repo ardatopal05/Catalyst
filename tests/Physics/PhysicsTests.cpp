@@ -67,6 +67,17 @@ TEST_SUITE("Physics") {
 		CHECK(SceneHost::getPhysics(scene) == nullptr);
 	}
 
+	TEST_CASE("yüksek frame hızında (144 FPS) düşüş aynı: yumuşatma gövdeyi geri çekmez") {
+		Scene scene;
+		createGround(scene);
+		const Entity cube = scene.createEntity("Küp");
+		cube.getTransform().position = Vector3(0.0f, 4.0f, 0.0f);
+		cube.addComponent<BoxCollider>();
+		cube.addComponent<RigidBody>();
+		run(scene, 1.0f, 1.0f / 144.0f);
+		CHECK(std::abs(cube.getTransform().position.y - 0.5f) < 0.01f);
+	}
+
 	TEST_CASE("sabit adım: onFixedUpdate frame hızından bağımsız; yavaş frame'de en çok 4 adım") {
 		Scene scene;
 		FixedCounter& counter = scene.createEntity("Sayaç").addComponent<FixedCounter>();

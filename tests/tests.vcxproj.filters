@@ -187,5 +187,8 @@
     <ClCompile Include="Physics\PhysicsTests.cpp">
       <Filter>Physics</Filter>
     </ClCompile>
+    <ClCompile Include="Physics\PhysicsQueryTests.cpp">
+      <Filter>Physics</Filter>
+    </ClCompile>
   </ItemGroup>
 </Project>

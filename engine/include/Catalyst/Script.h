@@ -27,6 +27,9 @@
 #include "Catalyst/Asset.h"
 #include "Catalyst/ScriptAttributes.h"
 
+// Fizik sorguları ve katmanlar (Physics::raycast, LayerMask, Collision)
+#include "Catalyst/Physics.h"
+
 // Sahne ve bileşenler
 #include "Catalyst/Scene/Behaviour.h"
 #include "Catalyst/Scene/Camera.h"

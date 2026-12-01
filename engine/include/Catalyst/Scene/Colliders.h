@@ -1,4 +1,5 @@
 #pragma once
+#include "Catalyst/Asset.h"
 #include "Catalyst/Math/Vector3.h"
 #include "Catalyst/Scene/Entity.h"
 
@@ -7,8 +8,8 @@ namespace Catalyst {
 	// center nesnenin merkezine göre kaydırmadır. RigidBody'si olmayan nesnenin collider'ı statiktir (zemin, duvar). Bir nesnede
 	// birden fazla collider olabilir (hepsi birlikte tek şekil).
 	//
-	// isTrigger: çarpışmaz, yalnızca içine girildiğini bildirir (toplanabilir nesne, kapı tetikleyicisi). Bir nesnenin bütün
-	// collider'ları trigger ise nesne trigger'dır.
+	// isTrigger: çarpışmaz, yalnızca içine girildiğini bildirir (Behaviour::onTriggerEnter; toplanabilir nesne, kapı
+	// tetikleyicisi). Bir nesnede trigger olan ve olmayan collider'lar birlikte olabilir.
 
 	struct BoxCollider {
 		Vector3 size = Vector3::one;	// kenar uzunlukları (birim)
@@ -30,6 +31,15 @@ namespace Catalyst {
 		bool isTrigger = false;
 	};
 
+	// Bir mesh'in şekli (Unity: MeshCollider). mesh boşsa nesnenin MeshRenderer'ındaki mesh. Düz (convex = false) mesh
+	// collider yalnızca hareket etmeyen ya da Kinematic nesnelerde olur (zemin, bina, arazi); Dynamic bir RigidBody ile
+	// convex kullanılır (verilmezse otomatik, uyarıyla). convex: mesh'i saran dışbükey şekil (en çok 256 köşe; hızlı).
+	struct MeshCollider {
+		Mesh mesh;
+		bool convex = false;
+		bool isTrigger = false;
+	};
+
 	template<>
 	struct Detail::ComponentIdOf<BoxCollider> {
 		static constexpr ComponentId value = ComponentId::BoxCollider;
@@ -43,5 +53,10 @@ namespace Catalyst {
 	template<>
 	struct Detail::ComponentIdOf<CapsuleCollider> {
 		static constexpr ComponentId value = ComponentId::CapsuleCollider;
+	};
+
+	template<>
+	struct Detail::ComponentIdOf<MeshCollider> {
+		static constexpr ComponentId value = ComponentId::MeshCollider;
 	};
 }

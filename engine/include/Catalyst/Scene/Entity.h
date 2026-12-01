@@ -20,13 +20,15 @@ namespace Catalyst {
 		const BehaviourType& behaviourTypeOf();
 
 		// Motorun yerleşik bileşenleri.
-		enum class ComponentId : uint32_t { Transform, Camera, Light, MeshRenderer, RigidBody, BoxCollider, SphereCollider, CapsuleCollider, Count };
+		enum class ComponentId : uint32_t {
+			Transform, Camera, Light, MeshRenderer, RigidBody, BoxCollider, SphereCollider, CapsuleCollider, MeshCollider, Count
+		};
 
 		// Her yerleşik bileşenin kendi başlığında özelleştirilir.
 		template<typename T>
 		struct ComponentIdOf {
 			static_assert(sizeof(T) == 0, "Bu tip bir bileşen değil: yerleşik bir bileşen (Transform, Camera, Light, MeshRenderer, RigidBody, "
-				"BoxCollider, SphereCollider, CapsuleCollider) "
+				"BoxCollider, SphereCollider, CapsuleCollider, MeshCollider) "
 				"ya da Behaviour'dan türeyen bir sınıf olmalı.");
 		};
 	}
@@ -52,6 +54,10 @@ namespace Catalyst {
 		void setName(std::string_view name) const;
 		const std::string& getTag() const;
 		void setTag(std::string_view tag) const;
+		// Katman (0..31; Unity: layer). Fizikte hangi nesnelerin çarpıştığını ve sorguların neyi gördüğünü belirler
+		// (bkz. LayerMask). Ad için LayerMask::nameToLayer("Player").
+		int getLayer() const;
+		void setLayer(int layer) const;
 		// Kalıcı kimlik: sahne kopyalansa da kaydedilip açılsa da aynı kalır.
 		UUID getID() const;
 

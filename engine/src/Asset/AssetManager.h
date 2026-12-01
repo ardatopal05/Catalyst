@@ -56,6 +56,8 @@ namespace Catalyst {
 
 		virtual const TextureAsset* getTexture(UUID id) = 0;
 		virtual const GpuMesh* getMesh(UUID id) = 0;
+		// Mesh'in fizik kopyası (MeshCollider). Yüklenmemişse yüklemeyi başlatır ve nullptr döner.
+		virtual std::shared_ptr<const CollisionMesh> getCollisionMesh(UUID id) = 0;
 		virtual const GpuMaterial* getMaterial(UUID id) = 0;
 		virtual const ModelAsset* getModel(UUID id) = 0;
 		virtual RHI::ShaderHandle getShader(UUID id) = 0;

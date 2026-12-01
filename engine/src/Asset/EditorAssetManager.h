@@ -42,6 +42,7 @@ namespace Catalyst {
 
 		const TextureAsset* getTexture(UUID id) override;
 		const GpuMesh* getMesh(UUID id) override;
+		std::shared_ptr<const CollisionMesh> getCollisionMesh(UUID id) override;
 		const GpuMaterial* getMaterial(UUID id) override;
 		const ModelAsset* getModel(UUID id) override;
 		RHI::ShaderHandle getShader(UUID id) override;
@@ -77,6 +78,7 @@ namespace Catalyst {
 			uint64_t loadToken = 0;		// bir yükleme sürerken yenisi başlarsa eskisinin sonucu atılır
 			TextureAsset texture;
 			GpuMesh mesh;
+			std::shared_ptr<const CollisionMesh> collision;	// mesh'in fizik kopyası (GPU olmadan da)
 			std::unique_ptr<MaterialData> material;
 			RHI::ShaderHandle shader;
 			std::unique_ptr<ModelAsset> model;

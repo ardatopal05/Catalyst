@@ -39,6 +39,12 @@ namespace Catalyst::Editor {
 
 		// Scene görünümüne "seçili nesneye odaklan" isteği (Hierarchy'de çift tık, F)
 		bool focusRequested = false;
+		// Collider'ı sahnede tutamaçlarla düzenleme (Inspector'daki "Düzenle"; Unity: Edit Collider): birincil seçimin
+		// bu tipteki collider'ı ("BoxCollider"...). Boşsa kapalı; seçim değişince kapanır.
+		std::string colliderEdit;
+		UUID colliderEditEntity = UUID::invalid();
+		// Proje Ayarları'nın açılması istenen sekmesi ("Katmanlar"...); pencere açılınca boşalır.
+		std::string projectSettingsTab;
 		// Bir panelin açılmasını istediği sahne (Project'te çift tık, Inspector'da "Aç"); EditorLayer işler.
 		UUID requestedScene = UUID::invalid();
 		// Bir script'i (line > 0 ise o satırda) tercih edilen düzenleyicide açar (Project'te çift tık, Konsol'daki

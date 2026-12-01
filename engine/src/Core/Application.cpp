@@ -100,6 +100,9 @@ bool Application::init() {
 	FileSystem::init(m_specification.projectDirectory);
 	// Projenin girdi action'ları (ProjectSettings/Input.yaml; yoksa varsayılanlar)
 	InputActions::load(FileSystem::resolve("project://") / InputActions::SettingsFile);
+	// Fizik ayarları ve katman adları (ProjectSettings/Physics.yaml, Layers.yaml; yoksa varsayılanlar)
+	PhysicsSettings::load(FileSystem::resolve("project://") / PhysicsSettings::SettingsFile);
+	Layers::load(FileSystem::resolve("project://") / Layers::SettingsFile);
 
 	// 4) Pencere (API'ye özel pencere ayarlarını RHI verir)
 	WindowSpecification windowSpecification;

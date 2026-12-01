@@ -1,5 +1,6 @@
 #include "Panels/InspectorPanel.h"
 #include "EditorContext.h"
+#include "Physics/PhysicsSettings.h"
 #include "UI/EditorUI.h"
 #include "UI/DebugPanels.h"
 #include "UI/ImGuiTextures.h"
@@ -24,6 +25,7 @@ namespace {
 		if (type == "BoxCollider") return ICON_FA_VECTOR_SQUARE;
 		if (type == "SphereCollider") return ICON_FA_CIRCLE;
 		if (type == "CapsuleCollider") return ICON_FA_CAPSULES;
+		if (type == "MeshCollider") return ICON_FA_DRAW_POLYGON;
 		return ICON_FA_CODE;	// script
 	}
 
@@ -126,6 +128,34 @@ void InspectorPanel::drawHeader(EditorContext& context, Entity entity) {
 			context.execute(std::make_unique<EntityHeaderCommand>("Etiket", entity.getID(), before, after));
 		else
 			entity.setTag(m_tagBuffer);
+	}
+
+	// Katman (fizikte çarpışma matrisi ve sorgular; adlar Proje Ayarları > Katmanlar'da)
+	ImGui::AlignTextToFramePadding();
+	ImGui::TextDisabled("Katman");
+	ImGui::SameLine();
+	ImGui::SetNextItemWidth(-FLT_MIN);
+	const auto layerLabel = [](int layer) {
+		const std::string& name = Layers::getName(layer);
+		return std::format("{}: {}", layer, name.empty() ? std::string("(adsız)") : name);
+	};
+	if (ImGui::BeginCombo("##layer", layerLabel(before.layer).c_str())) {
+		for (int layer = 0; layer < LayerMask::Count; ++layer) {
+			if (Layers::getName(layer).empty() && layer != before.layer)
+				continue;
+			if (ImGui::Selectable(layerLabel(layer).c_str(), layer == before.layer) && layer != before.layer) {
+				EntityHeader after = before;
+				after.layer = layer;
+				if (editing)
+					context.execute(std::make_unique<EntityHeaderCommand>("Katman", entity.getID(), before, after));
+				else
+					entity.setLayer(layer);
+			}
+		}
+		ImGui::Separator();
+		if (ImGui::Selectable(ICON_FA_LAYER_GROUP "  Katmanları düzenle..."))
+			context.projectSettingsTab = "Katmanlar";
+		ImGui::EndCombo();
 	}
 	ImGui::Separator();
 }
@@ -237,9 +267,18 @@ void InspectorPanel::drawComponent(EditorContext& context, Entity entity, const 
 	ImGui::PopID();
 }
 
-EditResult InspectorPanel::drawComponentBody(EditorContext& /*context*/, Entity entity, const ComponentRef& component, void* object,
+EditResult InspectorPanel::drawComponentBody(EditorContext& context, Entity entity, const ComponentRef& component, void* object,
 	const Reflection::TypeInfo* type, const FieldContext& fields) {
 	EditResult result;
+	if (component.type == "BoxCollider" || component.type == "SphereCollider" || component.type == "CapsuleCollider") {
+		// Sahnede tutamaçlarla boyutlandırma (Unity: Edit Collider)
+		const bool active = context.colliderEdit == component.type && context.colliderEditEntity == entity.getID();
+		Gui::property("Düzenle", "Sahne görünümünde yüzlerdeki tutamaçlarla boyutlandır (Escape: bitir).");
+		if (Gui::toggleButton(ICON_FA_PEN_RULER "  Collider'ı düzenle", active)) {
+			context.colliderEdit = active ? std::string() : component.type;
+			context.colliderEditEntity = active ? UUID::invalid() : entity.getID();
+		}
+	}
 	if (component.behaviour) {
 		auto* behaviour = static_cast<Behaviour*>(object);
 		bool enabled = behaviour->isEnabled();

@@ -72,17 +72,19 @@ namespace Catalyst::Editor {
 		bool m_captured = false;
 	};
 
-	// Entity'nin adı, etiketi ve aktifliği.
+	// Entity'nin adı, etiketi, aktifliği ve katmanı.
 	struct EntityHeader {
 		std::string name;
 		std::string tag;
 		bool active = true;
+		int layer = 0;
 		bool operator==(const EntityHeader&) const = default;
-		static EntityHeader capture(Entity entity) { return { entity.getName(), entity.getTag(), entity.isActive() }; }
+		static EntityHeader capture(Entity entity) { return { entity.getName(), entity.getTag(), entity.isActive(), entity.getLayer() }; }
 		void apply(Entity entity) const {
 			entity.setName(name);
 			entity.setTag(tag);
 			entity.setActive(active);
+			entity.setLayer(layer);
 		}
 	};
 

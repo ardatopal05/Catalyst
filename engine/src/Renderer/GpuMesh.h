@@ -5,6 +5,7 @@
 #include <glm/glm.hpp>
 
 #include <cfloat>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -53,6 +54,15 @@ namespace Catalyst {
 		bool generateTangents();
 		// Düz (flat) normaller: köşeler üçgen başına ayrılır (glTF: normali olmayan modeller).
 		void generateFlatNormals();
+	};
+
+	// Fiziğin kullandığı CPU kopyası (MeshCollider): yalnızca konumlar ve üçgenler. Asset yöneticisi mesh'le birlikte tutar
+	// (Unity'deki "Read/Write" açık mesh gibi); paylaşılır, değişmez (mesh yeniden yüklenince yenisi gelir).
+	struct CATALYST_API CollisionMesh {
+		std::vector<glm::vec3> positions;
+		std::vector<uint32_t> indices;	// üçgen listesi
+
+		static std::shared_ptr<const CollisionMesh> fromMeshData(const MeshData& data);
 	};
 
 	// Built-in primitive'ler (editörde "Create -> 3D Object" menüsü; Faz 6'da sabit UUID'li built-in asset'ler).

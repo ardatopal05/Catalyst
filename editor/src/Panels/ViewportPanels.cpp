@@ -20,6 +20,51 @@ using namespace Catalyst;
 using namespace Catalyst::Editor;
 
 namespace {
+	// Collider düzenleme tutamacı: yüzün ortası (dünyada) ve dışa doğru yönü.
+	struct ColliderHandle {
+		glm::vec3 position;
+		glm::vec3 direction;
+		int axis = 0;
+		float sign = 1.0f;
+	};
+
+	// Seçili collider'ın tutamaçları; fiziğin kullandığı boyutlarla (bkz. PhysicsWorld::buildShape).
+	std::vector<ColliderHandle> colliderHandles(Entity entity, const std::string& type) {
+		std::vector<ColliderHandle> handles;
+		const Transform& transform = entity.getTransform();
+		const glm::vec3 position = toGlm(transform.getWorldPosition());
+		const glm::mat3 rotation = glm::mat3_cast(toGlm(transform.getWorldRotation()));
+		const glm::vec3 scale = toGlm(transform.getWorldScale());
+		const glm::vec3 absScale = glm::abs(scale);
+		glm::vec3 center(0.0f), extent(0.0f);
+		if (const BoxCollider* box = type == "BoxCollider" ? entity.getComponent<BoxCollider>() : nullptr) {
+			center = toGlm(box->center) * scale;
+			extent = glm::abs(toGlm(box->size)) * absScale * 0.5f;
+		}
+		else if (const SphereCollider* sphere = type == "SphereCollider" ? entity.getComponent<SphereCollider>() : nullptr) {
+			center = toGlm(sphere->center) * scale;
+			extent = glm::vec3(sphere->radius * std::max({ absScale.x, absScale.y, absScale.z }));
+		}
+		else if (const CapsuleCollider* capsule = type == "CapsuleCollider" ? entity.getComponent<CapsuleCollider>() : nullptr) {
+			center = toGlm(capsule->center) * scale;
+			const float radius = capsule->radius * std::max(absScale.x, absScale.z);
+			extent = glm::vec3(radius, std::max(capsule->height * absScale.y * 0.5f, radius), radius);
+		}
+		else {
+			return handles;
+		}
+		for (int axis = 0; axis < 3; ++axis) {
+			for (const float sign : { 1.0f, -1.0f }) {
+				glm::vec3 local = center;
+				local[axis] += sign * extent[axis];
+				glm::vec3 direction(0.0f);
+				direction[axis] = sign;
+				handles.push_back({ position + rotation * local, glm::normalize(rotation * direction), axis, sign });
+			}
+		}
+		return handles;
+	}
+
 	RenderTarget::Desc hdrDesc(const char* name) {
 		return { SceneRenderer::ColorFormat, SceneRenderer::DepthFormat, name };
 	}
@@ -125,7 +170,7 @@ void SceneViewPanel::update(EditorContext& context, float deltaTime) {
 	m_camera.update(deltaTime, m_hovered);
 }
 
-void SceneViewPanel::drawColliders(Entity entity) {
+void SceneViewPanel::drawColliders(EditorContext& context, Entity entity) {
 	// Seçili nesnenin fizik şekilleri (Unity'deki yeşil çizgiler); trigger'lar sarı. Boyutlar fiziğin kullandığıyla aynı:
 	// dünya ölçeğiyle çarpılmış, nesnenin konumu ve dönüşüyle.
 	const Transform& transform = entity.getTransform();
@@ -154,6 +199,168 @@ void SceneViewPanel::drawColliders(Entity entity) {
 		for (const glm::vec3 side : { glm::vec3(radius, 0.0f, 0.0f), glm::vec3(-radius, 0.0f, 0.0f), glm::vec3(0.0f, 0.0f, radius), glm::vec3(0.0f, 0.0f, -radius) })
 			DebugDraw::line(world(side + glm::vec3(0.0f, half, 0.0f)), world(side - glm::vec3(0.0f, half, 0.0f)), lineColor);
 	}
+	if (const MeshCollider* meshCollider = entity.getComponent<MeshCollider>(); meshCollider && context.assets) {
+		// Mesh'in üçgenleri (büyük mesh'lerde yalnızca sınır kutusu). Dışbükey şekil fizikte mesh'i sarar; çizim yaklaşık.
+		UUID meshID = meshCollider->mesh.getID();
+		if (!meshID.isValid()) {
+			if (const MeshRenderer* renderer = entity.getComponent<MeshRenderer>())
+				meshID = renderer->mesh.getID();
+		}
+		const std::shared_ptr<const CollisionMesh> mesh = meshID.isValid() ? context.assets->getCollisionMesh(meshID) : nullptr;
+		if (mesh) {
+			const glm::mat4 world = toGlm(transform.getWorldMatrix());
+			const glm::vec4 lineColor = color(meshCollider->isTrigger);
+			constexpr size_t MaxTriangles = 8192;
+			if (mesh->indices.size() / 3 <= MaxTriangles) {
+				const auto point = [&](uint32_t index) { return glm::vec3(world * glm::vec4(mesh->positions[index], 1.0f)); };
+				for (size_t i = 0; i + 2 < mesh->indices.size(); i += 3) {
+					const uint32_t a = mesh->indices[i], b = mesh->indices[i + 1], c = mesh->indices[i + 2];
+					if (a >= mesh->positions.size() || b >= mesh->positions.size() || c >= mesh->positions.size())
+						continue;
+					DebugDraw::line(point(a), point(b), lineColor);
+					DebugDraw::line(point(b), point(c), lineColor);
+					DebugDraw::line(point(c), point(a), lineColor);
+				}
+			}
+			else {
+				AABB local;
+				for (const glm::vec3& p : mesh->positions)
+					local.expand(p);
+				const AABB bounds = local.transformed(world);
+				DebugDraw::box(bounds.getCenter(), bounds.getExtents(), lineColor);
+			}
+		}
+	}
+}
+
+std::optional<ImVec2> SceneViewPanel::projectToPixel(const glm::vec3& world) const {
+	const glm::vec4 clip = m_viewProjection * glm::vec4(world, 1.0f);
+	if (clip.w <= 1.0e-4f)
+		return std::nullopt;
+	const glm::vec3 ndc = glm::vec3(clip) / clip.w;
+	return ImVec2((ndc.x * 0.5f + 0.5f) * m_size.x, (0.5f - ndc.y * 0.5f) * m_size.y);
+}
+
+void SceneViewPanel::drawColliderHandles(EditorContext& context, const ImVec2& imageMin) {
+	if (context.colliderEdit.empty()) {
+		m_colliderDrag.reset();
+		return;
+	}
+	const Entity primary = context.getPrimarySelection();
+	const std::string type = context.colliderEdit;
+	const bool hasCollider = primary && ((type == "BoxCollider" && primary.hasComponent<BoxCollider>())
+		|| (type == "SphereCollider" && primary.hasComponent<SphereCollider>()) || (type == "CapsuleCollider" && primary.hasComponent<CapsuleCollider>()));
+	const bool cancel = ImGui::IsKeyPressed(ImGuiKey_Escape, false) && (m_hovered || ImGui::IsWindowFocused());
+	if (!hasCollider || primary.getID() != context.colliderEditEntity || context.selection.getEntities().size() != 1 || cancel) {
+		// Seçim değişti, collider silindi ya da Escape: düzenleme biter.
+		context.colliderEdit.clear();
+		context.colliderEditEntity = UUID::invalid();
+		m_colliderDrag.reset();
+		return;
+	}
+
+	const std::vector<ColliderHandle> handles = colliderHandles(primary, type);
+	const ImGuiIO& io = ImGui::GetIO();
+	ImDrawList* draw = ImGui::GetWindowDrawList();
+	int hovered = -1;
+	float best = 9.0f * 9.0f;
+	std::vector<std::optional<ImVec2>> screen(handles.size());
+	for (size_t i = 0; i < handles.size(); ++i) {
+		const std::optional<ImVec2> pixel = worldToPixel(fromGlm(handles[i].position));
+		if (!pixel)
+			continue;
+		screen[i] = ImVec2(imageMin.x + pixel->x, imageMin.y + pixel->y);
+		const float dx = io.MousePos.x - screen[i]->x, dy = io.MousePos.y - screen[i]->y;
+		if (!m_colliderDrag && m_hovered && !m_camera.isControlling() && dx * dx + dy * dy < best) {
+			best = dx * dx + dy * dy;
+			hovered = static_cast<int>(i);
+		}
+	}
+	for (size_t i = 0; i < handles.size(); ++i) {
+		if (!screen[i])
+			continue;
+		const bool active = (m_colliderDrag && m_colliderDrag->handle == static_cast<int>(i)) || hovered == static_cast<int>(i);
+		draw->AddCircleFilled(*screen[i], active ? 6.5f : 5.0f, active ? IM_COL32(255, 235, 120, 255) : IM_COL32(90, 240, 110, 255));
+		draw->AddCircle(*screen[i], active ? 6.5f : 5.0f, IM_COL32(20, 40, 20, 220), 0, 1.5f);
+	}
+
+	// Sürükleme başlangıcı: tutamacın ekseninin ekrandaki karşılığı (bir birim) bir kez hesaplanır.
+	if (!m_colliderDrag && hovered >= 0 && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !io.KeyAlt) {
+		const ColliderHandle& handle = handles[hovered];
+		const glm::vec3 eye = toGlm(m_camera.getTransform().position);
+		const float axisLength = std::max(glm::length(handle.position - eye) * 0.1f, 0.01f);
+		const std::optional<ImVec2> from = projectToPixel(handle.position);
+		const std::optional<ImVec2> to = projectToPixel(handle.position + handle.direction * axisLength);
+		if (from && to) {
+			ColliderDrag drag;
+			drag.handle = hovered;
+			drag.mouseStart = io.MousePos;
+			drag.axisPixels = ImVec2(to->x - from->x, to->y - from->y);
+			drag.axisLength = axisLength;
+			drag.before = captureComponent(primary, { type });
+			if (const BoxCollider* box = primary.getComponent<BoxCollider>(); box && type == "BoxCollider") {
+				drag.size = box->size;
+				drag.center = box->center;
+			}
+			if (const SphereCollider* sphere = primary.getComponent<SphereCollider>(); sphere && type == "SphereCollider")
+				drag.radius = sphere->radius;
+			if (const CapsuleCollider* capsule = primary.getComponent<CapsuleCollider>(); capsule && type == "CapsuleCollider") {
+				drag.radius = capsule->radius;
+				drag.height = capsule->height;
+			}
+			m_colliderDrag = drag;
+			m_iconClicked = true;	// bu tık seçim değil
+		}
+	}
+	if (!m_colliderDrag)
+		return;
+
+	if (ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+		// Farenin tutamaç ekseni boyunca gittiği yol (dünya birimi): dışarı doğru pozitif.
+		const ColliderDrag& drag = *m_colliderDrag;
+		const ColliderHandle& handle = handles[drag.handle];
+		const float axisSquared = drag.axisPixels.x * drag.axisPixels.x + drag.axisPixels.y * drag.axisPixels.y;
+		if (axisSquared < 1.0f)
+			return;	// eksen kameraya bakıyor: sürüklenemez
+		const ImVec2 delta(io.MousePos.x - drag.mouseStart.x, io.MousePos.y - drag.mouseStart.y);
+		float distance = (delta.x * drag.axisPixels.x + delta.y * drag.axisPixels.y) / axisSquared * drag.axisLength;
+		if (context.snap || io.KeyCtrl)
+			distance = std::round(distance / context.snapTranslate) * context.snapTranslate;
+		const glm::vec3 scale = toGlm(primary.getTransform().getWorldScale());
+		const float axisScale = std::max(std::abs(scale[handle.axis]), 1.0e-4f);
+		const glm::vec3 absScale = glm::abs(scale);
+		if (BoxCollider* box = primary.getComponent<BoxCollider>(); box && type == "BoxCollider") {
+			// Karşı yüz yerinde kalır: boy uzar, merkez yarısı kadar kayar.
+			const float startSize = std::abs(drag.size[handle.axis]);
+			const float newSize = std::max(startSize + distance / axisScale, 0.001f);
+			const float moved = (newSize - startSize) * axisScale;
+			Vector3 size = drag.size, center = drag.center;
+			float* sizeAxis = handle.axis == 0 ? &size.x : handle.axis == 1 ? &size.y : &size.z;
+			float* centerAxis = handle.axis == 0 ? &center.x : handle.axis == 1 ? &center.y : &center.z;
+			*sizeAxis = newSize;
+			if (std::abs(scale[handle.axis]) > 1.0e-4f)
+				*centerAxis += handle.sign * moved * 0.5f / scale[handle.axis];
+			box->size = size;
+			box->center = center;
+		}
+		else if (SphereCollider* sphere = primary.getComponent<SphereCollider>(); sphere && type == "SphereCollider") {
+			const float maxScale = std::max({ absScale.x, absScale.y, absScale.z, 1.0e-4f });
+			sphere->radius = std::max(drag.radius + distance / maxScale, 0.001f);
+		}
+		else if (CapsuleCollider* capsule = primary.getComponent<CapsuleCollider>(); capsule && type == "CapsuleCollider") {
+			// Yükseklik iki ucu birlikte (merkez sabit), yan tutamaçlar yarıçapı değiştirir.
+			if (handle.axis == 1)
+				capsule->height = std::max(drag.height + 2.0f * distance / std::max(absScale.y, 1.0e-4f), 0.0f);
+			else
+				capsule->radius = std::max(drag.radius + distance / std::max({ absScale.x, absScale.z, 1.0e-4f }), 0.001f);
+		}
+		return;
+	}
+	// Bırakıldı: tek undo adımı (Play'de doğrudan uygulanmış olur, Stop'ta atılır).
+	const std::string after = captureComponent(primary, { type });
+	if (after != m_colliderDrag->before && context.isEditing())
+		context.execute(std::make_unique<ComponentDataCommand>("Collider boyutu", primary.getID(), ComponentRef{ type }, m_colliderDrag->before, after));
+	m_colliderDrag.reset();
 }
 
 void SceneViewPanel::addSceneGizmos(EditorContext& context) {
@@ -188,7 +395,7 @@ void SceneViewPanel::addSceneGizmos(EditorContext& context) {
 		if (context.assets && computeBounds(*context.assets, entity, bounds))
 			DebugDraw::box(bounds.getCenter(), bounds.getExtents(), selectionColor);
 		// Seçim kutusundan sonra: aynı kenarlarda (küp gibi) collider'ın yeşili görünsün.
-		drawColliders(entity);
+		drawColliders(context, entity);
 	}
 }
 
@@ -312,8 +519,8 @@ void SceneViewPanel::drawGizmo(EditorContext& context, const ImVec2& imageMin) {
 	ImGuizmo::SetDrawlist();
 	ImGuizmo::SetRect(imageMin.x, imageMin.y, m_size.x, m_size.y);
 	ImGuizmo::Enable(!m_camera.isControlling());
-	if (!primary || context.gizmoMode == GizmoMode::None) {
-		m_gizmoActive = false;
+	if (!primary || context.gizmoMode == GizmoMode::None || !context.colliderEdit.empty()) {
+		m_gizmoActive = false;	// collider düzenlenirken taşıma gizmo'su yerine tutamaçlar
 		return;
 	}
 
@@ -541,6 +748,7 @@ void SceneViewPanel::onImGuiRender(EditorContext& context) {
 	handleDrop(context, imageMin);
 	drawOverlay(context, imageMin, m_size);
 	drawGizmo(context, imageMin);
+	drawColliderHandles(context, imageMin);
 	handleClicks(context, imageMin);
 
 	// Bilgi: sağ altta kamera hızı / kontroller

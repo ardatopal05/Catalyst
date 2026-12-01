@@ -48,7 +48,11 @@ namespace Catalyst::Editor {
 			uint64_t frame = 0;
 		};
 		void addSceneGizmos(EditorContext& context);
-		void drawColliders(Entity entity);
+		void drawColliders(EditorContext& context, Entity entity);
+		// Inspector'da "Collider'ı düzenle" açıkken: yüzlerdeki tutamaçlar, sürükleyince boyut (tek undo adımı).
+		void drawColliderHandles(EditorContext& context, const ImVec2& imageMin);
+		// Dünyadaki noktanın görünümdeki pikseli; görünümün dışında da (yalnızca kameranın önündeyse).
+		std::optional<ImVec2> projectToPixel(const glm::vec3& world) const;
 		void drawOverlay(EditorContext& context, const ImVec2& imageMin, const ImVec2& imageSize);
 		void drawToolbar(EditorContext& context);
 		void handleClicks(EditorContext& context, const ImVec2& imageMin);
@@ -69,6 +73,16 @@ namespace Catalyst::Editor {
 		ImVec2 m_clickPosition{ 0.0f, 0.0f };
 		bool m_gizmoActive = false;
 		std::vector<TransformsCommand::Change> m_gizmoBefore;
+		struct ColliderDrag {
+			int handle = 0;
+			ImVec2 mouseStart{ 0.0f, 0.0f };
+			ImVec2 axisPixels{ 0.0f, 0.0f };	// tutamacın ekseninde axisLength birimin ekrandaki karşılığı
+			float axisLength = 1.0f;
+			std::string before;					// undo için bileşenin ilk hali
+			Vector3 size, center;
+			float radius = 0.0f, height = 0.0f;
+		};
+		std::optional<ColliderDrag> m_colliderDrag;
 		EditorCamera m_camera;
 		glm::mat4 m_viewProjection{ 1.0f };
 		ImVec2 m_size{ 0.0f, 0.0f };

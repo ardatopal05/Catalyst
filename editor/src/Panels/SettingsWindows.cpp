@@ -3,18 +3,27 @@
 #include "Core/Input/InputActions.h"
 #include "Core/Input/InputNames.h"
 #include "Core/Input/InputState.h"
+#include "Physics/PhysicsSettings.h"
 #include "Scripting/ExternalEditor.h"
 #include "UI/EditorUI.h"
 
 #include <imgui/imgui.h>
 
 #include <algorithm>
+#include <cmath>
 #include <format>
 
 using namespace Catalyst;
 using namespace Catalyst::Editor;
 
 void ProjectSettingsWindow::onImGuiRender(EditorContext& context) {
+	// Başka bir panelin istediği sekme (Inspector'da "Katmanları düzenle...")
+	if (!context.projectSettingsTab.empty()) {
+		open = true;
+		m_selectTab = context.projectSettingsTab;
+		context.projectSettingsTab.clear();
+		ImGui::SetWindowFocus(getTitle());
+	}
 	if (!open) {
 		m_listenBinding = SIZE_MAX;
 		return;
@@ -33,6 +42,15 @@ void ProjectSettingsWindow::onImGuiRender(EditorContext& context) {
 			drawInput(context);
 			ImGui::EndTabItem();
 		}
+		if (ImGui::BeginTabItem(ICON_FA_ATOM "  Fizik", nullptr, m_selectTab == "Fizik" ? ImGuiTabItemFlags_SetSelected : 0)) {
+			drawPhysics(context);
+			ImGui::EndTabItem();
+		}
+		if (ImGui::BeginTabItem(ICON_FA_LAYER_GROUP "  Katmanlar", nullptr, m_selectTab == "Katmanlar" ? ImGuiTabItemFlags_SetSelected : 0)) {
+			drawLayers(context);
+			ImGui::EndTabItem();
+		}
+		m_selectTab.clear();
 		ImGui::EndTabBar();
 	}
 	ImGui::End();
@@ -81,7 +99,7 @@ void ProjectSettingsWindow::drawGeneral(EditorContext& context) {
 		Gui::endProperties();
 	}
 	ImGui::SeparatorText("Sonraki fazlarda");
-	ImGui::TextDisabled("Fizik katmanları (Faz 9), build ayarları (Faz 12).");
+	ImGui::TextDisabled("Build ayarları (Faz 12).");
 	if (changed) {
 		std::string error;
 		if (!project.save(&error))
@@ -319,6 +337,113 @@ void ProjectSettingsWindow::drawInput(EditorContext& context) {
 		std::string error;
 		if (!InputActions::save(context.project.getRoot() / InputActions::SettingsFile, &error))
 			CATALYST_ERROR("Girdi ayarları kaydedilemedi: {0}", error);
+	}
+}
+
+void ProjectSettingsWindow::drawPhysics(EditorContext& context) {
+	// Düzenlenen kopya; değişiklik hemen kaydedilir, bir sonraki Play'de (ve Simulate'te) geçerli olur.
+	PhysicsSettings settings = PhysicsSettings::getProject();
+	bool changed = false;
+	ImGui::TextDisabled("Play'e basınca geçerli olur. Oyun kodundan: Physics::setGravity(...)");
+	if (Gui::beginProperties("##physics")) {
+		Gui::property("Yerçekimi", "m/sn² (dünyada; varsayılan 0, -9.81, 0)");
+		changed |= ImGui::DragFloat3("##gravity", &settings.gravity.x, 0.05f, -100.0f, 100.0f, "%.2f");
+
+		Gui::property("Adım sıklığı", "Saniyedeki fizik adımı (onFixedUpdate da bu sıklıkla). Yüksek değer daha doğru, daha pahalı.");
+		int rate = static_cast<int>(std::lround(1.0f / settings.fixedTimestep));
+		if (ImGui::SliderInt("##rate", &rate, 20, 240, "%d Hz")) {
+			settings.fixedTimestep = 1.0f / static_cast<float>(std::clamp(rate, 20, 240));
+			changed = true;
+		}
+
+		Gui::property("Frame başına en çok adım", "Yavaş bir frame'de en çok bu kadar adım atılır; fazlası atlanır (oyun yavaşlar ama donmaz).");
+		changed |= ImGui::SliderInt("##steps", &settings.maxStepsPerFrame, 1, 16);
+		Gui::endProperties();
+	}
+
+	// Çarpışma matrisi: yalnızca adı olan katmanlar (Unity'deki üçgen tablo).
+	ImGui::SeparatorText("Katman çarpışma matrisi");
+	ImGui::TextDisabled("İşaretli çiftler çarpışır. Katman adları Katmanlar sekmesinde.");
+	std::vector<int> layers;
+	for (int layer = 0; layer < LayerMask::Count; ++layer) {
+		if (!Layers::getName(layer).empty())
+			layers.push_back(layer);
+	}
+	const int count = static_cast<int>(layers.size());
+	if (ImGui::BeginTable("##matrix", count + 1, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollX)) {
+		ImGui::TableSetupColumn("##names");
+		for (int column = 0; column < count; ++column)
+			ImGui::TableSetupColumn(std::to_string(layers[column]).c_str());
+		ImGui::TableNextRow(ImGuiTableRowFlags_Headers);
+		for (int column = 0; column < count; ++column) {
+			ImGui::TableSetColumnIndex(column + 1);
+			ImGui::TextUnformatted(std::to_string(layers[column]).c_str());
+			if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+				ImGui::SetTooltip("%s", Layers::getName(layers[column]).c_str());
+		}
+		for (int row = 0; row < count; ++row) {
+			ImGui::TableNextRow();
+			ImGui::TableSetColumnIndex(0);
+			ImGui::AlignTextToFramePadding();
+			ImGui::Text("%d: %s", layers[row], Layers::getName(layers[row]).c_str());
+			for (int column = row; column < count; ++column) {
+				ImGui::TableSetColumnIndex(column + 1);
+				bool collide = settings.canCollide(layers[row], layers[column]);
+				ImGui::PushID(row * LayerMask::Count + column);
+				if (ImGui::Checkbox("##pair", &collide)) {
+					settings.setCollision(layers[row], layers[column], collide);
+					changed = true;
+				}
+				if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+					ImGui::SetTooltip("%s - %s", Layers::getName(layers[row]).c_str(), Layers::getName(layers[column]).c_str());
+				ImGui::PopID();
+			}
+		}
+		ImGui::EndTable();
+	}
+	if (changed) {
+		PhysicsSettings::setProject(settings);
+		std::string error;
+		if (!PhysicsSettings::save(context.project.getRoot() / PhysicsSettings::SettingsFile, &error))
+			CATALYST_ERROR("Fizik ayarları kaydedilemedi: {0}", error);
+	}
+}
+
+void ProjectSettingsWindow::drawLayers(EditorContext& context) {
+	ImGui::TextDisabled("Oyun kodu: LayerMask::get(\"Player\"), entity.setLayer(LayerMask::nameToLayer(\"Player\"))");
+	const Layers::Names& names = Layers::get();
+	if (!ImGui::IsAnyItemActive()) {
+		for (int i = 0; i < LayerMask::Count; ++i)
+			m_layerBuffers[i] = names[i];
+	}
+	bool changed = false;
+	Layers::Names edited = names;
+	if (Gui::beginProperties("##layers")) {
+		for (int i = 0; i < LayerMask::Count; ++i) {
+			const std::string label = std::format("Katman {}", i);
+			Gui::property(label.c_str(), Layers::isBuiltin(i) ? "Hazır katman: adı değişmez." : nullptr);
+			ImGui::PushID(i);
+			ImGui::BeginDisabled(Layers::isBuiltin(i));
+			Gui::inputText("##name", m_layerBuffers[i]);
+			ImGui::EndDisabled();
+			if (ImGui::IsItemDeactivatedAfterEdit() && m_layerBuffers[i] != names[i]) {
+				const int existing = Layers::find(m_layerBuffers[i]);
+				if (existing >= 0 && existing != i)
+					CATALYST_WARN("'{0}' adı zaten {1}. katmanın; değiştirilmedi.", m_layerBuffers[i], existing);
+				else {
+					edited[i] = m_layerBuffers[i];
+					changed = true;
+				}
+			}
+			ImGui::PopID();
+		}
+		Gui::endProperties();
+	}
+	if (changed) {
+		Layers::set(edited);
+		std::string error;
+		if (!Layers::save(context.project.getRoot() / Layers::SettingsFile, &error))
+			CATALYST_ERROR("Katman ayarları kaydedilemedi: {0}", error);
 	}
 }
 

@@ -765,9 +765,12 @@ void EditorSelfTest::update() {
 		return;
 	}
 	case 801: {
-		if (std::chrono::steady_clock::now() - m_scriptsStarted < std::chrono::milliseconds(2500))
-			return;
+		// Koşul gerçekleşene kadar (en çok 20 sn): frame hızı düşükse (ör. ekran uykudayken sunum yavaşlar) fizik de
+		// yavaşlar (frame başına en çok 4 adım); test duvar saatine bağlı olmasın.
 		const Entity simulated = m_context.runtimeScene ? m_context.runtimeScene->findByID(m_root) : Entity();
+		const bool settled = simulated && std::abs(simulated.getTransform().position.y - 0.5f) < 0.006f;
+		if (!settled && std::chrono::steady_clock::now() - m_scriptsStarted < std::chrono::seconds(20))
+			return;
 		const Entity edited = m_context.editScene->findByID(m_root);
 		CATALYST_INFO("SELFTEST: Simulate'te küp y = {0:.3f}", simulated ? simulated.getTransform().position.y : -1.0f);
 		check(m_context.playState == PlayState::Simulate && simulated && std::abs(simulated.getTransform().position.y - 0.5f) < 0.006f,
@@ -781,14 +784,89 @@ void EditorSelfTest::update() {
 		return;
 	}
 	case 802: {
-		if (std::chrono::steady_clock::now() - m_scriptsStarted < std::chrono::milliseconds(2500))
-			return;
 		const Entity running = m_context.runtimeScene ? m_context.runtimeScene->findByID(m_root) : Entity();
+		const bool landed = running && std::abs(running.getTransform().position.y - 0.5f) < 0.006f;
+		if (!landed && std::chrono::steady_clock::now() - m_scriptsStarted < std::chrono::seconds(20))
+			return;
 		CATALYST_INFO("SELFTEST: Play'de küp y = {0:.3f}", running ? running.getTransform().position.y : -1.0f);
 		check(running && std::abs(running.getTransform().position.y - 0.5f) < 0.006f, "Play'de küp zemine düşüp oturur");
 		m_hooks.stop();
 		const Entity edited = m_context.editScene->findByID(m_root);
 		check(edited && edited.getTransform().position.y == 4.0f, "Stop'ta sahne Play öncesi halinde");
+		// 9.1b: temas olayları ve sorgular gerçek bir script'te (oyun modülünün DLL'i üzerinden).
+		const std::filesystem::path scripts = m_context.project.getScriptsDirectory() / "Scripts";
+		std::error_code ec;
+		std::filesystem::create_directories(scripts, ec);
+		std::ofstream(scripts / "ImpactCounter.h", std::ios::binary | std::ios::trunc)
+			<< "#pragma once\n#include <Catalyst/Script.h>\nusing namespace Catalyst;\n\n"
+			<< "class ImpactCounter : public Behaviour {\npublic:\n"
+			<< "\tint hits = 0;\n\tint triggers = 0;\n\tfloat groundDistance = -1.0f;\n\n"
+			<< "\tvoid onCollisionEnter(const Collision& collision) override {\n"
+			<< "\t\t++hits;\n\t\tDebug::log(\"SELFTEST: çarpışma: {} (hız {:.1f})\", collision.other.getName(), collision.relativeVelocity.length());\n\t}\n"
+			<< "\tvoid onTriggerEnter(Entity) override { ++triggers; }\n"
+			<< "\tvoid onUpdate(Timestep) override {\n"
+			<< "\t\tRaycastHit hit;\n"
+			<< "\t\tgroundDistance = Physics::raycast(getTransform().position, Vector3::down, hit, 20.0f) ? hit.distance : -1.0f;\n"
+			<< "\t}\n};\n";
+		m_scriptsStarted = std::chrono::steady_clock::now();
+		m_reloadsBefore = m_hooks.scripting ? m_hooks.scripting->getReloadCount() : 0;
+		m_step = 803;
+		return;
+	}
+	case 803: {
+		if (!waitForScripts(m_reloadsBefore) && ComponentRegistry::findBehaviourType("ImpactCounter") == nullptr)
+			return;
+		check(ComponentRegistry::findBehaviourType("ImpactCounter") != nullptr, "temas olaylarını dinleyen script derlenir");
+		m_context.execute(std::make_unique<AddComponentCommand>(m_root, "ImpactCounter", true));
+		// Küpün düşerken içinden geçeceği tetik bölgesi; katmanı komutla değişir ve geri alınır.
+		const Entity zone = Actions::createEntity(m_context, Actions::CreateKind::Empty);
+		if (zone) {
+			const UUID zoneID = zone.getID();
+			const ComponentRef transform{ "Transform" };
+			const std::string before = captureComponent(zone, transform);
+			zone.getTransform().position = Vector3(0.0f, 2.0f, 0.0f);
+			m_context.execute(std::make_unique<TransformsCommand>(std::vector<TransformsCommand::Change>{ { zoneID, before, captureComponent(zone, transform) } }));
+			m_context.execute(std::make_unique<AddComponentCommand>(zoneID, "BoxCollider", false));
+			const ComponentRef box{ "BoxCollider" };
+			const std::string boxBefore = captureComponent(zone, box);
+			BoxCollider* collider = zone.getComponent<BoxCollider>();
+			collider->size = Vector3(3.0f, 0.5f, 3.0f);
+			collider->isTrigger = true;
+			m_context.execute(std::make_unique<ComponentDataCommand>("BoxCollider", zoneID, box, boxBefore, captureComponent(zone, box)));
+			const EntityHeader header = EntityHeader::capture(zone);
+			EntityHeader moved = header;
+			moved.layer = LayerMask::IgnoreRaycast;
+			m_context.execute(std::make_unique<EntityHeaderCommand>("Katman", zoneID, header, moved));
+			check(zone.getLayer() == LayerMask::IgnoreRaycast, "katman komutla değişir");
+			m_context.history.undo(m_context);
+			check(m_context.editScene->findByID(zoneID).getLayer() == LayerMask::Default, "katman değişikliği geri alınır");
+		}
+		m_hooks.play();
+		m_scriptsStarted = std::chrono::steady_clock::now();
+		m_step = 804;
+		return;
+	}
+	case 804: {
+		const auto* landedDistance = static_cast<const float*>(runtimeField(m_root, "ImpactCounter", "groundDistance"));
+		const bool landed = landedDistance && std::abs(*landedDistance - 0.5f) < 0.02f;
+		if (!landed && std::chrono::steady_clock::now() - m_scriptsStarted < std::chrono::seconds(20))
+			return;
+		m_stepFrames = 0;
+		m_step = 805;
+		return;
+	}
+	case 805: {
+		// Oturduktan sonra bir süre daha (uyusun): temas yeniden Enter üretmemeli.
+		if (++m_stepFrames < 60)
+			return;
+		const auto* hits = static_cast<const int*>(runtimeField(m_root, "ImpactCounter", "hits"));
+		const auto* triggers = static_cast<const int*>(runtimeField(m_root, "ImpactCounter", "triggers"));
+		const auto* distance = static_cast<const float*>(runtimeField(m_root, "ImpactCounter", "groundDistance"));
+		CATALYST_INFO("SELFTEST: script: {0} çarpışma, {1} tetik, zemine {2:.3f}", hits ? *hits : -1, triggers ? *triggers : -1, distance ? *distance : -1.0f);
+		check(hits && *hits == 1, "onCollisionEnter zemine bir kez gelir (uyuyunca yeniden gelmez)");
+		check(triggers && *triggers == 1, "onTriggerEnter düşerken geçilen bölgede bir kez gelir");
+		check(distance && std::abs(*distance - 0.5f) < 0.02f, "Physics::raycast küpün kendisini değil zemini görür (0.5)");
+		m_hooks.stop();
 		m_context.selection.select(m_root);	// collider'ı sahne görünümünde (ekran görüntüsü için)
 		m_step = 100;
 		return;

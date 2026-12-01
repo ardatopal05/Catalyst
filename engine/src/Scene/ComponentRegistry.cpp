@@ -47,6 +47,7 @@ namespace {
 			result[static_cast<size_t>(Detail::ComponentId::BoxCollider)] = makeType<BoxCollider>("BoxCollider", "Fizik");
 			result[static_cast<size_t>(Detail::ComponentId::SphereCollider)] = makeType<SphereCollider>("SphereCollider", "Fizik");
 			result[static_cast<size_t>(Detail::ComponentId::CapsuleCollider)] = makeType<CapsuleCollider>("CapsuleCollider", "Fizik");
+			result[static_cast<size_t>(Detail::ComponentId::MeshCollider)] = makeType<MeshCollider>("MeshCollider", "Fizik");
 			return result;
 		}();
 		return types;

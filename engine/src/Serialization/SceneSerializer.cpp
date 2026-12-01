@@ -309,8 +309,11 @@ namespace {
 			}
 			std::string tag;
 			bool active = true;
+			int64_t layer = 0;
 			if (Yaml::readKey(node, "tag", tag))
 				entity.setTag(tag);
+			if (Yaml::readKey(node, "layer", layer))
+				entity.setLayer(static_cast<int>(layer));
 			if (Yaml::readKey(node, "active", active))
 				entity.setActive(active);
 			created.emplace_back(entity, node);
@@ -361,6 +364,8 @@ namespace {
 		out << YAML::Key << "name" << YAML::Value << YAML::DoubleQuoted << entity.getName();
 		out << YAML::Key << "tag" << YAML::Value << YAML::DoubleQuoted << entity.getTag();
 		out << YAML::Key << "active" << YAML::Value << entity.isActive();
+		if (entity.getLayer() != 0)
+			out << YAML::Key << "layer" << YAML::Value << entity.getLayer();
 		if (const Entity parent = entity.getParent()) {
 			out << YAML::Key << "parent" << YAML::Value;
 			Yaml::write(out, parent.getID());

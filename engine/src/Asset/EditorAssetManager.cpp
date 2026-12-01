@@ -100,6 +100,12 @@ void EditorAssetManager::createBuiltins() {
 	addBuiltin(QuadMesh, AssetType::Mesh, "Quad");
 	addBuiltin(LitShader, AssetType::Shader, "Lit");
 	addBuiltin(DefaultMaterial, AssetType::Material, "Default");
+	// Fizik kopyaları (MeshCollider) GPU olmadan da: testler ve sunucu benzeri kullanımlar.
+	getSlot(CubeMesh).collision = CollisionMesh::fromMeshData(Primitives::cube());
+	getSlot(SphereMesh).collision = CollisionMesh::fromMeshData(Primitives::sphere());
+	getSlot(CapsuleMesh).collision = CollisionMesh::fromMeshData(Primitives::capsule());
+	getSlot(PlaneMesh).collision = CollisionMesh::fromMeshData(Primitives::plane(10.0f, 1, 1.0f));
+	getSlot(QuadMesh).collision = CollisionMesh::fromMeshData(Primitives::quad());
 	if (!m_device) {
 		getSlot(DefaultMaterial).material = std::make_unique<MaterialData>();
 		return;
@@ -368,6 +374,12 @@ void EditorAssetManager::finishModel(LoadResult& result) {
 		m_registry.add(std::move(child));
 	}
 
+	// Mesh'lerin fizik kopyaları (MeshCollider; yeniden yüklemede yenisi, fizik değişikliği görüp gövdeyi yeniden kurar).
+	for (const SubAssetInfo& sub : subAssets) {
+		if (sub.type == AssetType::Mesh && sub.index < data.meshes.size())
+			getSlot(sub.id).collision = CollisionMesh::fromMeshData(data.meshes[sub.index]);
+	}
+
 	// GPU nesneleri (yeniden yüklemede eskiler önce bırakılır; kimlikler aynı kalır).
 	if (m_device) {
 		RHI::Device& device = *m_device;
@@ -530,6 +542,17 @@ const GpuMesh* EditorAssetManager::getMesh(UUID id) {
 	return slot && slot->state == State::Loaded && slot->mesh.isValid() ? &slot->mesh : nullptr;
 }
 
+std::shared_ptr<const CollisionMesh> EditorAssetManager::getCollisionMesh(UUID id) {
+	if (const Slot* slot = findSlot(id); slot && slot->collision)
+		return slot->collision;
+	const AssetMetadata* metadata = m_registry.get(id);
+	if (!metadata || metadata->type != AssetType::Mesh)
+		return nullptr;
+	requestLoad(id);
+	const Slot* slot = findSlot(id);
+	return slot ? slot->collision : nullptr;
+}
+
 const GpuMaterial* EditorAssetManager::getMaterial(UUID id) {
 	if (const Slot* slot = findSlot(id); slot && slot->state == State::Loaded && slot->material && slot->material->gpu.isValid())
 		return &slot->material->gpu;
@@ -638,6 +661,7 @@ UUID EditorAssetManager::createMesh(const MeshData& data, std::string_view name)
 	const UUID id = metadata.id;
 	m_registry.add(std::move(metadata));
 	Slot& slot = getSlot(id);
+	slot.collision = CollisionMesh::fromMeshData(data);
 	if (m_device)
 		slot.mesh = GpuMesh::create(*m_device, data, std::string(name));
 	slot.state = State::Loaded;

@@ -28,6 +28,15 @@ AABB AABB::transformed(const glm::mat4& matrix) const {
 
 // --- MeshData ---
 
+std::shared_ptr<const CollisionMesh> CollisionMesh::fromMeshData(const MeshData& data) {
+	auto mesh = std::make_shared<CollisionMesh>();
+	mesh->positions.reserve(data.vertices.size());
+	for (const Vertex& vertex : data.vertices)
+		mesh->positions.push_back(vertex.position);
+	mesh->indices = data.indices;
+	return mesh;
+}
+
 void MeshData::computeBounds() {
 	bounds = {};
 	for (const Vertex& vertex : vertices)

@@ -1,4 +1,5 @@
 #include "Catalyst/Scene/Entity.h"
+#include "Catalyst/Physics.h"
 #include "Core/Log/EngineLog.h"
 #include "Math/MathInterop.h"
 #include "Scene/ComponentRegistry.h"
@@ -46,6 +47,20 @@ const std::string& Entity::getTag() const {
 void Entity::setTag(std::string_view tag) const {
 	CATALYST_ENTITY_DATA("setTag", );
 	data.registry.get<NameComponent>(handle).tag = tag;
+}
+
+int Entity::getLayer() const {
+	CATALYST_ENTITY_DATA("getLayer", 0);
+	return data.registry.get<NameComponent>(handle).layer;
+}
+
+void Entity::setLayer(int layer) const {
+	CATALYST_ENTITY_DATA("setLayer", );
+	if (layer < 0 || layer >= LayerMask::Count) {
+		CATALYST_CORE_WARN("setLayer: katman 0..{0} olmalı ({1} verildi); değişmedi.", LayerMask::Count - 1, layer);
+		return;
+	}
+	data.registry.get<NameComponent>(handle).layer = static_cast<uint8_t>(layer);
 }
 
 UUID Entity::getID() const {

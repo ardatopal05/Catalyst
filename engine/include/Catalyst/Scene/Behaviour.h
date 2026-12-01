@@ -9,6 +9,8 @@
 #include <typeinfo>
 
 namespace Catalyst {
+	struct Collision;
+
 	// Oyun kodu bundan türetilir (Unity'deki MonoBehaviour). Bir entity'ye addComponent<T>() ile eklenir; motor
 	// oyun çalışırken fonksiyonlarını kendisi çağırır. İstediğiniz kadar alan ekleyebilirsiniz.
 	//
@@ -38,6 +40,17 @@ namespace Catalyst {
 		// Unity: FixedUpdate. Her fizik adımında bir kez, sabit aralıkla (saniyede 60; ts hep aynı). Sürekli kuvvetler
 		// (RigidBody::addForce) burada uygulanır. Bir frame'de hiç ya da birden fazla kez çağrılabilir.
 		virtual void onFixedUpdate(Timestep /*ts*/) {}
+
+		// Fizik olayları (roadmap 9.1). Fizik adımından sonra, iki nesnenin de Behaviour'larına gelir. Collision: iki
+		// collider çarpıştı (en az birinde Dynamic RigidBody). Trigger: biri tetikleyici (isTrigger) ve diğeri içine girdi.
+		// Enter ilk temas adımında, Stay temas sürdükçe her fizik adımında (uyuyan nesnelerde gelmez), Exit ayrılınca ya da
+		// diğer nesne silinince / pasifleşince.
+		virtual void onCollisionEnter(const Collision& /*collision*/) {}
+		virtual void onCollisionStay(const Collision& /*collision*/) {}
+		virtual void onCollisionExit(const Collision& /*collision*/) {}
+		virtual void onTriggerEnter(Entity /*other*/) {}
+		virtual void onTriggerStay(Entity /*other*/) {}
+		virtual void onTriggerExit(Entity /*other*/) {}
 		// Unity: OnDestroy.
 		virtual void onDestroy() {}
 

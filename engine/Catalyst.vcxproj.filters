@@ -411,6 +411,12 @@
     <ClInclude Include="include\Catalyst\Scene\Colliders.h">
       <Filter>include\Catalyst\Scene</Filter>
     </ClInclude>
+    <ClInclude Include="src\Physics\PhysicsSettings.h">
+      <Filter>src\Physics</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Catalyst\Physics.h">
+      <Filter>include\Catalyst</Filter>
+    </ClInclude>
     <ClCompile Include="src\Asset\AssetHandles.cpp">
       <Filter>src\Asset</Filter>
     </ClCompile>
@@ -754,6 +760,9 @@
       <Filter>src\Core\Input</Filter>
     </ClCompile>
     <ClCompile Include="src\Physics\PhysicsWorld.cpp">
+      <Filter>src\Physics</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Physics\PhysicsSettings.cpp">
       <Filter>src\Physics</Filter>
     </ClCompile>
     <None Include="..\build\Catalyst.Common.props">

@@ -9,6 +9,7 @@
 
 namespace Catalyst {
 	class PhysicsWorld;
+	struct PhysicsEvent;
 
 	// Sahneyi çalıştıranların (sandbox, ileride editör ve oyun player'ı) ve motorun sistemlerinin (SceneRenderer,
 	// Model) kullandığı arayüz. Oyun kodu bunları görmez; kullanıcı başlıklarında yalnızca script'lerin ihtiyacı var.
@@ -78,5 +79,7 @@ namespace Catalyst {
 		// Sabit adımlar: onFixedUpdate'ler (scripted: script'i olan entity'ler; Simulate'te boş) ve fizik; sonra fiziğin
 		// Transform'ları.
 		static void stepPhysics(Scene& scene, Timestep ts, const std::vector<entt::entity>& scripted);
+		// Bir adımın temas olayları: iki tarafın başlamış ve etkin Behaviour'larına (onCollision*/onTrigger*).
+		static void dispatchPhysicsEvents(Scene& scene, const std::vector<PhysicsEvent>& events);
 	};
 }

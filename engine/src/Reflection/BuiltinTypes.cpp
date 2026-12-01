@@ -61,6 +61,10 @@ void Reflection::registerBuiltinTypes() {
 		.field("height", &CapsuleCollider::height, { .minimum = 0.0f, .hasMinimum = true, .tooltip = "Uçlar dahil toplam boy (Y ekseni)" })
 		.field("center", &CapsuleCollider::center)
 		.field("isTrigger", &CapsuleCollider::isTrigger, { .tooltip = "Çarpışmaz, yalnızca içine girildiğini bildirir" });
+	reflect<MeshCollider>("MeshCollider")
+		.field("mesh", &MeshCollider::mesh, { .tooltip = "Boşsa nesnenin MeshRenderer'ındaki mesh" })
+		.field("convex", &MeshCollider::convex, { .tooltip = "Mesh'i saran dışbükey şekil: Dynamic RigidBody ile gerekir, daha hızlı" })
+		.field("isTrigger", &MeshCollider::isTrigger, { .tooltip = "Çarpışmaz, yalnızca içine girildiğini bildirir" });
 
 	reflect<Environment>("Environment", TypeKind::Struct)
 		.field("ambientColor", &Environment::ambientColor)

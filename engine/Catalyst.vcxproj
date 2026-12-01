@@ -84,6 +84,7 @@
     <ClInclude Include="include\Catalyst\Math\Vector3.h" />
     <ClInclude Include="include\Catalyst\Math\Vector4.h" />
     <ClInclude Include="include\Catalyst\MouseCodes.h" />
+    <ClInclude Include="include\Catalyst\Physics.h" />
     <ClInclude Include="include\Catalyst\Reflection.h" />
     <ClInclude Include="include\Catalyst\Scene\Behaviour.h" />
     <ClInclude Include="include\Catalyst\Scene\Camera.h" />
@@ -130,6 +131,7 @@
     <ClInclude Include="src\Events\KeyEvent.h" />
     <ClInclude Include="src\Events\MouseEvent.h" />
     <ClInclude Include="src\Math\MathInterop.h" />
+    <ClInclude Include="src\Physics\PhysicsSettings.h" />
     <ClInclude Include="src\Physics\PhysicsWorld.h" />
     <ClInclude Include="src\Platform\ChildProcess.h" />
     <ClInclude Include="src\Platform\FileWatcher.h" />
@@ -431,6 +433,7 @@
     <ClCompile Include="src\Math\Color.cpp" />
     <ClCompile Include="src\Math\Matrix4.cpp" />
     <ClCompile Include="src\Math\Quaternion.cpp" />
+    <ClCompile Include="src\Physics\PhysicsSettings.cpp" />
     <ClCompile Include="src\Physics\PhysicsWorld.cpp" />
     <ClCompile Include="src\Platform\ChildProcess.cpp" />
     <ClCompile Include="src\Platform\FileWatcher.cpp" />

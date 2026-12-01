@@ -42,6 +42,7 @@ namespace Catalyst {
 		std::string name;
 		std::string tag;
 		bool active = true;	// kendisi (Unity: activeSelf)
+		uint8_t layer = 0;	// 0..31 (LayerMask)
 	};
 
 	// Hiyerarşi: çift yönlü kardeş listesi. Kökler de sahnenin kök listesinde aynı şekilde bağlıdır (sıra korunur).

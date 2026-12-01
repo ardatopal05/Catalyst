@@ -1,4 +1,5 @@
 #include "Catalyst/Scene/Scene.h"
+#include "Catalyst/Physics.h"
 #include "Catalyst/Reflection.h"
 #include "Core/Log/EngineLog.h"
 #include "Core/Profiler.h"
@@ -34,6 +35,7 @@ namespace {
 		NameComponent& targetName = destination.registry.get<NameComponent>(to);
 		targetName.tag = name.tag;
 		targetName.active = name.active;
+		targetName.layer = name.layer;
 		for (const ComponentType& type : ComponentRegistry::getBuiltinTypes()) {
 			if (type.has(source.registry, from))
 				type.copy(source.registry, from, destination.registry, to);
@@ -385,11 +387,12 @@ void SceneHost::startRuntime(Scene& scene) {
 		return;
 	CATALYST_PROFILE_FUNCTION();
 	data.running = true;
-	// Fizik dünyası script'lerden önce: onCreate'te RigidBody'nin gövdesi var.
+	// Fizik dünyası script'lerden önce: onCreate'te RigidBody'nin gövdesi var (ve Physics:: sorguları çalışır).
 	if (!data.physics) {
 		data.physics = std::make_shared<PhysicsWorld>(scene);
 		data.physics->syncBodies();
 	}
+	const PhysicsWorld::CurrentScope physicsScope(data.physics.get());
 	++data.deferDepth;
 	std::vector<entt::entity> entities(data.registry.view<ScriptComponent>().begin(), data.registry.view<ScriptComponent>().end());
 	for (const entt::entity entity : entities) {
@@ -414,6 +417,8 @@ void SceneHost::stopRuntime(Scene& scene) {
 	if (!data.running)
 		return;
 	CATALYST_PROFILE_FUNCTION();
+	// onDestroy'larda da Physics:: sorguları çalışır (dünya en sonda yıkılır; kapsam yalnızca işaretçiyi geri koyar).
+	const PhysicsWorld::CurrentScope physicsScope(data.physics.get());
 	++data.deferDepth;
 	std::vector<entt::entity> entities(data.registry.view<ScriptComponent>().begin(), data.registry.view<ScriptComponent>().end());
 	for (const entt::entity entity : entities) {
@@ -442,6 +447,7 @@ void SceneHost::updateRuntime(Scene& scene, Timestep ts) {
 	if (!data.running)
 		startRuntime(scene);
 	entt::registry& registry = data.registry;
+	const PhysicsWorld::CurrentScope physicsScope(data.physics.get());
 
 	// Script'ler sırasında eklenen/silinen entity'ler bu listeyi bozmasın: önce bir kopya.
 	std::vector<entt::entity> entities(registry.view<ScriptComponent>().begin(), registry.view<ScriptComponent>().end());
@@ -530,10 +536,52 @@ void SceneHost::stepPhysics(Scene& scene, Timestep ts, const std::vector<entt::e
 		physics->step(fixed);
 		physics->accumulator -= fixed;
 		++steps;
+		// Temas olayları iki tarafın Behaviour'larına (Simulate'te script yok: atılır).
+		std::vector<PhysicsEvent> events = physics->takeEvents();
+		if (data.running && !events.empty())
+			dispatchPhysicsEvents(scene, events);
 	}
 	if (steps == settings.maxStepsPerFrame && physics->accumulator > fixed)
 		physics->accumulator = fixed;	// geride kalanı at (oyun yavaşlar ama donmaz)
 	physics->writeTransforms(physics->accumulator / fixed);
+}
+
+void SceneHost::dispatchPhysicsEvents(Scene& scene, const std::vector<PhysicsEvent>& events) {
+	CATALYST_PROFILE_FUNCTION();
+	SceneData& data = *scene.m_data;
+	entt::registry& registry = data.registry;
+	using Type = PhysicsEvent::Type;
+	// self: olayı alan, flip: çift b tarafından görülüyor (normal ve hız ters).
+	const auto deliver = [&](const PhysicsEvent& event, uint32_t self, uint32_t other, bool flip) {
+		const auto handle = static_cast<entt::entity>(self);
+		if (!registry.valid(handle) || !registry.all_of<ScriptComponent>(handle) || !isActiveInHierarchy(registry, handle))
+			return;
+		const auto otherHandle = static_cast<entt::entity>(other);
+		const Entity otherEntity = registry.valid(otherHandle) ? makeEntity(scene, otherHandle) : Entity();
+		const Collision collision{ otherEntity, event.point, flip ? -event.normal : event.normal,
+			flip ? -event.relativeVelocity : event.relativeVelocity };
+		for (size_t i = 0;; ++i) {
+			ScriptComponent* scripts = registry.valid(handle) ? registry.try_get<ScriptComponent>(handle) : nullptr;
+			if (!scripts || i >= scripts->scripts.size())
+				break;
+			ScriptInstance& instance = scripts->scripts[i];
+			if (instance.pendingRemoval || !instance.started || !instance.behaviour->isEnabled())
+				continue;
+			Behaviour& behaviour = *instance.behaviour;
+			switch (event.type) {
+			case Type::CollisionEnter: behaviour.onCollisionEnter(collision); break;
+			case Type::CollisionStay: behaviour.onCollisionStay(collision); break;
+			case Type::CollisionExit: behaviour.onCollisionExit(collision); break;
+			case Type::TriggerEnter: behaviour.onTriggerEnter(otherEntity); break;
+			case Type::TriggerStay: behaviour.onTriggerStay(otherEntity); break;
+			case Type::TriggerExit: behaviour.onTriggerExit(otherEntity); break;
+			}
+		}
+	};
+	for (const PhysicsEvent& event : events) {
+		deliver(event, event.a, event.b, false);
+		deliver(event, event.b, event.a, true);
+	}
 }
 
 void SceneHost::updateEditor(Scene& scene, Timestep) {
