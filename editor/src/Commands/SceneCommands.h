@@ -131,6 +131,45 @@ namespace Catalyst::Editor {
 		std::vector<Change> m_changes;
 	};
 
+	// Entity'lerin prefab bağlantısı: prefab oluşturunca bağlanır, "bağlantıyı kopar"da kalkar. Önce/sonra durumları.
+	class PrefabLinkCommand final : public Command {
+	public:
+		struct Link {
+			UUID entity = UUID::invalid();
+			bool linked = false;
+			UUID prefab = UUID::invalid(), instance = UUID::invalid(), source = UUID::invalid();
+		};
+		// root ve alt ağacının bağlantıları.
+		static std::vector<Link> capture(Entity root);
+
+		PrefabLinkCommand(std::string name, std::vector<Link> before, std::vector<Link> after)
+			: m_name(std::move(name)), m_before(std::move(before)), m_after(std::move(after)) {}
+		std::string getName() const override { return m_name; }
+		void execute(EditorContext& context) override { apply(context, m_after); }
+		void undo(EditorContext& context) override { apply(context, m_before); }
+	private:
+		static void apply(EditorContext& context, const std::vector<Link>& links);
+		std::string m_name;
+		std::vector<Link> m_before, m_after;
+	};
+
+	// Bir alt ağacı metinden yeniden kurar (prefab'a geri dönme): önce/sonra metinleri (SceneSerializer::serializeEntities).
+	// İlk execute bir şey yapmaz (değişiklik yapılmış olarak gelir).
+	class SubtreeReplaceCommand final : public Command {
+	public:
+		SubtreeReplaceCommand(std::string name, UUID root, std::string before, std::string after)
+			: m_name(std::move(name)), m_root(root), m_before(std::move(before)), m_after(std::move(after)) {}
+		std::string getName() const override { return m_name; }
+		void execute(EditorContext& context) override;
+		void undo(EditorContext& context) override { replace(context, m_before); }
+	private:
+		void replace(EditorContext& context, const std::string& text);
+		std::string m_name;
+		UUID m_root;
+		std::string m_before, m_after;
+		bool m_firstExecute = true;
+	};
+
 	// Add Component (yerleşik bileşen ya da Behaviour, adıyla).
 	class AddComponentCommand final : public Command {
 	public:

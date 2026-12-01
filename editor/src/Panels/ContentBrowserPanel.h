@@ -40,6 +40,8 @@ namespace Catalyst::Editor {
 		void drawCreateMenu(EditorContext& context);
 		void drawModals(EditorContext& context);
 		void folderDropTarget(EditorContext& context, const std::filesystem::path& folder);
+		// Bir klasöre bırakılanlar: asset taşınır, Hiyerarşi'den entity prefab olur.
+		void acceptDrops(EditorContext& context, const std::filesystem::path& folder);
 
 		// Dosya işlemleri (.meta'sıyla birlikte)
 		std::filesystem::path uniquePath(const std::filesystem::path& folder, const std::string& stem, const std::string& extension) const;

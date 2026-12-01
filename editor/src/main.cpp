@@ -1,4 +1,5 @@
 #include <Catalyst.h>
+#include "Core/FileSystem/PathText.h"
 
 #include "EditorInstance.h"
 #include "EditorLayer.h"
@@ -61,7 +62,7 @@ int main(int argc, char** argv) {
 		return Editor::DebugLauncher::run(projectPath);
 	if (!newProject.empty()) {
 		std::string error;
-		const std::optional<Project> created = Editor::createProjectFromTemplate(newProject.parent_path(), newProject.filename().string(),
+		const std::optional<Project> created = Editor::createProjectFromTemplate(newProject.parent_path(), PathText::toUtf8(newProject.filename()),
 			std::filesystem::path(CATALYST_EDITOR_TEMPLATES_DIR) / templateName, &error);
 		if (!created) {
 			std::fprintf(stderr, "Proje oluşturulamadı (%s): %s\n", newProject.string().c_str(), error.c_str());

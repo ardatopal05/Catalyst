@@ -1,7 +1,6 @@
 #pragma once
 
-// Catalyst'ın motoru çalıştıran istemcilerin (sandbox, ileride editör / player) include ettiği başlık: kullanıcı
-// API'si + motorun iç sistemleri. Oyun kodu (Behaviour'lar) bunu değil yalnızca <Catalyst/Script.h>'ı include eder.
+// Motoru çalıştıran uygulamaların (editör, oyun) include ettiği başlık: kullanıcı API'si + motorun iç sistemleri. Oyun kodu (Behaviour'lar) bunu değil yalnızca <Catalyst/Script.h>'ı include eder.
 
 // Kullanıcı API'si (matematik, sahne, bileşenler, Time, Input, Debug)
 #include "Catalyst/Script.h"
@@ -34,7 +33,7 @@
 #include "RHI/RHIDevice.h"
 #include "RHI/CommandList.h"
 
-// Asset'ler, reflection ve serialization (roadmap 6)
+// Asset'ler, reflection ve serialization
 #include "Asset/AssetManager.h"
 #include "Asset/AssetRegistry.h"
 #include "Asset/EditorAssetManager.h"

@@ -1,4 +1,5 @@
 #include "RHI/ShaderCompiler.h"
+#include "Core/FileSystem/PathText.h"
 #include "Core/Log/EngineLog.h"
 #include "Core/Profiler.h"
 
@@ -219,7 +220,7 @@ struct ShaderCompiler::Impl {
 			return std::nullopt;
 		}
 		if (!messageText.empty())
-			CATALYST_CORE_WARN("Shader uyarısı ({0}, {1}):\n{2}", sourcePath.filename().string(), entryPoint, messageText);
+			CATALYST_CORE_WARN("Shader uyarısı ({0}, {1}):\n{2}", PathText::toUtf8(sourcePath.filename()), entryPoint, messageText);
 
 		ComPtr<IDxcBlob> object;
 		result->GetOutput(DXC_OUT_OBJECT, IID_PPV_ARGS(&object), nullptr);
@@ -249,7 +250,7 @@ ShaderCompileResult ShaderCompiler::compile(const std::filesystem::path& sourceP
 		return result;
 	}
 	if (target == ShaderTarget::DXIL) {
-		result.errors = "DXIL hedefi Faz 11'de eklenecek.";
+		result.errors = "DXIL hedefi desteklenmiyor.";
 		return result;
 	}
 
@@ -422,7 +423,7 @@ ShaderCompileResult ShaderCompiler::compile(const std::filesystem::path& sourceP
 			}
 		}
 		catch (const std::exception& e) {
-			result.errors += std::format("SPIRV-Cross hatası ({}, {}): {}\n", sourcePath.filename().string(), *entryPoint, e.what());
+			result.errors += std::format("SPIRV-Cross hatası ({}, {}): {}\n", PathText::toUtf8(sourcePath.filename()), *entryPoint, e.what());
 			if (std::string_view(e.what()).find("cannot be expressed") != std::string_view::npos)
 				result.errors += "  Açıklama: bir cbuffer üyesi OpenGL'in (std140) hizalamasına uymuyor. float2 üyeler 8, float3/float4 üyeler 16 baytın "
 					"katında başlamalı: üyelerin sırasını değiştirin (ör. float3'ü bir float4'ün hemen ardına, tek float'ları sona koyun).\n";

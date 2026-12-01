@@ -21,8 +21,8 @@
 #include <utility>
 #include <vector>
 
-// Tip bilgisi (roadmap 6.1): bir tipin alanlarının isimleri, tipleri ve yerleri. Serialization, Inspector (Faz 7),
-// undo/redo ve hot reload (Faz 8) bunu gezer; bir bileşen ya da script için ayrıca kayıt/okuma kodu yazılmaz.
+// Tip bilgisi: bir tipin alanlarının isimleri, tipleri ve yerleri. Serialization, Inspector, undo/redo ve hot reload
+// bunu gezer; bir bileşen ya da script için ayrıca kayıt/okuma kodu yazılmaz.
 //
 // Oyun kodu bunu yazmaz: script'lerin public alanları CatalystHeaderTool'un ürettiği kodla kaydedilir
 // (bkz. Catalyst/ScriptAttributes.h). Motorun bileşenleri elle kaydedilir:
@@ -36,6 +36,7 @@ namespace Catalyst::Reflection {
 		Vector2, Vector3, Vector4, Quaternion, Color, UUID,
 		Enum, Entity, Texture, Mesh, Material,
 		Array,	// std::vector<eleman>; eleman dizi olamaz
+		Prefab,
 	};
 
 	// Sayı alanlarının sınırları Inspector'da kesindir (yazılan değer de sınırlanır) ve dosyadan okunan değere de uygulanır.
@@ -90,7 +91,7 @@ namespace Catalyst::Reflection {
 	struct TypeInfo {
 		std::string name;
 		TypeKind kind = TypeKind::Struct;
-		uint32_t version = 1;	// şema sürümü: alanlar değişince artar, eski dosyalar yükseltilir (roadmap 6.2)
+		uint32_t version = 1;	// şema sürümü: alanlar değişince artar, eski dosyalar yükseltilir
 		std::vector<FieldInfo> fields;
 		CATALYST_API const FieldInfo* findField(std::string_view name) const;
 	};
@@ -99,7 +100,7 @@ namespace Catalyst::Reflection {
 	// (int, unsigned, int64, float, double). Değer değiştiyse true.
 	CATALYST_API bool clampToAttributes(const FieldInfo& field, void* fieldAddress);
 
-	// Aynı isimle yeniden kaydetmek öncekinin yerini alır (Faz 8: hot reload).
+	// Aynı isimle yeniden kaydetmek öncekinin yerini alır (hot reload).
 	CATALYST_API void registerType(TypeInfo type);
 	CATALYST_API void registerEnum(EnumInfo info);
 	CATALYST_API const TypeInfo* findType(std::string_view name);
@@ -149,6 +150,7 @@ namespace Catalyst::Reflection {
 			else if constexpr (std::is_same_v<M, Texture>) info.kind = FieldKind::Texture;
 			else if constexpr (std::is_same_v<M, Mesh>) info.kind = FieldKind::Mesh;
 			else if constexpr (std::is_same_v<M, Material>) info.kind = FieldKind::Material;
+			else if constexpr (std::is_same_v<M, Prefab>) info.kind = FieldKind::Prefab;
 			else
 				static_assert(AlwaysFalse<M>, "Bu alan tipi kaydedilemez (bkz. Catalyst/ScriptAttributes.h'taki liste).");
 			return true;

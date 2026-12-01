@@ -5,8 +5,10 @@
 
 #include <Catalyst.h>
 
+#include <algorithm>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace Catalyst::Editor {
 	// Seçili entity'nin bileşenleri ya da seçili asset'in ayarları (roadmap 7.3). Bileşenler reflection'dan otomatik
@@ -43,5 +45,15 @@ namespace Catalyst::Editor {
 		UUID m_headerEntity = UUID::invalid();
 		std::string m_nameBuffer, m_tagBuffer;
 		std::string m_addFilter;
+		// Seçili entity bir prefab örneğinin parçasıysa: override edilen özellikleri ve örneğin override'ı var mı (her frame).
+		std::vector<std::string> m_overridden;
+		bool m_instanceHasOverrides = false;
+		// Fark hesabı pahalı (örneğin bütün entity'leri): yalnızca değişince yenilenir.
+		UUID m_overrideEntity = UUID::invalid();
+		uint64_t m_overrideHistory = 0, m_overrideAssets = 0;
+		double m_overrideTime = -1.0;
+		bool isOverridden(const std::string& property) const {
+			return std::find(m_overridden.begin(), m_overridden.end(), property) != m_overridden.end();
+		}
 	};
 }

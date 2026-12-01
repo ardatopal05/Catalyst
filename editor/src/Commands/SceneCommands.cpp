@@ -1,6 +1,7 @@
 #include "Commands/SceneCommands.h"
 #include "EditorContext.h"
 #include "Scene/ComponentRegistry.h"
+#include "Scene/Prefab.h"
 #include "Scene/SceneHost.h"
 #include "Serialization/SceneSerializer.h"
 #include "Serialization/Yaml.h"
@@ -177,6 +178,79 @@ void EntityPresenceCommand::remove(EditorContext& context) {
 		if (const Entity entity = scene.findByID(it->id))
 			scene.destroy(entity);
 	}
+	pruneSelection(context);
+}
+
+// --- PrefabLinkCommand ---
+
+std::vector<PrefabLinkCommand::Link> PrefabLinkCommand::capture(Entity root) {
+	std::vector<Link> links;
+	if (!root)
+		return links;
+	const entt::registry& registry = SceneHost::getRegistry(*root.getScene());
+	std::vector<Entity> stack{ root };
+	while (!stack.empty()) {
+		const Entity entity = stack.back();
+		stack.pop_back();
+		Link link;
+		link.entity = entity.getID();
+		if (const PrefabInstanceComponent* component = registry.try_get<PrefabInstanceComponent>(SceneHost::getHandle(entity))) {
+			link.linked = true;
+			link.prefab = component->prefab;
+			link.instance = component->instance;
+			link.source = component->source;
+		}
+		links.push_back(link);
+		for (const Entity child : entity.getChildren())
+			stack.push_back(child);
+	}
+	return links;
+}
+
+void PrefabLinkCommand::apply(EditorContext& context, const std::vector<Link>& links) {
+	Scene& scene = *context.editScene;
+	entt::registry& registry = SceneHost::getRegistry(scene);
+	for (const Link& link : links) {
+		const Entity entity = scene.findByID(link.entity);
+		if (!entity)
+			continue;
+		const entt::entity handle = SceneHost::getHandle(entity);
+		if (!link.linked) {
+			registry.remove<PrefabInstanceComponent>(handle);
+			continue;
+		}
+		PrefabInstanceComponent component;
+		component.prefab = link.prefab;
+		component.instance = link.instance;
+		component.source = link.source;
+		if (link.instance == link.entity && context.assets)
+			component.data = context.assets->getPrefab(link.prefab);
+		registry.emplace_or_replace<PrefabInstanceComponent>(handle, std::move(component));
+	}
+}
+
+// --- SubtreeReplaceCommand ---
+
+void SubtreeReplaceCommand::execute(EditorContext& context) {
+	if (m_firstExecute) {
+		m_firstExecute = false;
+		return;
+	}
+	replace(context, m_after);
+}
+
+void SubtreeReplaceCommand::replace(EditorContext& context, const std::string& text) {
+	Scene& scene = *context.editScene;
+	const Entity current = scene.findByID(m_root);
+	if (!current)
+		return;
+	const size_t index = SceneHost::getSiblingIndex(current);
+	scene.destroy(current);
+	SceneSerializer::EntityReadOptions options;
+	options.newIds = false;
+	const std::vector<Entity> roots = SceneSerializer::deserializeEntities(scene, text, options);
+	if (!roots.empty())
+		SceneHost::setSiblingIndex(roots.front(), index);
 	pruneSelection(context);
 }
 

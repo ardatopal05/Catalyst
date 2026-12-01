@@ -12,6 +12,18 @@ namespace Catalyst::Editor::Actions {
 	// "Oluştur" menüsünün öğeleri (Hierarchy'nin sağ tık menüsü ve ana menü).
 	void drawCreateMenuItems(EditorContext& context, Entity parent = {});
 
+	// Prefab'lar (Unity'deki gibi). createPrefab: entity'den (alt ağacıyla) prefab asset'i, Proje panelinin açık klasörüne
+	// (folder verilmezse); entity onun örneği olur. Kimliği (başarısızsa geçersiz).
+	UUID createPrefab(EditorContext& context, Entity entity, const std::filesystem::path& folder = {});
+	// Yeni örnek (undo'lu). position verilirse dünyada oraya konur. Prefab modunda parent verilmezse prefab'ın kökü.
+	Entity instantiatePrefab(EditorContext& context, UUID prefab, Entity parent = {}, const Vector3* position = nullptr);
+	// Örneğin değişikliklerini prefab'a yazar (bütün örnekler güncellenir) / atar (undo'lu) / bağlantıyı koparır (undo'lu).
+	void applyPrefab(EditorContext& context, Entity entity);
+	void revertPrefab(EditorContext& context, Entity entity);
+	void unpackPrefab(EditorContext& context, Entity entity);
+	// Prefab dosyasını yazar; asset hemen yeniden yüklenir.
+	bool writePrefabFile(EditorContext& context, UUID prefab, const std::string& text);
+
 	void deleteSelection(EditorContext& context);
 	void duplicateSelection(EditorContext& context);
 	void copySelection(EditorContext& context);

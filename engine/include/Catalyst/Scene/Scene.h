@@ -2,6 +2,8 @@
 #include "Catalyst/Asset.h"
 #include "Catalyst/Export.h"
 #include "Catalyst/Math/Color.h"
+#include "Catalyst/Math/Quaternion.h"
+#include "Catalyst/Math/Vector3.h"
 #include "Catalyst/Scene/Entity.h"
 #include "Catalyst/UUID.h"
 
@@ -44,6 +46,10 @@ namespace Catalyst {
 		// Entity'nin bütün bileşenleri ve çocuklarıyla bir kopyasını oluşturur (Unity: Instantiate).
 		// Kopya, original ile aynı parent'ın altına konur.
 		Entity instantiate(Entity original);
+		// Prefab'ın bir örneğini oluşturur (Unity: Instantiate(prefab)). Prefab'daki konumunda ya da verilen konum ve
+		// dönüşle; parent verilirse onun çocuğu olarak (konum parent'a göre). Prefab bulunamazsa geçersiz entity.
+		Entity instantiate(const Prefab& prefab, Entity parent = {});
+		Entity instantiate(const Prefab& prefab, const Vector3& position, const Quaternion& rotation = Quaternion::identity, Entity parent = {});
 
 		// İsmi verilen ilk entity (yoksa geçersiz entity). Unity: GameObject.Find.
 		Entity findByName(std::string_view name) const;

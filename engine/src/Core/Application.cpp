@@ -91,7 +91,7 @@ bool Application::init() {
 	if (const std::optional<GraphicsAPI> fromCommandLine = parseGraphicsAPIArgument(m_specification.commandLineArgs))
 		m_specification.graphicsAPI = *fromCommandLine;
 	if (!RHI::Device::isSupported(m_specification.graphicsAPI)) {
-		CATALYST_CORE_WARN("{0} henüz desteklenmiyor; OpenGL ile başlatılıyor.", toString(m_specification.graphicsAPI));
+		CATALYST_CORE_WARN("{0} desteklenmiyor; OpenGL ile başlatılıyor.", toString(m_specification.graphicsAPI));
 		m_specification.graphicsAPI = GraphicsAPI::OpenGL;
 	}
 	CATALYST_CORE_INFO("'{0}' başlatılıyor (grafik API: {1})", m_specification.name, toString(m_specification.graphicsAPI));
@@ -316,7 +316,7 @@ void Application::applyPendingGraphicsAPIChange() {
 	const GraphicsAPI previous = m_device->getAPI();
 
 	if (!RHI::Device::isSupported(target)) {
-		CATALYST_CORE_ERROR("{0} henüz desteklenmiyor; {1} ile devam ediliyor.", toString(target), toString(previous));
+		CATALYST_CORE_ERROR("{0} desteklenmiyor; {1} ile devam ediliyor.", toString(target), toString(previous));
 		return;
 	}
 

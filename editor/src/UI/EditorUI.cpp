@@ -129,11 +129,19 @@ void Editor::Gui::endProperties() {
 	ImGui::EndTable();
 }
 
-void Editor::Gui::property(const char* label, const char* tooltip) {
+void Editor::Gui::property(const char* label, const char* tooltip, bool overridden) {
 	ImGui::TableNextRow();
 	ImGui::TableSetColumnIndex(0);
+	if (overridden) {
+		const ImVec2 cursor = ImGui::GetCursorScreenPos();
+		ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(cursor.x - 5.0f, cursor.y), ImVec2(cursor.x - 2.0f, cursor.y + ImGui::GetFrameHeight()),
+			ImGui::GetColorU32(PrefabColor));
+		ImGui::PushStyleColor(ImGuiCol_Text, PrefabColor);
+	}
 	ImGui::AlignTextToFramePadding();
 	ImGui::TextUnformatted(label);
+	if (overridden)
+		ImGui::PopStyleColor();
 	if (tooltip && *tooltip && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
 		ImGui::SetTooltip("%s", tooltip);
 	ImGui::TableSetColumnIndex(1);

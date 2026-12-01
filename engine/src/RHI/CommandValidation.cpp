@@ -36,7 +36,7 @@ bool Validation::textureBufferCopy(const Device& device, const char* command, Te
 	}
 	const TextureDesc& desc = out.texture->desc;
 	if (isDepthFormat(desc.format)) {
-		CATALYST_CORE_ERROR("{0}('{1}'): depth formatındaki texture'lar kopyalanamaz (henüz desteklenmiyor).", command, desc.debugName);
+		CATALYST_CORE_ERROR("{0}('{1}'): depth formatındaki texture'lar kopyalanamaz.", command, desc.debugName);
 		return false;
 	}
 	out.region = region;

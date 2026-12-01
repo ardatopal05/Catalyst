@@ -1,4 +1,4 @@
-// DebugDraw çizgileri (roadmap 3.7). Bütün çizgiler tek draw call'da; renkler sRGB gelir, HDR hedefe linear yazılır.
+// DebugDraw çizgileri. Bütün çizgiler tek draw call'da; renkler sRGB gelir, HDR hedefe linear yazılır.
 
 cbuffer Frame : register(b0, space0) {
 	float4x4 u_ViewProjection;	// SceneRenderer'ın frame verisinin ilk alanı (Lit.hlsl ile aynı buffer)

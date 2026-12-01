@@ -41,7 +41,7 @@ namespace Catalyst {
 		// (RigidBody::addForce) burada uygulanır. Bir frame'de hiç ya da birden fazla kez çağrılabilir.
 		virtual void onFixedUpdate(Timestep /*ts*/) {}
 
-		// Fizik olayları (roadmap 9.1). Fizik adımından sonra, iki nesnenin de Behaviour'larına gelir. Collision: iki
+		// Fizik olayları. Fizik adımından sonra, iki nesnenin de Behaviour'larına gelir. Collision: iki
 		// collider çarpıştı (en az birinde Dynamic RigidBody). Trigger: biri tetikleyici (isTrigger) ve diğeri içine girdi.
 		// Enter ilk temas adımında, Stay temas sürdükçe her fizik adımında (uyuyan nesnelerde gelmez), Exit ayrılınca ya da
 		// diğer nesne silinince / pasifleşince.

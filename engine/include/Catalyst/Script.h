@@ -11,7 +11,7 @@
 //       void onUpdate(Timestep ts) override { getTransform().rotate(Vector3::up, speed * ts); }
 //   };
 //
-// Buradaki her tip motorundur; grafik API'si, matematik ya da ECS kütüphanesi bilmek gerekmez (roadmap ilke 12).
+// Buradaki her tip motorundur; grafik API'si, matematik ya da ECS kütüphanesi bilmek gerekmez.
 // Koordinatlar: +X sağ, +Y yukarı, -Z ileri. Açılar derece (Mathf::sin/cos gibi trigonometri radyan). Renkler 0..1.
 
 // Matematik

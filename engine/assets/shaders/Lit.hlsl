@@ -1,7 +1,7 @@
-// Geçici aydınlatma: bir directional ışık + en fazla 16 nokta/spot ışık + ambient, Blinn-Phong (roadmap 3.6, 5.5).
-// PBR ve clustered forward Faz 10'da. Bütün hesaplar linear uzayda, çıktı HDR render target'a.
+// Aydınlatma: bir directional ışık + en fazla 16 nokta/spot ışık + ambient, Blinn-Phong.
+// Bütün hesaplar linear uzayda, çıktı HDR render target'a.
 //
-// Not: #include edilen dosyalar henüz shader önbelleğinin anahtarına ve hot reload'a girmiyor (Faz 10); o yüzden cbuffer'lar
+// Not: #include edilen dosyalar shader önbelleğinin anahtarına ve hot reload'a girmiyor; o yüzden cbuffer'lar
 // her shader'da ayrı yazılıyor. C++ karşılıkları: Renderer/SceneRenderer.cpp (FrameUniforms, ObjectData). Materyal
 // parametreleri (space1) elle eşlenmez: reflection'dan okunur (Renderer/GpuMaterial.h, MaterialLayout). Adında "Color"
 // geçen parametreler renk olarak düzenlenir; u_Flags motora ayrılmıştır.

@@ -1,4 +1,5 @@
 #include "Asset/AssetRegistry.h"
+#include "Core/FileSystem/PathText.h"
 #include "Core/Log/EngineLog.h"
 #include "Core/Profiler.h"
 #include "Serialization/Yaml.h"
@@ -17,14 +18,14 @@ namespace {
 	}
 
 	bool isHiddenOrTemporary(const std::filesystem::path& path) {
-		const std::string name = path.filename().string();
+		const std::string name = PathText::toUtf8(path.filename());
 		return name.empty() || name.front() == '.' || name.front() == '~' || name.ends_with(".tmp") || name.ends_with("~");
 	}
 
 	// Normal map'ler linear okunmalı: dosya adı "normal" içeriyorsa varsayılan import ayarı sRGB değil.
 	TextureImportSettings defaultTextureSettings(const std::filesystem::path& path) {
 		TextureImportSettings settings;
-		const std::string name = toLower(path.stem().string());
+		const std::string name = toLower(PathText::toUtf8(path.stem()));
 		if (name.find("normal") != std::string::npos || name.ends_with("_n") || name.ends_with("_nrm"))
 			settings.sRGB = false;
 		return settings;
@@ -48,11 +49,11 @@ std::string AssetRegistry::makeRelative(const std::filesystem::path& absolutePat
 	const std::filesystem::path relative = std::filesystem::relative(absolutePath, m_root, ec);
 	if (ec || relative.empty() || relative.native().starts_with(L".."))
 		return {};
-	return relative.generic_string();
+	return PathText::toGenericUtf8(relative);
 }
 
 std::filesystem::path AssetRegistry::getAbsolutePath(const AssetMetadata& metadata) const {
-	return metadata.path.empty() ? std::filesystem::path() : m_root / std::filesystem::path(metadata.path);
+	return metadata.path.empty() ? std::filesystem::path() : m_root / PathText::fromUtf8(metadata.path);
 }
 
 void AssetRegistry::indexPath(const AssetMetadata& metadata) {
@@ -69,7 +70,7 @@ void AssetRegistry::scan(const std::filesystem::path& root) {
 
 	std::error_code ec;
 	if (!std::filesystem::is_directory(root, ec)) {
-		CATALYST_CORE_WARN("Asset klasörü bulunamadı: {0}", root.string());
+		CATALYST_CORE_WARN("Asset klasörü bulunamadı: {0}", PathText::toUtf8(root));
 		return;
 	}
 	std::vector<std::filesystem::path> files;
@@ -82,18 +83,18 @@ void AssetRegistry::scan(const std::filesystem::path& root) {
 				it.disable_recursion_pending();
 			continue;
 		}
-		if (it->is_regular_file(ec) && assetTypeFromExtension(it->path().extension().string()) != AssetType::None)
+		if (it->is_regular_file(ec) && assetTypeFromExtension(PathText::toUtf8(it->path().extension())) != AssetType::None)
 			files.push_back(it->path());
 	}
 	// Sıralı: aynı kimliği taşıyan iki dosyada hangisinin yeni kimlik alacağı her seferinde aynı olsun.
 	std::sort(files.begin(), files.end());
 	for (const std::filesystem::path& file : files)
 		registerFile(file);
-	CATALYST_CORE_INFO("Asset'ler tarandı: {0} dosya ({1})", files.size(), root.string());
+	CATALYST_CORE_INFO("Asset'ler tarandı: {0} dosya ({1})", files.size(), PathText::toUtf8(root));
 }
 
 AssetMetadata* AssetRegistry::registerFile(const std::filesystem::path& absolutePath) {
-	const AssetType type = assetTypeFromExtension(absolutePath.extension().string());
+	const AssetType type = assetTypeFromExtension(PathText::toUtf8(absolutePath.extension()));
 	const std::string relative = makeRelative(absolutePath);
 	if (type == AssetType::None || relative.empty())
 		return nullptr;
@@ -101,7 +102,7 @@ AssetMetadata* AssetRegistry::registerFile(const std::filesystem::path& absolute
 	AssetMetadata metadata;
 	metadata.type = type;
 	metadata.path = relative;
-	metadata.name = absolutePath.filename().string();
+	metadata.name = PathText::toUtf8(absolutePath.filename());
 	if (type == AssetType::Texture)
 		metadata.texture = defaultTextureSettings(absolutePath);
 
@@ -109,7 +110,7 @@ AssetMetadata* AssetRegistry::registerFile(const std::filesystem::path& absolute
 	bool writeNewMeta = !readMeta(metaPath, metadata);
 	metadata.type = type;	// uzantı esastır
 	metadata.path = relative;
-	metadata.name = absolutePath.filename().string();
+	metadata.name = PathText::toUtf8(absolutePath.filename());
 	if (!metadata.id.isValid())
 		metadata.id = UUID();
 
@@ -226,12 +227,12 @@ bool AssetRegistry::readMeta(const std::filesystem::path& metaPath, AssetMetadat
 	std::string error;
 	const std::optional<YAML::Node> root = Yaml::loadFile(metaPath, &error);
 	if (!root || !root->IsMap()) {
-		CATALYST_CORE_ERROR("Bozuk .meta dosyası ({0}): {1}; yeni kimlik üretilecek.", metaPath.string(), error);
+		CATALYST_CORE_ERROR("Bozuk .meta dosyası ({0}): {1}; yeni kimlik üretilecek.", PathText::toUtf8(metaPath), error);
 		return false;
 	}
 	UUID id = UUID::invalid();
 	if (!Yaml::readKey(*root, "id", id) || !id.isValid()) {
-		CATALYST_CORE_ERROR(".meta dosyasında kimlik yok: {0}", metaPath.string());
+		CATALYST_CORE_ERROR(".meta dosyasında kimlik yok: {0}", PathText::toUtf8(metaPath));
 		return false;
 	}
 	metadata.id = id;

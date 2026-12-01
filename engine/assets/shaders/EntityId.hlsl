@@ -1,4 +1,4 @@
-// Editör: her nesne kendi entity kimliğini yazar (roadmap 7.4, fareyle seçme). Hedef R32_UInt; 0 = boş piksel.
+// Editör: her nesne kendi entity kimliğini yazar (fareyle seçme). Hedef R32_UInt; 0 = boş piksel.
 // SceneRenderer::renderEntityIds kullanır. Vertex girdileri Lit ile aynı (aynı vertex düzeni).
 
 cbuffer Frame : register(b0, space0) {

@@ -112,6 +112,7 @@
     <ClInclude Include="src\Core\Base.h" />
     <ClInclude Include="src\Core\CrashHandler.h" />
     <ClInclude Include="src\Core\FileSystem\FileSystem.h" />
+    <ClInclude Include="src\Core\FileSystem\PathText.h" />
     <ClInclude Include="src\Core\Handle.h" />
     <ClInclude Include="src\Core\Input\GameInput.h" />
     <ClInclude Include="src\Core\Input\InputActions.h" />
@@ -168,11 +169,13 @@
     <ClInclude Include="src\RHI\Vulkan\VKResources.h" />
     <ClInclude Include="src\RHI\Vulkan\VKSwapchain.h" />
     <ClInclude Include="src\Scene\ComponentRegistry.h" />
+    <ClInclude Include="src\Scene\Prefab.h" />
     <ClInclude Include="src\Scene\SceneData.h" />
     <ClInclude Include="src\Scene\SceneHost.h" />
     <ClInclude Include="src\Scripting\ScriptModule.h" />
     <ClInclude Include="src\Scripting\ScriptRegistry.h" />
     <ClInclude Include="src\Serialization\SceneSerializer.h" />
+    <ClInclude Include="src\Serialization\SceneSerializerInternal.h" />
     <ClInclude Include="src\Serialization\Yaml.h" />
     <ClInclude Include="src\UI\DebugPanels.h" />
     <ClInclude Include="src\UI\ImGuiLayer.h" />
@@ -467,6 +470,7 @@
     <ClCompile Include="src\Scene\ComponentRegistry.cpp" />
     <ClCompile Include="src\Scene\Entity.cpp" />
     <ClCompile Include="src\Scene\Hierarchy.cpp" />
+    <ClCompile Include="src\Scene\Prefab.cpp" />
     <ClCompile Include="src\Scene\Scene.cpp" />
     <ClCompile Include="src\Scene\Transform.cpp" />
     <ClCompile Include="src\Scene\TransformSystem.cpp" />

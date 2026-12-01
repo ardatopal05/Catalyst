@@ -16,6 +16,7 @@
 #include <vector>
 
 namespace Catalyst {
+	struct PrefabData;
 	class Scene;
 	struct Image;
 
@@ -58,6 +59,9 @@ namespace Catalyst {
 		virtual const GpuMesh* getMesh(UUID id) = 0;
 		// Mesh'in fizik kopyası (MeshCollider). Yüklenmemişse yüklemeyi başlatır ve nullptr döner.
 		virtual std::shared_ptr<const CollisionMesh> getCollisionMesh(UUID id) = 0;
+		// Prefab'ın içeriği. Hemen yüklenir (küçük metin dosyası); okunamazsa nullptr. Dosya değişince yeni veri döner
+		// (eski veriyi tutan örnekler farkı ona göre bulur).
+		virtual std::shared_ptr<const PrefabData> getPrefab(UUID id) = 0;
 		virtual const GpuMaterial* getMaterial(UUID id) = 0;
 		virtual const ModelAsset* getModel(UUID id) = 0;
 		virtual RHI::ShaderHandle getShader(UUID id) = 0;
@@ -74,6 +78,8 @@ namespace Catalyst {
 		virtual UUID createTexture(const Image& image, bool sRGB, std::string_view name) = 0;
 		virtual UUID createMesh(const MeshData& data, std::string_view name) = 0;
 		virtual UUID createMaterial(const MaterialDefinition& definition, std::string_view name) = 0;
+		// Dosyasız prefab (testler, kodda oluşturulan içerik); metin .cprefab biçiminde.
+		virtual UUID createPrefab(std::string_view text, std::string_view name) = 0;
 
 		// Ana thread, her frame: biten yüklemeleri GPU'ya çıkarır, bağımlıları (materyaller) günceller.
 		virtual void update() = 0;

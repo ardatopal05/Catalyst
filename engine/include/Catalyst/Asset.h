@@ -13,7 +13,7 @@ namespace Catalyst {
 
 	// Asset referansları: projedeki bir dosyayı (ya da motorun hazır asset'lerini) gösterir. Küçük tanıtıcılardır,
 	// kopyalamak ucuzdur; kopyalar aynı asset'i gösterir. Dosya taşınsa ya da adı değişse de referans kopmaz.
-	// Bir script'in public alanı olarak yazılırsa sahneyle birlikte kaydedilir (ileride Inspector'dan seçilir).
+	// Bir script'in public alanı olarak yazılırsa sahneyle birlikte kaydedilir ve Inspector'dan seçilir.
 
 	// Bir resim (renk, normal map, maske...).
 	class CATALYST_API Texture {
@@ -94,6 +94,30 @@ namespace Catalyst {
 		static Material defaultMaterial();
 
 		bool operator==(const Material&) const = default;
+	private:
+		UUID m_id = UUID::invalid();
+	};
+
+	// Kaydedilmiş bir nesne (alt nesneleri ve bütün bileşenleriyle), sahneye istenildiği kadar konabilir (Unity: Prefab).
+	// Editörde Hiyerarşi'den Proje paneline sürükleyerek oluşturulur; oyun kodundan scene.instantiate(prefab) ile.
+	//
+	//   Prefab bullet;   // Inspector'dan atanır
+	//   ...
+	//   getScene().instantiate(bullet, getTransform().position, getTransform().rotation);
+	class CATALYST_API Prefab {
+	public:
+		Prefab() = default;
+		explicit Prefab(UUID id) : m_id(id) {}
+
+		bool isValid() const;
+		explicit operator bool() const { return isValid(); }
+		UUID getID() const { return m_id; }
+		std::string getName() const;
+
+		// Asset klasörüne göre yol: Prefab::load("prefabs/Mermi.cprefab"). Bulunamazsa geçersiz Prefab.
+		static Prefab load(std::string_view path);
+
+		bool operator==(const Prefab&) const = default;
 	private:
 		UUID m_id = UUID::invalid();
 	};

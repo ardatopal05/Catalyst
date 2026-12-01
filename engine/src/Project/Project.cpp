@@ -1,4 +1,5 @@
 #include "Project/Project.h"
+#include "Core/FileSystem/PathText.h"
 #include "Core/Log/EngineLog.h"
 #include "Serialization/Yaml.h"
 
@@ -72,13 +73,13 @@ std::optional<Project> Project::load(const std::filesystem::path& path, std::str
 	project.m_file = std::filesystem::absolute(file, ec).lexically_normal();
 	project.m_root = project.m_file.parent_path();
 	ProjectSettings& settings = project.m_settings;
-	settings.name = file.stem().string();
+	settings.name = PathText::toUtf8(file.stem());
 	Yaml::readKey(*root, "name", settings.name);
 	std::string text;
 	if (Yaml::readKey(*root, "assets", text) && !text.empty())
-		settings.assetsDirectory = std::filesystem::path(text);
+		settings.assetsDirectory = PathText::fromUtf8(text);
 	if (Yaml::readKey(*root, "scripts", text) && !text.empty())
-		settings.scriptsDirectory = std::filesystem::path(text);
+		settings.scriptsDirectory = PathText::fromUtf8(text);
 	Yaml::readKey(*root, "startScene", settings.startScene);
 	if (Yaml::readKey(*root, "graphicsAPI", text)) {
 		if (const std::optional<GraphicsAPI> api = graphicsAPIFromString(text))
@@ -140,9 +141,9 @@ bool Project::save(std::string* error) const {
 	out << YAML::BeginMap;
 	out << YAML::Key << "formatVersion" << YAML::Value << FormatVersion;
 	out << YAML::Key << "name" << YAML::Value << YAML::DoubleQuoted << m_settings.name;
-	out << YAML::Key << "assets" << YAML::Value << YAML::DoubleQuoted << m_settings.assetsDirectory.generic_string();
+	out << YAML::Key << "assets" << YAML::Value << YAML::DoubleQuoted << PathText::toGenericUtf8(m_settings.assetsDirectory);
 	if (!m_settings.scriptsDirectory.empty())
-		out << YAML::Key << "scripts" << YAML::Value << YAML::DoubleQuoted << m_settings.scriptsDirectory.generic_string();
+		out << YAML::Key << "scripts" << YAML::Value << YAML::DoubleQuoted << PathText::toGenericUtf8(m_settings.scriptsDirectory);
 	out << YAML::Key << "startScene" << YAML::Value;
 	Yaml::write(out, m_settings.startScene);
 	out << YAML::Key << "graphicsAPI" << YAML::Value << toString(m_settings.graphicsAPI);

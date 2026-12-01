@@ -1,5 +1,7 @@
 #include "EditorLayer.h"
+#include "Core/FileSystem/PathText.h"
 #include "EditorActions.h"
+#include "Scene/Prefab.h"
 #include "UI/EditorUI.h"
 #include "Serialization/Yaml.h"
 
@@ -11,6 +13,8 @@
 
 #include <algorithm>
 #include <format>
+#include <fstream>
+#include <iterator>
 
 using namespace Catalyst;
 using namespace Catalyst::Editor;
@@ -89,12 +93,15 @@ void EditorLayer::onAttach() {
 			: argument == "--self-test=ide" ? EditorSelfTest::Mode::Ide
 			: argument == "--self-test=criteria" ? EditorSelfTest::Mode::Criteria
 			: argument == "--self-test=input" ? EditorSelfTest::Mode::Input
-			: argument == "--self-test=physics" ? EditorSelfTest::Mode::Physics : EditorSelfTest::Mode::Basic;
+			: argument == "--self-test=physics" ? EditorSelfTest::Mode::Physics
+			: argument == "--self-test=prefab" ? EditorSelfTest::Mode::Prefab : EditorSelfTest::Mode::Basic;
 		EditorSelfTest::Hooks hooks;
 		hooks.save = [this] { return saveScene(); };
 		hooks.play = [this] { play(); };
 		hooks.stop = [this] { stop(); };
 		hooks.simulate = [this] { simulate(); };
+		hooks.openPrefab = [this](UUID prefab) { runAction(PendingAction::OpenPrefab, prefab); };
+		hooks.closePrefab = [this] { closePrefab(); };
 		hooks.scripting = m_scripting.get();
 		hooks.externalEditor = m_externalEditor.get();
 		m_selfTest = std::make_unique<EditorSelfTest>(m_context, m_sceneView, m_contentBrowser, mode, std::move(hooks));
@@ -172,7 +179,7 @@ bool EditorLayer::openScene(UUID asset) {
 	m_context.history.clear();
 	m_context.selection.clear();
 	saveLastScene();
-	CATALYST_INFO("Sahne açıldı: {0}", path.filename().string());
+	CATALYST_INFO("Sahne açıldı: {0}", PathText::toUtf8(path.filename()));
 	return true;
 }
 
@@ -181,6 +188,8 @@ bool EditorLayer::saveScene() {
 		CATALYST_WARN("Oyun çalışırken sahne kaydedilmez: önce durdurun (Play'deki değişiklikler Stop'ta atılır).");
 		return false;
 	}
+	if (m_prefabStage)
+		return savePrefab();
 	const std::filesystem::path path = getScenePath(m_context.sceneAsset);
 	if (path.empty()) {
 		m_saveAsName = m_context.editScene->getName();
@@ -193,7 +202,7 @@ bool EditorLayer::saveScene() {
 		return false;
 	}
 	m_context.history.markSaved();
-	CATALYST_INFO("Sahne kaydedildi: {0}", path.filename().string());
+	CATALYST_INFO("Sahne kaydedildi: {0}", PathText::toUtf8(path.filename()));
 	return true;
 }
 
@@ -239,12 +248,94 @@ void EditorLayer::requestAction(PendingAction action, UUID scene) {
 }
 
 void EditorLayer::runAction(PendingAction action, UUID scene) {
+	// Prefab düzenlenirken sahne işlemleri: önce sahneye dönülür, sonra sahnenin kendi kaydedilmemiş değişiklikleri sorulur.
+	if (m_prefabStage && (action == PendingAction::NewScene || action == PendingAction::OpenScene || action == PendingAction::Quit)) {
+		closePrefab();
+		requestAction(action, scene);
+		return;
+	}
 	switch (action) {
 	case PendingAction::NewScene: newScene(); break;
 	case PendingAction::OpenScene: openScene(scene); break;
 	case PendingAction::Quit: Application::get().close(); break;
+	case PendingAction::OpenPrefab:
+		closePrefab();
+		openPrefab(scene);
+		break;
+	case PendingAction::ClosePrefab: closePrefab(); break;
 	case PendingAction::None: break;
 	}
+}
+
+// --- Prefab düzenleme modu ---
+
+std::filesystem::path EditorLayer::getPrefabPath(UUID asset) const {
+	const auto* assets = dynamic_cast<const EditorAssetManager*>(m_context.assets);
+	const AssetMetadata* metadata = assets ? assets->getMetadata(asset) : nullptr;
+	if (!metadata || metadata->type != AssetType::Prefab || !metadata->hasFile())
+		return {};
+	return assets->getRegistry().getAbsolutePath(*metadata);
+}
+
+void EditorLayer::openPrefab(UUID prefab) {
+	const std::filesystem::path path = getPrefabPath(prefab);
+	if (path.empty()) {
+		CATALYST_ERROR("Prefab açılamadı: asset bulunamadı ({0:016X}).", prefab.getValue());
+		return;
+	}
+	std::ifstream file(path, std::ios::binary);
+	const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+	auto scene = std::make_unique<Scene>(PathText::toUtf8(path.stem()));
+	std::string error;
+	if (!file || !SceneSerializer::deserialize(*scene, text, &error) || scene->getRootEntities().empty()) {
+		CATALYST_ERROR("Prefab açılamadı ({0}): {1}", PathText::toUtf8(path.filename()), error.empty() ? std::string("içerik okunamadı") : error);
+		return;
+	}
+	stop();
+	if (!m_prefabStage) {
+		PrefabStage stage;
+		stage.scene = std::move(m_context.editScene);
+		stage.sceneAsset = m_context.sceneAsset;
+		stage.history = std::move(m_context.history);
+		stage.selection = m_context.selection.getEntities();
+		stage.camera = m_sceneView.getCamera();
+		m_prefabStage = std::move(stage);
+	}
+	m_context.editScene = std::move(scene);
+	m_context.sceneAsset = UUID::invalid();
+	m_context.editingPrefab = prefab;
+	m_context.history = CommandHistory();
+	m_context.selection.select(m_context.editScene->getRootEntities().front().getID());
+	m_context.focusRequested = true;
+	m_prefabGeneration = 0;
+	CATALYST_INFO("Prefab düzenleniyor: {0}", PathText::toUtf8(path.filename()));
+}
+
+void EditorLayer::closePrefab() {
+	if (!m_prefabStage)
+		return;
+	stop();
+	m_context.editScene = std::move(m_prefabStage->scene);
+	m_context.sceneAsset = m_prefabStage->sceneAsset;
+	m_context.history = std::move(m_prefabStage->history);
+	m_context.selection.setEntities(m_prefabStage->selection);
+	m_sceneView.getCamera() = m_prefabStage->camera;
+	m_context.editingPrefab = UUID::invalid();
+	m_prefabStage.reset();
+	m_prefabGeneration = 0;	// sahnedeki örnekler prefab'ın yeni haliyle eşitlensin
+}
+
+bool EditorLayer::savePrefab() {
+	const std::vector<Entity> roots = m_context.editScene->getRootEntities();
+	if (roots.size() != 1) {
+		CATALYST_ERROR("Prefab kaydedilemedi: prefab'ın tek bir kök nesnesi olmalı ({0} var). Diğerlerini kökün altına taşıyın.", roots.size());
+		return false;
+	}
+	if (!Actions::writePrefabFile(m_context, m_context.editingPrefab, SceneSerializer::serializeEntities(*m_context.editScene, roots)))
+		return false;
+	m_context.history.markSaved();
+	CATALYST_INFO("Prefab kaydedildi: {0}", roots.front().getName());
+	return true;
 }
 
 // --- Play modu ---
@@ -252,6 +343,10 @@ void EditorLayer::runAction(PendingAction action, UUID scene) {
 void EditorLayer::play() {
 	if (m_context.isPlaying())
 		return;
+	if (m_prefabStage) {
+		CATALYST_WARN("Prefab düzenlenirken oyun başlatılamaz: önce sahneye dönün.");
+		return;
+	}
 	if (m_console.clearOnPlay)
 		m_console.clear();
 	// Play: düzenlenen sahnenin kopyası çalışır; Stop'ta kopya atılır (Unity'deki gibi).
@@ -263,7 +358,7 @@ void EditorLayer::play() {
 }
 
 void EditorLayer::simulate() {
-	if (m_context.isPlaying())
+	if (m_context.isPlaying() || m_prefabStage)
 		return;
 	// Yalnızca fizik: düzenlenen sahnenin kopyasında, script'ler çalışmadan (yerleşimi denemek için).
 	m_context.runtimeScene = SceneHost::copy(*m_context.editScene);
@@ -294,7 +389,13 @@ void EditorLayer::onUpdate(Timestep ts) {
 	if (m_instance && m_instance->takePlayRequest())
 		requestPlayFromDebugger();
 	// Script'ler: değişince derlenir; derleme bitince (yalnızca Edit modunda) yeniden yüklenir.
-	m_scripting->update(*m_context.editScene, m_context.isEditing());
+	// Prefab düzenlenirken yeniden yükleme sahneye dönülene kadar bekler (kenardaki sahnenin script'leri de modülün).
+	m_scripting->update(*m_context.editScene, m_context.isEditing() && !m_prefabStage);
+	// Prefab'lar değişince (kaydedildi, dosyası değişti) açık sahnedeki örnekler güncellenir; override'lar korunur.
+	if (m_context.isEditing() && m_context.assets && m_context.assets->getGeneration() != m_prefabGeneration) {
+		m_prefabGeneration = m_context.assets->getGeneration();
+		PrefabUtility::propagate(*m_context.editScene, *m_context.assets);
+	}
 	for (ScriptingSystem::Notification& notification : m_scripting->takeNotifications())
 		notify(notification.kind, std::move(notification.text));
 	updatePlayRequest();
@@ -348,8 +449,10 @@ void EditorLayer::handleShortcuts() {
 	if (ctrl) {
 		if (pressed(ImGuiKey_S)) {
 			if (shift) {
-				m_saveAsName = m_context.editScene->getName();
-				m_openSaveAsModal = true;
+				if (!m_prefabStage) {
+					m_saveAsName = m_context.editScene->getName();
+					m_openSaveAsModal = true;
+				}
 			}
 			else {
 				saveScene();
@@ -405,6 +508,16 @@ void EditorLayer::onImGuiRender() {
 	if (m_context.requestedScene.isValid()) {
 		requestAction(PendingAction::OpenScene, m_context.requestedScene);
 		m_context.requestedScene = UUID::invalid();
+	}
+	if (m_context.requestedPrefab.isValid()) {
+		// Sahnedeyken sahne kenara konur (kaydetmeye gerek yok); başka bir prefab düzenleniyorsa önce o sorulur.
+		if (m_context.isEditing()) {
+			if (m_prefabStage)
+				requestAction(PendingAction::OpenPrefab, m_context.requestedPrefab);
+			else
+				runAction(PendingAction::OpenPrefab, m_context.requestedPrefab);
+		}
+		m_context.requestedPrefab = UUID::invalid();
 	}
 
 	// Oyun çalışırken arayüz renk tonuyla belli olur (Play'deki değişiklikler Stop'ta atılır).
@@ -495,7 +608,7 @@ void EditorLayer::drawMenuBar() {
 			m_openSceneModal = true;
 		if (ImGui::MenuItem(ICON_FA_FLOPPY_DISK "  Kaydet", "Ctrl+S", false, editing))
 			saveScene();
-		if (ImGui::MenuItem("Farklı kaydet...", "Ctrl+Shift+S", false, editing)) {
+		if (ImGui::MenuItem("Farklı kaydet...", "Ctrl+Shift+S", false, editing && !m_prefabStage)) {
 			m_saveAsName = m_context.editScene->getName();
 			m_openSaveAsModal = true;
 		}
@@ -608,11 +721,26 @@ void EditorLayer::drawToolbar() {
 	ImGui::EndDisabled();
 	if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled))
 		ImGui::SetTooltip("Yinele (Ctrl+Y)");
+	if (m_prefabStage) {
+		// Prefab düzenleme modu: sahneye dönüş ve düzenlenen prefab
+		ImGui::SameLine();
+		const bool backToScene = ImGui::Button(ICON_FA_ARROW_LEFT "  Sahne");
+		if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+			ImGui::SetTooltip("Sahneye dön ('%s')", m_prefabStage->scene ? m_prefabStage->scene->getName().c_str() : "");
+		ImGui::SameLine();
+		ImGui::AlignTextToFramePadding();
+		ImGui::TextColored(Gui::PrefabColor, ICON_FA_CUBE "  Prefab: %s%s", m_context.editScene->getName().c_str(),
+			m_context.history.isDirty() ? " *" : "");
+		// En sonda: dönüş prefab modunu (ve yukarıda kullanılan verisini) kapatır.
+		if (backToScene)
+			requestAction(PendingAction::ClosePrefab);
+	}
 
 	const float buttonWidth = ImGui::GetFrameHeight() * 1.6f;
 	const float groupWidth = buttonWidth * 4.0f + ImGui::GetStyle().ItemSpacing.x * 3.0f;
 	ImGui::SameLine((ImGui::GetWindowWidth() - groupWidth) * 0.5f);
 	const bool playing = m_context.isPlaying();
+	ImGui::BeginDisabled(m_prefabStage.has_value());	// prefab düzenlenirken oyun yok
 	if (Gui::toggleButton(playing ? ICON_FA_STOP "##play" : ICON_FA_PLAY "##play", playing, playing ? "Durdur (Ctrl+P)" : "Oynat (Ctrl+P)"))
 		playing ? stop() : play();
 	ImGui::SameLine();
@@ -634,6 +762,7 @@ void EditorLayer::drawToolbar() {
 	ImGui::BeginDisabled(m_context.isPlaying() && !simulating);
 	if (Gui::toggleButton(ICON_FA_FLASK "##simulate", simulating, "Simulate: yalnızca fizik, script'ler çalışmaz (Stop ile geri döner)"))
 		simulating ? stop() : simulate();
+	ImGui::EndDisabled();
 	ImGui::EndDisabled();
 	drawScriptStatus();
 	ImGui::PopStyleVar();
@@ -779,11 +908,12 @@ void EditorLayer::drawModals() {
 
 	ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
 	if (ImGui::BeginPopupModal("Kaydedilmemiş değişiklikler", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-		ImGui::Text(ICON_FA_TRIANGLE_EXCLAMATION "  '%s' sahnesinde kaydedilmemiş değişiklikler var.", m_context.editScene->getName().c_str());
+		ImGui::Text(m_prefabStage ? ICON_FA_TRIANGLE_EXCLAMATION "  '%s' prefab'ında kaydedilmemiş değişiklikler var."
+			: ICON_FA_TRIANGLE_EXCLAMATION "  '%s' sahnesinde kaydedilmemiş değişiklikler var.", m_context.editScene->getName().c_str());
 		ImGui::Spacing();
 		if (ImGui::Button(ICON_FA_FLOPPY_DISK "  Kaydet", ImVec2(120.0f, 0.0f))) {
 			ImGui::CloseCurrentPopup();
-			if (m_context.sceneAsset.isValid()) {
+			if (m_context.sceneAsset.isValid() || m_prefabStage) {
 				if (saveScene())
 					runAction(m_pendingAction, m_pendingScene);
 			}
@@ -816,7 +946,7 @@ void EditorLayer::drawModals() {
 		const bool enter = Gui::inputText("##name", m_saveAsName, ImGuiInputTextFlags_EnterReturnsTrue);
 		const std::string name = sanitizeFileName(m_saveAsName);
 		const std::filesystem::path path = m_context.project.getSettings().assetsDirectory / "Scenes" / (name + ".cscene");
-		ImGui::TextDisabled("%s", path.generic_string().c_str());
+		ImGui::TextDisabled("%s", PathText::toGenericUtf8(path).c_str());
 		std::error_code ec;
 		if (!name.empty() && std::filesystem::exists(m_context.project.getRoot() / path, ec))
 			ImGui::TextColored(ImVec4(1.0f, 0.78f, 0.3f, 1.0f), ICON_FA_TRIANGLE_EXCLAMATION "  Bu adda bir sahne var: üzerine yazılacak.");
@@ -868,8 +998,8 @@ void EditorLayer::drawModals() {
 }
 
 void EditorLayer::updateTitle() {
-	std::string title = std::format("Catalyst Editor - {} - {}{}", m_context.project.getSettings().name, m_context.editScene->getName(),
-		m_context.history.isDirty() ? "*" : "");
+	std::string title = std::format("Catalyst Editor - {} - {}{}{}", m_context.project.getSettings().name, m_prefabStage ? "Prefab: " : "",
+		m_context.editScene->getName(), m_context.history.isDirty() ? "*" : "");
 	if (m_context.playState == PlayState::Play)
 		title += " [oynatılıyor]";
 	else if (m_context.playState == PlayState::Paused)

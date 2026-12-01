@@ -5,6 +5,7 @@
 #include "Core/Profiler.h"
 #include "Physics/PhysicsWorld.h"
 #include "Scene/ComponentRegistry.h"
+#include "Scene/Prefab.h"
 #include "Scene/SceneHost.h"
 
 #include <algorithm>
@@ -29,8 +30,9 @@ namespace {
 	}
 
 	// Bir entity'nin bütün bileşenlerini (kimlik ve hiyerarşi hariç) başka bir entity'ye kopyalar. Behaviour'lar
-	// kopyalanır; kopyalar henüz oluşturulmamış (onCreate çağrılmamış) sayılır.
-	void copyComponents(const SceneData& source, entt::entity from, SceneData& destination, entt::entity to) {
+	// kopyalanır; kopyalar henüz oluşturulmamış (onCreate çağrılmamış) sayılır. keepPrefabLinks: kimlikler aynı kalıyorsa
+	// (sahnenin Play kopyası) prefab bağlantısı da kopyalanır; yeni kimlikli kopyada bağlantı geçersiz olurdu.
+	void copyComponents(const SceneData& source, entt::entity from, SceneData& destination, entt::entity to, bool keepPrefabLinks) {
 		const NameComponent& name = source.registry.get<NameComponent>(from);
 		NameComponent& targetName = destination.registry.get<NameComponent>(to);
 		targetName.tag = name.tag;
@@ -42,6 +44,12 @@ namespace {
 		}
 		if (const UnresolvedDataComponent* unresolved = source.registry.try_get<UnresolvedDataComponent>(from))
 			destination.registry.emplace_or_replace<UnresolvedDataComponent>(to, *unresolved);
+		if (keepPrefabLinks) {
+			if (const PrefabInstanceComponent* link = source.registry.try_get<PrefabInstanceComponent>(from))
+				destination.registry.emplace_or_replace<PrefabInstanceComponent>(to, *link);
+			if (const MissingPrefabComponent* missing = source.registry.try_get<MissingPrefabComponent>(from))
+				destination.registry.emplace_or_replace<MissingPrefabComponent>(to, *missing);
+		}
 		if (const ScriptComponent* scripts = source.registry.try_get<ScriptComponent>(from)) {
 			ScriptComponent copy;
 			for (const ScriptInstance& instance : scripts->scripts) {
@@ -58,6 +66,32 @@ namespace {
 			if (!copy.scripts.empty())
 				destination.registry.emplace<ScriptComponent>(to, std::move(copy));
 		}
+	}
+
+	// Oyun çalışıyorsa yeni entity'lerin Behaviour'ları hemen oluşturulur (Unity'deki Awake); onStart bir sonraki
+	// güncellemede.
+	void createNewBehaviours(SceneData& data, const std::vector<entt::entity>& entities) {
+		if (!data.running)
+			return;
+		entt::registry& registry = data.registry;
+		++data.deferDepth;
+		for (const entt::entity entity : entities) {
+			if (!registry.valid(entity))
+				continue;
+			for (size_t i = 0;; ++i) {
+				ScriptComponent* scripts = registry.try_get<ScriptComponent>(entity);
+				if (!scripts || i >= scripts->scripts.size())
+					break;
+				ScriptInstance& instance = scripts->scripts[i];
+				if (instance.created || instance.pendingRemoval)
+					continue;
+				instance.created = true;
+				instance.behaviour->onCreate();
+			}
+		}
+		--data.deferDepth;
+		if (data.deferDepth == 0)
+			SceneHost::processPending(data);
 	}
 
 	// Bir entity'nin Behaviour'larındaki Entity alanlarını (ve Entity dizilerini) map'ler (reflection ile).
@@ -182,7 +216,7 @@ Entity Scene::instantiate(Entity original) {
 	for (const entt::entity source : subtree) {
 		const entt::entity copy = createEntityRecord(data, UUID(), registry.get<NameComponent>(source).name);
 		mapping[source] = copy;
-		copyComponents(data, source, data, copy);
+		copyComponents(data, source, data, copy, false);
 		const entt::entity sourceParent = registry.get<RelationshipComponent>(source).parent;
 		const auto parent = mapping.find(sourceParent);
 		attachToParent(data, copy, source == subtree.front() ? sourceParent : (parent != mapping.end() ? parent->second : entt::null));
@@ -199,26 +233,45 @@ Entity Scene::instantiate(Entity original) {
 		});
 	}
 
-	// Oyun çalışıyorsa yeni Behaviour'lar hemen oluşturulur (Unity'deki Awake); onStart bir sonraki güncellemede.
-	if (data.running) {
-		++data.deferDepth;
-		for (const entt::entity entity : created) {
-			if (ScriptComponent* scripts = registry.try_get<ScriptComponent>(entity)) {
-				for (size_t i = 0; i < scripts->scripts.size(); ++i) {
-					ScriptInstance& instance = registry.get<ScriptComponent>(entity).scripts[i];
-					if (instance.created)
-						continue;
-					instance.created = true;
-					Behaviour* behaviour = instance.behaviour.get();
-					behaviour->onCreate();
-				}
-			}
-		}
-		--data.deferDepth;
-		if (data.deferDepth == 0)
-			SceneHost::processPending(data);
+	const Entity result = SceneHost::makeEntity(*this, created.front());
+	createNewBehaviours(data, created);
+	return result;
+}
+
+Entity Scene::instantiate(const Prefab& prefab, Entity parent) {
+	if (parent.isValid() && parent.m_scene != this) {
+		CATALYST_CORE_ERROR("Scene::instantiate: parent '{0}' başka bir sahnede.", parent.getName());
+		return {};
 	}
-	return SceneHost::makeEntity(*this, created.front());
+	const Entity root = PrefabUtility::instantiate(*this, prefab.getID(), parent);
+	if (!root) {
+		CATALYST_CORE_ERROR("Scene::instantiate: prefab bulunamadı ({0:016X}).", prefab.getID().getValue());
+		return {};
+	}
+	std::vector<entt::entity> created;
+	collectSubtree(m_data->registry, SceneHost::getHandle(root), created);
+	createNewBehaviours(*m_data, created);
+	return root;
+}
+
+Entity Scene::instantiate(const Prefab& prefab, const Vector3& position, const Quaternion& rotation, Entity parent) {
+	if (parent.isValid() && parent.m_scene != this) {
+		CATALYST_CORE_ERROR("Scene::instantiate: parent '{0}' başka bir sahnede.", parent.getName());
+		return {};
+	}
+	const Entity root = PrefabUtility::instantiate(*this, prefab.getID(), parent);
+	if (!root) {
+		CATALYST_CORE_ERROR("Scene::instantiate: prefab bulunamadı ({0:016X}).", prefab.getID().getValue());
+		return {};
+	}
+	// onCreate yeni konumu görsün.
+	root.getTransform().position = position;
+	root.getTransform().rotation = rotation;
+	SceneHost::updateTransforms(*this);
+	std::vector<entt::entity> created;
+	collectSubtree(m_data->registry, SceneHost::getHandle(root), created);
+	createNewBehaviours(*m_data, created);
+	return root;
 }
 
 Entity Scene::findByName(std::string_view name) const {
@@ -365,7 +418,7 @@ std::unique_ptr<Scene> SceneHost::copy(const Scene& source) {
 	for (const entt::entity entity : order) {
 		const entt::entity copy = createEntityRecord(to, from.registry.get<IDComponent>(entity).id, from.registry.get<NameComponent>(entity).name, entity);
 		mapping[entity] = copy;
-		copyComponents(from, entity, to, copy);
+		copyComponents(from, entity, to, copy, true);
 		const entt::entity parent = from.registry.get<RelationshipComponent>(entity).parent;
 		attachToParent(to, copy, parent != entt::null ? mapping.at(parent) : entt::null);
 	}

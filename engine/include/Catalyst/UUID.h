@@ -5,7 +5,7 @@
 #include <functional>
 
 namespace Catalyst {
-	// 64-bit rastgele kalıcı kimlik. Faz 5'ten itibaren her entity, Faz 6'dan itibaren her asset bir UUID taşır.
+	// 64-bit rastgele kalıcı kimlik. Her entity ve her asset bir UUID taşır.
 	// 0 "geçersiz/boş" anlamına ayrılmıştır; üretilen UUID'ler asla 0 olmaz.
 	class CATALYST_API UUID {
 	public:

@@ -200,8 +200,9 @@ Behaviour& Entity::addBehaviour(const Detail::BehaviourType& type) const {
 	behaviour.m_entity = *this;
 	ScriptComponent& scripts = data.registry.get_or_emplace<ScriptComponent>(handle);
 	scripts.scripts.push_back({ std::move(instance), &type });
-	// Oyun çalışırken eklenen Behaviour hemen oluşturulur (Unity'deki Awake); onStart bir sonraki güncellemede.
-	if (data.running) {
+	// Oyun çalışırken eklenen Behaviour hemen oluşturulur (Unity'deki Awake); onStart bir sonraki güncellemede. Metinden
+	// kurulurken (loadDepth) alanlar henüz okunmadı: onCreate'i kuran çağırır.
+	if (data.running && data.loadDepth == 0) {
 		scripts.scripts.back().created = true;
 		++data.deferDepth;
 		behaviour.onCreate();

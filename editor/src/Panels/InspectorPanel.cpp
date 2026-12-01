@@ -1,6 +1,8 @@
 #include "Panels/InspectorPanel.h"
+#include "EditorActions.h"
 #include "EditorContext.h"
 #include "Physics/PhysicsSettings.h"
+#include "Scene/Prefab.h"
 #include "UI/EditorUI.h"
 #include "UI/DebugPanels.h"
 #include "UI/ImGuiTextures.h"
@@ -157,10 +159,73 @@ void InspectorPanel::drawHeader(EditorContext& context, Entity entity) {
 			context.projectSettingsTab = "Katmanlar";
 		ImGui::EndCombo();
 	}
+
+	// Prefab örneği: prefab'ın adı ve işlemleri
+	if (PrefabUtility::isPartOfInstance(entity)) {
+		const Entity instanceRoot = PrefabUtility::getInstanceRoot(entity);
+		const UUID prefab = PrefabUtility::getPrefab(entity);
+		const AssetMetadata* metadata = context.assets ? context.assets->getMetadata(prefab) : nullptr;
+		std::string prefabName = metadata ? metadata->name : std::string("?");
+		if (prefabName.ends_with(".cprefab"))
+			prefabName.resize(prefabName.size() - 8);
+		ImGui::AlignTextToFramePadding();
+		ImGui::TextDisabled("Prefab");
+		ImGui::SameLine();
+		ImGui::TextColored(Gui::PrefabColor, ICON_FA_CUBE "  %s", prefabName.c_str());
+		if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+			ImGui::SetTooltip("Örneğin kökü: %s", instanceRoot ? instanceRoot.getName().c_str() : "?");
+		ImGui::BeginDisabled(!editing);
+		const float openWidth = ImGui::CalcTextSize(ICON_FA_UP_RIGHT_FROM_SQUARE "  Aç").x + ImGui::GetStyle().FramePadding.x * 2.0f;
+		ImGui::SameLine();
+		const float rightEdge = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
+		ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), rightEdge - openWidth));
+		if (ImGui::SmallButton(ICON_FA_UP_RIGHT_FROM_SQUARE "  Aç"))
+			context.requestedPrefab = prefab;
+		if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+			ImGui::SetTooltip("Prefab'ı düzenle (bütün örnekler güncellenir)");
+		ImGui::BeginDisabled(!m_instanceHasOverrides);
+		if (ImGui::SmallButton(ICON_FA_UPLOAD "  Uygula"))
+			Actions::applyPrefab(context, entity);
+		if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled))
+			ImGui::SetTooltip("Bu örneğin değişikliklerini (mavi işaretliler) prefab'a yazar; bütün örnekler güncellenir.");
+		ImGui::SameLine();
+		if (ImGui::SmallButton(ICON_FA_ROTATE_LEFT "  Geri dön"))
+			Actions::revertPrefab(context, entity);
+		if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled))
+			ImGui::SetTooltip("Bu örneğin değişikliklerini atar (yeri kalır).");
+		ImGui::EndDisabled();
+		ImGui::SameLine();
+		if (ImGui::SmallButton(ICON_FA_LINK_SLASH))
+			Actions::unpackPrefab(context, entity);
+		if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled))
+			ImGui::SetTooltip("Prefab bağlantısını kopar: nesneler sıradan nesne olur.");
+		ImGui::EndDisabled();
+	}
 	ImGui::Separator();
 }
 
 void InspectorPanel::drawEntity(EditorContext& context, Entity entity) {
+	// Prefab örneği: override edilenler işaretlenir. Fark, seçim, komut geçmişi ya da asset'ler değişince (ve Play'deki
+	// doğrudan değişiklikler için yarım saniyede bir) yeniden hesaplanır.
+	if (!PrefabUtility::isPartOfInstance(entity)) {
+		m_overridden.clear();
+		m_instanceHasOverrides = false;
+		m_overrideEntity = UUID::invalid();
+	}
+	else {
+		const double now = ImGui::GetTime();
+		const uint64_t assetsVersion = context.assets ? context.assets->getGeneration() : 0;
+		if (m_overrideEntity != entity.getID() || m_overrideHistory != context.history.getVersion() || m_overrideAssets != assetsVersion
+			|| now - m_overrideTime > 0.5) {
+			PrefabUtility::OverrideSummary summary = PrefabUtility::summarizeOverrides(entity);
+			m_overridden = std::move(summary.properties);
+			m_instanceHasOverrides = summary.instanceHasOverrides;
+			m_overrideEntity = entity.getID();
+			m_overrideHistory = context.history.getVersion();
+			m_overrideAssets = assetsVersion;
+			m_overrideTime = now;
+		}
+	}
 	drawHeader(context, entity);
 
 	// Yerleşik bileşenler (kayıt defteri sırasıyla), sonra Behaviour'lar (eklenme sırasıyla).
@@ -198,9 +263,26 @@ void InspectorPanel::drawComponent(EditorContext& context, Entity entity, const 
 	const std::string key = componentKey(entity, component);
 	ImGui::PushID(key.c_str());
 
-	const std::string title = std::string(icon) + "  " + component.type + "###header";
+	// Prefab override'larındaki adı: "Light", script'lerde "Tip#aynı tipteki sırası".
+	std::string overrideKey = component.type;
+	if (component.behaviour) {
+		int occurrence = 0;
+		for (size_t i = 0; i < component.index; ++i) {
+			const Detail::BehaviourType* other = SceneHost::getBehaviourType(entity, i);
+			occurrence += other && other->name == component.type ? 1 : 0;
+		}
+		overrideKey += "#" + std::to_string(occurrence);
+	}
+	const bool addedToInstance = isOverridden("+" + overrideKey);
+	const std::string title = std::string(icon) + "  " + component.type + (addedToInstance ? "  (+)" : "") + "###header";
 	const float right = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
+	if (addedToInstance)
+		ImGui::PushStyleColor(ImGuiCol_Text, Gui::PrefabColor);
 	const bool expanded = ImGui::CollapsingHeader(title.c_str(), ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_AllowOverlap | ImGuiTreeNodeFlags_Framed);
+	if (addedToInstance)
+		ImGui::PopStyleColor();
+	if (addedToInstance && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+		ImGui::SetTooltip("Bu bileşen prefab'da yok, örneğe eklendi.");
 
 	// Başlığın sağında menü: sıfırla, kaldır, kopyala/yapıştır, sırala.
 	ImGui::SameLine(right - ImGui::GetFrameHeight());
@@ -243,7 +325,11 @@ void InspectorPanel::drawComponent(EditorContext& context, Entity entity, const 
 
 	if (expanded) {
 		const std::string before = editing ? captureComponent(entity, component) : std::string();
-		const FieldContext fields{ entity.getScene(), context.assets };
+		FieldContext fields{ entity.getScene(), context.assets };
+		if (!m_overridden.empty()) {
+			fields.overridden = &m_overridden;
+			fields.overridePrefix = overrideKey + ".";
+		}
 		EditResult result;
 		if (Gui::beginProperties("##props")) {
 			result = drawComponentBody(context, entity, component, object, type, fields);
@@ -282,7 +368,7 @@ EditResult InspectorPanel::drawComponentBody(EditorContext& context, Entity enti
 	if (component.behaviour) {
 		auto* behaviour = static_cast<Behaviour*>(object);
 		bool enabled = behaviour->isEnabled();
-		Gui::property("Etkin", "Kapalıyken onUpdate çağrılmaz.");
+		Gui::property("Etkin", "Kapalıyken onUpdate çağrılmaz.", fields.isOverridden("enabled"));
 		const bool changed = ImGui::Checkbox("##enabled", &enabled);
 		result.track(changed);
 		if (changed)
@@ -324,7 +410,7 @@ EditResult InspectorPanel::drawComponentBody(EditorContext& context, Entity enti
 
 EditResult InspectorPanel::drawTransform(Entity entity, Transform& transform) {
 	EditResult result;
-	Gui::property("Position", "Konum (parent'a göre)");
+	Gui::property("Position", "Konum (parent'a göre)", isOverridden("Transform.position"));
 	result |= drawVector3("##position", transform.position);
 
 	// Euler açıları: dönüş dışarıdan değiştiyse (undo, gizmo, script) ondan yeniden hesaplanır; yoksa kullanıcının
@@ -340,7 +426,7 @@ EditResult InspectorPanel::drawTransform(Entity entity, Transform& transform) {
 		hint.rotation = transform.rotation;
 		hint.valid = true;
 	}
-	Gui::property("Rotation", "Dönüş, Euler açıları (derece)");
+	Gui::property("Rotation", "Dönüş, Euler açıları (derece)", isOverridden("Transform.rotation"));
 	const EditResult rotation = drawVector3("##rotation", hint.euler, 0.5f);
 	if (rotation.changed) {
 		transform.rotation = Quaternion::euler(hint.euler);
@@ -348,7 +434,7 @@ EditResult InspectorPanel::drawTransform(Entity entity, Transform& transform) {
 	}
 	result |= rotation;
 
-	Gui::property("Scale", "Ölçek");
+	Gui::property("Scale", "Ölçek", isOverridden("Transform.scale"));
 	result |= drawVector3("##scale", transform.scale, 0.02f, 1.0f);
 	return result;
 }
@@ -468,6 +554,20 @@ void InspectorPanel::drawAsset(EditorContext& context, UUID id) {
 		if (ImGui::Button(ICON_FA_FOLDER_OPEN "  Sahneyi aç"))
 			context.requestedScene = id;
 		break;
+	case AssetType::Prefab: {
+		ImGui::BeginDisabled(!context.isEditing());
+		if (ImGui::Button(ICON_FA_UP_RIGHT_FROM_SQUARE "  Prefab'ı aç"))
+			context.requestedPrefab = id;
+		ImGui::SameLine();
+		if (ImGui::Button(ICON_FA_PLUS "  Sahneye ekle"))
+			Actions::instantiatePrefab(context, id);
+		ImGui::EndDisabled();
+		if (context.editScene) {
+			const size_t count = PrefabUtility::getInstanceRoots(*context.editScene, id).size();
+			ImGui::TextDisabled("Açık sahnede %zu örneği var.", count);
+		}
+		break;
+	}
 	default:
 		break;
 	}

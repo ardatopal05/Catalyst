@@ -1,4 +1,5 @@
 #include "Scripting/ScriptingSystem.h"
+#include "Core/FileSystem/PathText.h"
 
 #include <Catalyst.h>
 #include "Platform/SharedLibrary.h"
@@ -328,7 +329,7 @@ void ScriptingSystem::cleanOldPdbs() const {
 		std::vector<std::pair<fs::file_time_type, fs::path>> pdbs;
 		std::error_code ec;
 		for (auto it = fs::directory_iterator(library.parent_path(), ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
-			const std::string name = it->path().filename().string();
+			const std::string name = PathText::toUtf8(it->path().filename());
 			if (name.starts_with("GameModule-") && it->path().extension() == ".pdb")
 				pdbs.emplace_back(writeTime(it->path()), it->path());
 		}

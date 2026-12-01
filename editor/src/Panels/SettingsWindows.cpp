@@ -1,4 +1,5 @@
 #include "Panels/SettingsWindows.h"
+#include "Core/FileSystem/PathText.h"
 #include "EditorContext.h"
 #include "Core/Input/InputActions.h"
 #include "Core/Input/InputNames.h"
@@ -93,13 +94,11 @@ void ProjectSettingsWindow::drawGeneral(EditorContext& context) {
 		}
 
 		Gui::property("Asset klasörü");
-		ImGui::TextDisabled("%s", settings.assetsDirectory.generic_string().c_str());
+		ImGui::TextDisabled("%s", PathText::toGenericUtf8(settings.assetsDirectory).c_str());
 		Gui::property("Proje dosyası");
-		ImGui::TextDisabled("%s", project.getFilePath().filename().string().c_str());
+		ImGui::TextDisabled("%s", PathText::toUtf8(project.getFilePath().filename()).c_str());
 		Gui::endProperties();
 	}
-	ImGui::SeparatorText("Sonraki fazlarda");
-	ImGui::TextDisabled("Build ayarları (Faz 12).");
 	if (changed) {
 		std::string error;
 		if (!project.save(&error))

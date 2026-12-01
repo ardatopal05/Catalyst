@@ -6,6 +6,7 @@
 #include "UI/ImGuiTextures.h"
 
 #include <imgui/imgui.h>
+#include <imgui/imgui_internal.h>	// BeginDragDropTargetCustom (ızgaranın boş alanı)
 
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -52,6 +53,7 @@ namespace {
 		case AssetType::Material: return ICON_FA_PALETTE;
 		case AssetType::Model: return ICON_FA_CUBES;
 		case AssetType::Scene: return ICON_FA_MOUNTAIN_SUN;
+		case AssetType::Prefab: return ICON_FA_CUBE;
 		case AssetType::Shader: return ICON_FA_CODE;
 		default: return ICON_FA_FILE;
 		}
@@ -226,6 +228,25 @@ void ContentBrowserPanel::createScript(EditorContext& context) {
 void ContentBrowserPanel::folderDropTarget(EditorContext& context, const fs::path& folder) {
 	if (!ImGui::BeginDragDropTarget())
 		return;
+	acceptDrops(context, folder);
+	ImGui::EndDragDropTarget();
+}
+
+void ContentBrowserPanel::acceptDrops(EditorContext& context, const fs::path& folder) {
+	// Hiyerarşi'den entity'ler: her biri (alt ağacıyla) bu klasörde bir prefab olur (Unity'deki gibi).
+	if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(Gui::EntityPayload); payload && context.isEditing()) {
+		std::vector<UUID> ids(static_cast<size_t>(payload->DataSize) / sizeof(UUID));
+		std::memcpy(ids.data(), payload->Data, ids.size() * sizeof(UUID));
+		for (const UUID id : ids) {
+			const Entity entity = context.editScene->findByID(id);
+			bool nested = false;
+			for (Entity parent = entity ? entity.getParent() : Entity(); parent; parent = parent.getParent())
+				nested |= std::find(ids.begin(), ids.end(), parent.getID()) != ids.end();
+			if (entity && !nested)
+				Actions::createPrefab(context, entity, folder);
+		}
+		m_dirty = true;
+	}
 	if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(Gui::AssetPayload); payload && payload->DataSize >= static_cast<int>(sizeof(uint64_t))) {
 		uint64_t raw = 0;
 		std::memcpy(&raw, payload->Data, sizeof(raw));
@@ -236,7 +257,6 @@ void ContentBrowserPanel::folderDropTarget(EditorContext& context, const fs::pat
 			movePath(context, from, folder / from.filename());
 		}
 	}
-	ImGui::EndDragDropTarget();
 }
 
 void ContentBrowserPanel::drawTree(EditorContext& context, const fs::path& directory) {
@@ -329,6 +349,9 @@ void ContentBrowserPanel::drawItem(EditorContext& context, const Item& item, flo
 		}
 		else if (item.type == AssetType::Scene) {
 			context.requestedScene = item.id;
+		}
+		else if (item.type == AssetType::Prefab) {
+			context.requestedPrefab = item.id;
 		}
 		else if (ScriptProject::isScriptFile(item.path) && context.openScript) {
 			context.openScript(item.path, 0, 0);
@@ -510,6 +533,7 @@ void ContentBrowserPanel::onImGuiRender(EditorContext& context) {
 	m_refreshTimer += ImGui::GetIO().DeltaTime;
 	if (m_dirty || m_refreshTimer > 0.5f)
 		refresh(context);
+	context.assetFolder = m_current;
 
 	// Araç çubuğu: oluştur, yol, arama, boyut
 	if (ImGui::Button(ICON_FA_PLUS))
@@ -559,6 +583,11 @@ void ContentBrowserPanel::onImGuiRender(EditorContext& context) {
 		ImGui::TableSetColumnIndex(1);
 		ImGui::BeginChild("##grid");
 		drawGrid(context);
+		// Izgaranın boş alanına bırakma: açık klasöre (Hiyerarşi'den entity -> prefab, asset taşıma)
+		if (ImGui::BeginDragDropTargetCustom(ImGui::GetCurrentWindow()->Rect(), ImGui::GetID("##gridDrop"))) {
+			acceptDrops(context, m_current);
+			ImGui::EndDragDropTarget();
+		}
 		// Boş alana tık: seçimi temizle; sağ tık: oluştur
 		if (ImGui::IsWindowHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !ImGui::IsAnyItemHovered())
 			m_selectedPath.clear();

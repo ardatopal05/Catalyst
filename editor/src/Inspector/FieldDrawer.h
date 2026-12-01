@@ -22,6 +22,19 @@ namespace Catalyst::Editor {
 	struct FieldContext {
 		Scene* scene = nullptr;
 		AssetManager* assets = nullptr;
+		// Prefab örneğinde override edilen alanlar ("Bileşen.alan") ve çizilen bileşenin öneki ("Light."): işaretlenir.
+		const std::vector<std::string>* overridden = nullptr;
+		std::string overridePrefix;
+		bool isOverridden(const std::string& field) const {
+			if (!overridden)
+				return false;
+			const std::string key = overridePrefix + field;
+			for (const std::string& entry : *overridden) {
+				if (entry == key)
+					return true;
+			}
+			return false;
+		}
 	};
 
 	// Reflection'dan alanları otomatik çizer (roadmap 7.3 Inspector): tipine göre uygun widget, Range/Tooltip/

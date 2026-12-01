@@ -1,4 +1,5 @@
 #include <doctest/doctest.h>
+#include "Core/FileSystem/PathText.h"
 #include "Asset/AssetRegistry.h"
 #include "Asset/EditorAssetManager.h"
 #include "Serialization/Yaml.h"
@@ -110,6 +111,26 @@ TEST_SUITE("AssetRegistry") {
 		const MaterialDefinition* definition = assets.getMaterialDefinition(red);
 		REQUIRE(definition != nullptr);
 		CHECK(definition->parameters.at("BaseColor") == Vector4(1.0f, 0.0f, 0.0f, 1.0f));
+	}
+
+	TEST_CASE("Türkçe ve kod sayfasında olmayan karakterli dosya adları: yol UTF-8, dosya bulunur") {
+		TempProject project("utf8");
+		for (const char* relative : { "Prefabs/Küçük Şişe.cmat", "材质/红色.cmat" }) {
+			const std::filesystem::path path = project.root / PathText::fromUtf8(relative);
+			std::filesystem::create_directories(path.parent_path());
+			std::ofstream(path, std::ios::binary) << "formatVersion: 1\nparameters: {}\n";
+		}
+		EditorAssetManager assets(nullptr, nullptr);
+		assets.openProject(project.root, {});
+		const UUID turkish = assets.findByPath("Prefabs/Küçük Şişe.cmat");
+		REQUIRE(turkish.isValid());
+		CHECK(assets.getMetadata(turkish)->path == "Prefabs/Küçük Şişe.cmat");
+		CHECK(assets.getMetadata(turkish)->name == "Küçük Şişe.cmat");
+		CHECK(std::filesystem::exists(assets.getRegistry().getAbsolutePath(*assets.getMetadata(turkish))));
+		CHECK(assets.getMaterialDefinition(turkish) != nullptr);
+		const UUID chinese = assets.findByPath("材质/红色.cmat");
+		REQUIRE(chinese.isValid());
+		CHECK(std::filesystem::exists(assets.getRegistry().getAbsolutePath(*assets.getMetadata(chinese))));
 	}
 
 	TEST_CASE("alt asset kimlikleri modelin kimliğinden türetilir") {

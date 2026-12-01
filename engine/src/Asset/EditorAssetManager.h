@@ -43,6 +43,7 @@ namespace Catalyst {
 		const TextureAsset* getTexture(UUID id) override;
 		const GpuMesh* getMesh(UUID id) override;
 		std::shared_ptr<const CollisionMesh> getCollisionMesh(UUID id) override;
+		std::shared_ptr<const PrefabData> getPrefab(UUID id) override;
 		const GpuMaterial* getMaterial(UUID id) override;
 		const ModelAsset* getModel(UUID id) override;
 		RHI::ShaderHandle getShader(UUID id) override;
@@ -56,6 +57,7 @@ namespace Catalyst {
 		UUID createTexture(const Image& image, bool sRGB, std::string_view name) override;
 		UUID createMesh(const MeshData& data, std::string_view name) override;
 		UUID createMaterial(const MaterialDefinition& definition, std::string_view name) override;
+		UUID createPrefab(std::string_view text, std::string_view name) override;
 
 		void update() override;
 		void waitForLoads() override;
@@ -82,6 +84,7 @@ namespace Catalyst {
 			std::unique_ptr<MaterialData> material;
 			RHI::ShaderHandle shader;
 			std::unique_ptr<ModelAsset> model;
+			std::shared_ptr<const PrefabData> prefab;
 		};
 
 		// İşçi thread'den ana thread'e: çözülmüş veri, GPU'ya yüklenmeyi bekliyor.
@@ -104,6 +107,8 @@ namespace Catalyst {
 		void finishTexture(LoadResult& result);
 		void finishModel(LoadResult& result);
 		bool loadMaterialFile(UUID id);
+		// Prefab dosyasını okur; onu içeren (yüklü) prefab'lar da yeniden yüklenir.
+		std::shared_ptr<const PrefabData> loadPrefabFile(UUID id);
 		void buildMaterial(UUID id);
 		void rebuildMaterialsUsing(UUID texture);
 		void destroySlotGpu(Slot& slot);
@@ -118,6 +123,8 @@ namespace Catalyst {
 		std::filesystem::path m_libraryDirectory;
 		std::unordered_map<UUID, std::unique_ptr<Slot>> m_slots;
 		std::unordered_map<UUID, std::unordered_set<UUID>> m_textureUsers;	// texture -> onu kullanan materyaller
+		std::unordered_map<UUID, std::unordered_set<UUID>> m_prefabUsers;	// prefab -> onun örneğini içeren prefab'lar
+		std::unordered_set<UUID> m_prefabsLoading;
 		MaterialDefaults m_materialDefaults;
 		uint64_t m_nextToken = 1;
 

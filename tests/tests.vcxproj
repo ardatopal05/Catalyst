@@ -103,6 +103,7 @@
     <ClCompile Include="RHI\VertexLayoutTests.cpp" />
     <ClCompile Include="Scene\BehaviourTests.cpp" />
     <ClCompile Include="Scene\HierarchyTests.cpp" />
+    <ClCompile Include="Scene\PrefabTests.cpp" />
     <ClCompile Include="Scene\SceneCopyTests.cpp" />
     <ClCompile Include="Scene\SceneTests.cpp" />
     <ClCompile Include="Scripting\ScriptingTests.cpp" />

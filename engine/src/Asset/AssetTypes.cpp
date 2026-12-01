@@ -8,7 +8,7 @@
 using namespace Catalyst;
 
 namespace {
-	constexpr std::array<std::pair<AssetType, const char*>, 7> TypeNames = { {
+	constexpr std::array<std::pair<AssetType, const char*>, 8> TypeNames = { {
 		{ AssetType::None, "None" },
 		{ AssetType::Texture, "Texture" },
 		{ AssetType::Mesh, "Mesh" },
@@ -16,6 +16,7 @@ namespace {
 		{ AssetType::Shader, "Shader" },
 		{ AssetType::Model, "Model" },
 		{ AssetType::Scene, "Scene" },
+		{ AssetType::Prefab, "Prefab" },
 	} };
 }
 
@@ -48,6 +49,8 @@ AssetType Catalyst::assetTypeFromExtension(std::string_view extension) {
 		return AssetType::Shader;
 	if (lower == ".cscene")
 		return AssetType::Scene;
+	if (lower == ".cprefab")
+		return AssetType::Prefab;
 	return AssetType::None;
 }
 

@@ -417,6 +417,15 @@
     <ClInclude Include="include\Catalyst\Physics.h">
       <Filter>include\Catalyst</Filter>
     </ClInclude>
+    <ClInclude Include="src\Scene\Prefab.h">
+      <Filter>src\Scene</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Serialization\SceneSerializerInternal.h">
+      <Filter>src\Serialization</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Core\FileSystem\PathText.h">
+      <Filter>src\Core\FileSystem</Filter>
+    </ClInclude>
     <ClCompile Include="src\Asset\AssetHandles.cpp">
       <Filter>src\Asset</Filter>
     </ClCompile>
@@ -764,6 +773,9 @@
     </ClCompile>
     <ClCompile Include="src\Physics\PhysicsSettings.cpp">
       <Filter>src\Physics</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Scene\Prefab.cpp">
+      <Filter>src\Scene</Filter>
     </ClCompile>
     <None Include="..\build\Catalyst.Common.props">
       <Filter>build</Filter>

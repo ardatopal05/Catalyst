@@ -1,5 +1,5 @@
-// HDR sahne görüntüsünü ekrana uygun hale getirir (roadmap 3.5): pozlama, [0, 1]'e kırpma, linear -> sRGB.
-// Hedef UNorm (swapchain ya da ImGui'de gösterilen görüntü). Tonemapping Faz 10'da.
+// HDR sahne görüntüsünü ekrana uygun hale getirir: pozlama, [0, 1]'e kırpma, linear -> sRGB.
+// Hedef UNorm (swapchain ya da ImGui'de gösterilen görüntü).
 // Vertex buffer yok: tek bir ekranı kaplayan üçgen, köşeleri SV_VertexID'den.
 
 struct PushData {

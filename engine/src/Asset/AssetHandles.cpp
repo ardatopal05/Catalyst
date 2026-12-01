@@ -83,6 +83,12 @@ Texture Texture::load(std::string_view path) { return Texture(findByPath(path, A
 Texture Texture::white() { return Texture(BuiltinAssets::WhiteTexture); }
 Texture Texture::black() { return Texture(BuiltinAssets::BlackTexture); }
 
+// --- Prefab ---
+
+bool Prefab::isValid() const { return isOfType(m_id, AssetType::Prefab); }
+std::string Prefab::getName() const { return nameOf(m_id); }
+Prefab Prefab::load(std::string_view path) { return Prefab(findByPath(path, AssetType::Prefab, "Prefab::load")); }
+
 // --- Mesh ---
 
 bool Mesh::isValid() const { return isOfType(m_id, AssetType::Mesh); }

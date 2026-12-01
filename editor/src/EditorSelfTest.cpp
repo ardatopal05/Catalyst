@@ -5,6 +5,8 @@
 #include "Panels/ViewportPanels.h"
 #include "Core/Input/GameInput.h"
 #include "Scene/ComponentRegistry.h"
+#include "Scene/Prefab.h"
+#include "Serialization/SceneSerializer.h"
 #include "Scripting/ExternalEditor.h"
 #include "Scripting/ScriptingSystem.h"
 
@@ -868,6 +870,120 @@ void EditorSelfTest::update() {
 		check(distance && std::abs(*distance - 0.5f) < 0.02f, "Physics::raycast küpün kendisini değil zemini görür (0.5)");
 		m_hooks.stop();
 		m_context.selection.select(m_root);	// collider'ı sahne görünümünde (ekran görüntüsü için)
+		m_step = 100;
+		return;
+	}
+	// --- Prefab'lar, şablondan yeni projede ---
+	case 900: {
+		if (m_frames < 30)
+			return;
+		const Entity cube = Actions::createEntity(m_context, Actions::CreateKind::Cube);
+		const Entity lamp = cube ? Actions::createEntity(m_context, Actions::CreateKind::PointLight, cube) : Entity();
+		if (!cube || !lamp) {
+			check(false, "küp ve ışıklı çocuğu oluşturulur");
+			m_step = 100;
+			return;
+		}
+		m_root = cube.getID();
+		m_prefabName = cube.getName();
+		const UUID lampId = lamp.getID();
+		m_prefab = Actions::createPrefab(m_context, cube, m_context.project.getAssetsDirectory() / "Prefabs");
+		const AssetMetadata* metadata = m_context.assets->getMetadata(m_prefab);
+		CATALYST_INFO("SELFTEST: prefab: {0} (ad '{1}')", metadata ? metadata->path : std::string("(yok)"), m_prefabName);
+		check(metadata && metadata->path == "Prefabs/" + m_prefabName + ".cprefab", "küpten Prefabs/<adı>.cprefab oluşur");
+		check(PrefabUtility::isInstanceRoot(cube) && m_context.editScene->findByID(lampId) == lamp && PrefabUtility::isPartOfInstance(lamp),
+			"küp kimlikleri değişmeden prefab'ın örneği olur");
+		// İkinci örnek (sahneye sürükleme gibi) ve ışığında override
+		const Vector3 position(3.0f, 0.0f, 0.0f);
+		const Entity second = Actions::instantiatePrefab(m_context, m_prefab, {}, &position);
+		m_second = second ? second.getID() : UUID::invalid();
+		const Entity secondLamp = second ? second.getChild(0) : Entity();
+		check(second && secondLamp && secondLamp.getID() != lampId && second.getTransform().position == position,
+			"ikinci örnek kendi kimlikleriyle, bırakılan yerde");
+		if (secondLamp) {
+			const ComponentRef light{ "Light" };
+			const std::string before = captureComponent(secondLamp, light);
+			secondLamp.getComponent<Light>()->intensity = 7.0f;
+			m_context.execute(std::make_unique<ComponentDataCommand>("Light", secondLamp.getID(), light, before, captureComponent(secondLamp, light)));
+			const std::vector<std::string> overridden = PrefabUtility::getOverriddenProperties(secondLamp);
+			check(std::find(overridden.begin(), overridden.end(), "Light.intensity") != overridden.end(), "örneğin ışık şiddeti override olur");
+		}
+		check(m_hooks.save(), "sahne kaydedilir");
+		const std::filesystem::path scenePath = m_context.project.getAssetsDirectory() / "Scenes" / "Main.cscene";
+		std::ifstream file(scenePath, std::ios::binary);
+		const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+		check(text.find("prefab:") != std::string::npos && text.find("intensity: 7") != std::string::npos,
+			"sahne dosyasında örnekler prefab kaydı ve override'larıyla");
+		// Prefab modu
+		m_hooks.openPrefab(m_prefab);
+		m_step = 901;
+		return;
+	}
+	case 901: {
+		const std::vector<Entity> roots = m_context.editScene->getRootEntities();
+		check(m_context.editingPrefab == m_prefab && roots.size() == 1 && roots.front().getName() == m_prefabName, "prefab modunda prefab'ın içeriği açılır");
+		if (roots.size() != 1) {
+			m_step = 100;
+			return;
+		}
+		const Entity prefabRoot = roots.front();
+		m_context.execute(std::make_unique<AddComponentCommand>(prefabRoot.getID(), "RigidBody", false));
+		// Yeni nesne prefab'ın kökünün altına
+		const Entity extra = Actions::createEntity(m_context, Actions::CreateKind::Empty);
+		check(extra && extra.getParent() == prefabRoot, "prefab modunda yeni nesne kökün altına");
+		if (const Entity lamp = prefabRoot.getChild(0)) {
+			const ComponentRef light{ "Light" };
+			const std::string before = captureComponent(lamp, light);
+			lamp.getComponent<Light>()->intensity = 2.0f;
+			m_context.execute(std::make_unique<ComponentDataCommand>("Light", lamp.getID(), light, before, captureComponent(lamp, light)));
+		}
+		check(m_hooks.save(), "prefab kaydedilir");
+		m_hooks.closePrefab();
+		check(!m_context.editingPrefab.isValid() && m_context.editScene->findByID(m_root), "sahneye dönülür");
+		m_stepFrames = 0;
+		m_step = 902;
+		return;
+	}
+	case 902: {
+		if (++m_stepFrames < 3)
+			return;	// örnekler bir sonraki güncellemede eşitlenir
+		const Entity first = m_context.editScene->findByID(m_root);
+		const Entity second = m_context.editScene->findByID(m_second);
+		const auto intensity = [](Entity entity) {
+			const Entity lamp = entity ? entity.getChild(0) : Entity();
+			const Light* light = lamp ? lamp.getComponent<Light>() : nullptr;
+			return light ? light->intensity : -1.0f;
+		};
+		check(first && second && first.hasComponent<RigidBody>() && second.hasComponent<RigidBody>() && first.getChildCount() == 2,
+			"prefab'daki değişiklik (RigidBody, yeni çocuk) bütün örneklere yayılır");
+		check(intensity(first) == 2.0f && intensity(second) == 7.0f, "örneğin override'ı korunur, diğer örnek prefab'ın değerini alır");
+		// Apply: ikinci örneğin şiddeti prefab'a
+		Actions::applyPrefab(m_context, second);
+		check(intensity(first) == 7.0f && !PrefabUtility::hasOverrides(second), "Uygula: değişiklik prefab'a ve öbür örneğe geçer");
+		// Revert (undo/redo ile)
+		const EntityHeader header = EntityHeader::capture(first);
+		EntityHeader renamed = header;
+		renamed.name = "Değişik";
+		m_context.execute(std::make_unique<EntityHeaderCommand>("Yeniden adlandır", m_root, header, renamed));
+		Actions::revertPrefab(m_context, first);
+		check(m_context.editScene->findByID(m_root).getName() == m_prefabName, "Geri dön: ad prefab'ınkine döner");
+		m_context.history.undo(m_context);
+		check(m_context.editScene->findByID(m_root).getName() == "Değişik", "Geri dön geri alınır");
+		m_context.history.redo(m_context);
+		check(m_context.editScene->findByID(m_root).getName() == m_prefabName, "Geri dön yinelenir");
+		// Unpack (undo ile)
+		Actions::unpackPrefab(m_context, m_context.editScene->findByID(m_second));
+		check(!PrefabUtility::isPartOfInstance(m_context.editScene->findByID(m_second)), "bağlantı koparılır");
+		m_context.history.undo(m_context);
+		check(PrefabUtility::isInstanceRoot(m_context.editScene->findByID(m_second)), "bağlantı koparma geri alınır");
+		check(m_hooks.save(), "sahne yeniden kaydedilir");
+		// Kaydedilen sahne açılınca örnekler prefab'ın son haliyle
+		std::string error;
+		const std::unique_ptr<Scene> loaded = SceneSerializer::load(m_context.project.getAssetsDirectory() / "Scenes" / "Main.cscene", &error);
+		const Entity loadedSecond = loaded ? loaded->findByID(m_second) : Entity();
+		check(loadedSecond && PrefabUtility::isInstanceRoot(loadedSecond) && intensity(loadedSecond) == 7.0f && loadedSecond.hasComponent<RigidBody>(),
+			"kaydedilen sahne açılınca örnekler prefab'ın son haliyle");
+		m_context.selection.select(m_second);
 		m_step = 100;
 		return;
 	}

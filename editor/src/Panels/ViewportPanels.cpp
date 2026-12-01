@@ -1,4 +1,5 @@
 #include "Panels/ViewportPanels.h"
+#include "EditorActions.h"
 #include "EditorContext.h"
 #include "Core/Input/GameInput.h"
 #include "UI/EditorUI.h"
@@ -641,6 +642,11 @@ Entity SceneViewPanel::dropAsset(EditorContext& context, UUID asset, const ImVec
 			case AssetType::Scene:
 				context.requestedScene = metadata->id;
 				break;
+			case AssetType::Prefab: {
+				const Vector3 position = groundPoint(pixel);
+				created = Actions::instantiatePrefab(context, metadata->id, {}, &position);
+				break;
+			}
 			default:
 				break;
 			}

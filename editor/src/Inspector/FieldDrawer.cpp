@@ -67,6 +67,7 @@ namespace {
 		case FieldKind::Texture: return AssetType::Texture;
 		case FieldKind::Mesh: return AssetType::Mesh;
 		case FieldKind::Material: return AssetType::Material;
+		case FieldKind::Prefab: return AssetType::Prefab;
 		default: return AssetType::None;
 		}
 	}
@@ -188,6 +189,15 @@ namespace {
 			result |= edit;
 			break;
 		}
+		case FieldKind::Prefab: {
+			auto* prefab = static_cast<Prefab*>(value);
+			UUID id = prefab->getID();
+			const EditResult edit = drawAssetField("##v", id, AssetType::Prefab, context);
+			if (edit.changed)
+				*prefab = Prefab(id);
+			result |= edit;
+			break;
+		}
 		case FieldKind::Array:
 			break;	// drawField'da
 		}
@@ -209,6 +219,7 @@ namespace {
 		case AssetType::Material: return ICON_FA_PALETTE;
 		case AssetType::Model: return ICON_FA_CUBES;
 		case AssetType::Scene: return ICON_FA_MOUNTAIN_SUN;
+		case AssetType::Prefab: return ICON_FA_CUBE;
 		case AssetType::Shader: return ICON_FA_CODE;
 		default: return ICON_FA_FILE;
 		}
@@ -362,7 +373,12 @@ EditResult Catalyst::Editor::drawField(const FieldInfo& field, void* object, con
 		ImGui::TableNextRow();
 		ImGui::TableSetColumnIndex(0);
 		ImGui::AlignTextToFramePadding();
+		const bool marked = context.isOverridden(field.name);
+		if (marked)
+			ImGui::PushStyleColor(ImGuiCol_Text, Gui::PrefabColor);
 		const bool open = ImGui::TreeNodeEx(label.c_str(), ImGuiTreeNodeFlags_SpanAllColumns);
+		if (marked)
+			ImGui::PopStyleColor();
 		if (!field.attributes.tooltip.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
 			ImGui::SetTooltip("%s", field.attributes.tooltip.c_str());
 		ImGui::TableSetColumnIndex(1);
@@ -385,7 +401,7 @@ EditResult Catalyst::Editor::drawField(const FieldInfo& field, void* object, con
 		}
 	}
 	else {
-		Gui::property(label.c_str(), field.attributes.tooltip.c_str());
+		Gui::property(label.c_str(), field.attributes.tooltip.c_str(), context.isOverridden(field.name));
 		result |= drawValue(field.kind, value, field.size, field.enumName, field.attributes, context);
 	}
 	if (field.attributes.readOnly)

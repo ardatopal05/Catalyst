@@ -1,4 +1,5 @@
 #include "Core/FileSystem/FileSystem.h"
+#include "Core/FileSystem/PathText.h"
 #include "Core/Log/EngineLog.h"
 
 #include <fstream>
@@ -47,7 +48,7 @@ void FileSystem::init(const std::filesystem::path& projectRoot) {
 		return;
 	}
 	if (!projectRoot.empty())
-		CATALYST_CORE_WARN("FileSystem: proje klasörü '{0}' bulunamadı; project:// çalışma dizinine bağlanıyor.", projectRoot.string());
+		CATALYST_CORE_WARN("FileSystem: proje klasörü '{0}' bulunamadı; project:// çalışma dizinine bağlanıyor.", PathText::toUtf8(projectRoot));
 	mount(ProjectScheme, std::filesystem::current_path());
 }
 
@@ -57,7 +58,7 @@ void FileSystem::shutdown() {
 
 void FileSystem::mount(std::string_view scheme, const std::filesystem::path& root) {
 	std::filesystem::path normalized = std::filesystem::absolute(root).lexically_normal();
-	CATALYST_CORE_TRACE("FileSystem: {0}:// -> {1}", scheme, normalized.string());
+	CATALYST_CORE_TRACE("FileSystem: {0}:// -> {1}", scheme, PathText::toUtf8(normalized));
 	mounts()[std::string(scheme)] = std::move(normalized);
 }
 
@@ -83,7 +84,7 @@ bool FileSystem::isVirtualPath(std::string_view path) {
 std::filesystem::path FileSystem::resolve(std::string_view virtualPath) {
 	const size_t separator = virtualPath.find(SchemeSeparator);
 	if (separator == std::string_view::npos)
-		return std::filesystem::path(virtualPath).lexically_normal();
+		return PathText::fromUtf8(virtualPath).lexically_normal();
 
 	const std::string_view scheme = virtualPath.substr(0, separator);
 	const std::string_view relative = virtualPath.substr(separator + SchemeSeparator.size());
@@ -95,7 +96,7 @@ std::filesystem::path FileSystem::resolve(std::string_view virtualPath) {
 	}
 
 	const std::filesystem::path& root = it->second;
-	std::filesystem::path resolved = (root / std::filesystem::path(relative)).lexically_normal();
+	std::filesystem::path resolved = (root / PathText::fromUtf8(relative)).lexically_normal();
 
 	// "engine://../../x" gibi kökün dışına çıkan yollar reddedilir.
 	const std::filesystem::path fromRoot = resolved.lexically_relative(root);

@@ -8,7 +8,7 @@
 #include <vector>
 
 namespace Catalyst {
-	enum class AssetType : uint8_t { None, Texture, Mesh, Material, Shader, Model, Scene };
+	enum class AssetType : uint8_t { None, Texture, Mesh, Material, Shader, Model, Scene, Prefab };
 
 	CATALYST_API const char* assetTypeName(AssetType type);
 	CATALYST_API AssetType assetTypeFromString(std::string_view text);

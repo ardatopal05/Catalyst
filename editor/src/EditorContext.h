@@ -45,6 +45,12 @@ namespace Catalyst::Editor {
 		UUID colliderEditEntity = UUID::invalid();
 		// Proje Ayarları'nın açılması istenen sekmesi ("Katmanlar"...); pencere açılınca boşalır.
 		std::string projectSettingsTab;
+		// Prefab düzenleme modunda düzenlenen prefab (editScene onun içeriği); değilse geçersiz.
+		UUID editingPrefab = UUID::invalid();
+		// Açılması istenen prefab (Proje'de çift tık, Inspector'da "Aç"); EditorLayer işler.
+		UUID requestedPrefab = UUID::invalid();
+		// Proje panelinin açık klasörü (mutlak yol): "Prefab oluştur" oraya yazar.
+		std::filesystem::path assetFolder;
 		// Bir panelin açılmasını istediği sahne (Project'te çift tık, Inspector'da "Aç"); EditorLayer işler.
 		UUID requestedScene = UUID::invalid();
 		// Bir script'i (line > 0 ise o satırda) tercih edilen düzenleyicide açar (Project'te çift tık, Konsol'daki

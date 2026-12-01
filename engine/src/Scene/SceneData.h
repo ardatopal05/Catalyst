@@ -33,6 +33,7 @@ struct entt::component_traits<Catalyst::Transform, EntityType> {
 
 namespace Catalyst {
 	class PhysicsWorld;
+	struct PrefabData;
 
 	struct IDComponent {
 		UUID id;
@@ -94,6 +95,21 @@ namespace Catalyst {
 		std::vector<std::string> behaviours;							// YAML (type alanı dahil)
 	};
 
+	// Bir prefab örneğinin parçası olan entity (örneğin her entity'sinde). Kimlikler: kök = instance; diğerleri prefab içi
+	// kimlikten türetilir (PrefabUtility::deriveId). Kökte data: örneğin en son eşitlendiği prefab verisi (prefab değişince
+	// override'lar buna göre bulunur).
+	struct PrefabInstanceComponent {
+		UUID prefab = UUID::invalid();		// asset
+		UUID instance = UUID::invalid();	// örneğin kökünün kimliği
+		UUID source = UUID::invalid();		// prefab içi kimlik
+		std::shared_ptr<const PrefabData> data;	// yalnızca kökte
+	};
+
+	// Prefab'ı bulunamayan örneğin yer tutucusu: sahne dosyasındaki kaydı olduğu gibi saklanır ve geri yazılır.
+	struct MissingPrefabComponent {
+		std::string yaml;
+	};
+
 	struct SceneData {
 		Scene* owner = nullptr;
 		entt::registry registry;
@@ -110,6 +126,9 @@ namespace Catalyst {
 		bool running = false;
 		// >0 iken (script'ler çalışırken) silmeler ve Behaviour kaldırmaları frame sonuna ertelenir.
 		uint32_t deferDepth = 0;
+		// >0 iken (entity'ler metinden kuruluyor: prefab örneği, yapıştırma) eklenen Behaviour'ların onCreate'i çağrılmaz;
+		// alanları okunduktan sonra çağıran yapar.
+		uint32_t loadDepth = 0;
 		std::vector<entt::entity> pendingDestroys;
 		std::vector<entt::entity> pendingBehaviourRemovals;
 

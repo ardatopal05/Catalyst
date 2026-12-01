@@ -190,5 +190,8 @@
     <ClCompile Include="Physics\PhysicsQueryTests.cpp">
       <Filter>Physics</Filter>
     </ClCompile>
+    <ClCompile Include="Scene\PrefabTests.cpp">
+      <Filter>Scene</Filter>
+    </ClCompile>
   </ItemGroup>
 </Project>

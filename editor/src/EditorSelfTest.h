@@ -34,17 +34,21 @@ namespace Catalyst::Editor {
 		//   gamepad action'ları tetikler; Oyun görünümü odakta değilken oyun girdi görmez.
 		// physics: roadmap 9.1, şablondan yeni projede: menüden küp (collider'ıyla), RigidBody; Simulate'te ve Play'de zemine
 		//   düşüp oturur; düzenlenen sahne değişmez.
-		enum class Mode : uint8_t { Basic, Workflow, Reopen, Scripting, Ide, Criteria, Input, Physics };
+		// prefab: şablondan yeni projede: küp + ışıklı çocuğundan prefab, ikinci örnek ve override, prefab modunda değişiklik
+		//   ve kaydetme (örnekler güncellenir, override kalır), Apply, Revert (undo/redo), Unpack, kaydedilen sahne.
+		enum class Mode : uint8_t { Basic, Workflow, Reopen, Scripting, Ide, Criteria, Input, Physics, Prefab };
 		struct Hooks {
 			std::function<bool()> save;
 			std::function<void()> play, stop, simulate;
+			std::function<void(UUID)> openPrefab;
+			std::function<void()> closePrefab;
 			const ScriptingSystem* scripting = nullptr;
 			const ExternalEditor* externalEditor = nullptr;
 		};
 		EditorSelfTest(EditorContext& context, SceneViewPanel& sceneView, ContentBrowserPanel& contentBrowser, Mode mode, Hooks hooks)
 			: m_context(context), m_sceneView(sceneView), m_contentBrowser(contentBrowser), m_hooks(std::move(hooks)),
 			m_step(mode == Mode::Workflow ? 200 : mode == Mode::Reopen ? 300 : mode == Mode::Scripting ? 400 : mode == Mode::Ide ? 500
-				: mode == Mode::Criteria ? 600 : mode == Mode::Input ? 700 : mode == Mode::Physics ? 800 : 0) {}
+				: mode == Mode::Criteria ? 600 : mode == Mode::Input ? 700 : mode == Mode::Physics ? 800 : mode == Mode::Prefab ? 900 : 0) {}
 		// Her frame, sahne çizilmeden önce.
 		void update();
 		bool isFinished() const { return m_finished; }
@@ -69,6 +73,8 @@ namespace Catalyst::Editor {
 		Hooks m_hooks;
 		std::vector<UUID> m_thumbnailAssets;
 		int m_stepFrames = 0;
+		UUID m_prefab = UUID::invalid(), m_second = UUID::invalid();
+		std::string m_prefabName;
 		int m_step = 0;
 		UUID m_root = UUID::invalid();
 		Quaternion m_rotationBefore;

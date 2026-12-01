@@ -1,11 +1,15 @@
 #include "Serialization/SceneSerializer.h"
+#include "Core/FileSystem/PathText.h"
 #include "Catalyst/Scene/Scene.h"
 #include "Catalyst/Scene/Transform.h"
 #include "Core/Assert.h"
 #include "Core/Log/EngineLog.h"
 #include "Core/Profiler.h"
+#include "Asset/AssetManager.h"
 #include "Scene/ComponentRegistry.h"
+#include "Scene/Prefab.h"
 #include "Scene/SceneHost.h"
+#include "Serialization/SceneSerializerInternal.h"
 #include "Serialization/Yaml.h"
 
 #include <algorithm>
@@ -15,10 +19,12 @@
 #include <mutex>
 #include <sstream>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 using namespace Catalyst;
 using namespace Catalyst::Reflection;
+using Catalyst::SceneSerializerInternal::ReadOptions;
 
 namespace {
 	constexpr const char* VersionKey = "_version";
@@ -40,6 +46,7 @@ namespace {
 		case FieldKind::Texture: return static_cast<const Texture*>(value)->getID();
 		case FieldKind::Mesh: return static_cast<const Mesh*>(value)->getID();
 		case FieldKind::Material: return static_cast<const Material*>(value)->getID();
+		case FieldKind::Prefab: return static_cast<const Prefab*>(value)->getID();
 		default: return UUID::invalid();
 		}
 	}
@@ -98,7 +105,8 @@ namespace {
 		}
 		case FieldKind::Texture:
 		case FieldKind::Mesh:
-		case FieldKind::Material: {
+		case FieldKind::Material:
+		case FieldKind::Prefab: {
 			const UUID id = assetID(kind, value);
 			if (id.isValid())
 				Yaml::write(out, id);
@@ -160,7 +168,8 @@ namespace {
 		}
 		case FieldKind::Texture:
 		case FieldKind::Mesh:
-		case FieldKind::Material: {
+		case FieldKind::Material:
+		case FieldKind::Prefab: {
 			UUID id = UUID::invalid();
 			if (!isNull(node))
 				Yaml::read(node, id);
@@ -168,6 +177,8 @@ namespace {
 				*static_cast<Texture*>(value) = Texture(id);
 			else if (kind == FieldKind::Mesh)
 				*static_cast<Mesh*>(value) = Mesh(id);
+			else if (kind == FieldKind::Prefab)
+				*static_cast<Prefab*>(value) = Prefab(id);
 			else
 				*static_cast<Material*>(value) = Material(id);
 			break;
@@ -201,26 +212,53 @@ namespace {
 		return static_cast<uint32_t>(version > 0 ? version : 1);
 	}
 
-	struct ReadOptions {
-		bool overrideRootParent = false;	// kökler (parent'ı listede olmayanlar) rootParent'ın çocuğu olur
-		Entity rootParent;
-		bool newIds = false;				// her entity yeni kimlik alır; liste içindeki referanslar yeni kimliklere bağlanır
-	};
+	using SceneSerializerInternal::remapIds;
 
-	// Listede geçen entity kimliklerini (id, parent ve bileşenlerdeki Entity referansları) yenileriyle değiştirir.
-	void remapIds(YAML::Node node, const std::unordered_map<std::string, std::string>& map) {
-		if (node.IsScalar()) {
-			if (const auto it = map.find(node.Scalar()); it != map.end())
-				node = it->second;
+	constexpr const char* PrefabMarkerKey = "_prefab";	// örneğin parçası (asset, instance, source)
+	constexpr const char* MissingPrefabKey = "_missing";	// bulunamayan prefab'ın kaydı (metin)
+
+	bool isInstanceEntry(const YAML::Node& node) {
+		return node.IsMap() && node["prefab"] && !node["components"];
+	}
+
+	// Prefab'ı bulunamayan örnek kaydının yer tutucusu: kayıt olduğu gibi saklanır.
+	YAML::Node missingPrefabPlaceholder(const YAML::Node& entry) {
+		YAML::Node node;
+		node["id"] = entry["id"];
+		UUID prefab = UUID::invalid();
+		Yaml::readKey(entry, "prefab", prefab);
+		node["name"] = std::format("Eksik prefab ({})", Yaml::formatUUID(prefab));
+		if (entry["parent"])
+			node["parent"] = entry["parent"];
+		node[MissingPrefabKey] = YAML::Dump(entry);
+		return node;
+	}
+
+	// Örnek kayıtlarını (id + prefab + override'lar) prefab'ın entity'lerine açar; diğer kayıtlar olduğu gibi.
+	YAML::Node expandInstances(const YAML::Node& entities) {
+		YAML::Node result(YAML::NodeType::Sequence);
+		AssetManager* assets = AssetManager::getCurrent();
+		for (const YAML::Node& node : entities) {
+			if (!isInstanceEntry(node)) {
+				result.push_back(node);
+				continue;
+			}
+			UUID id = UUID::invalid(), prefab = UUID::invalid();
+			Yaml::readKey(node, "id", id);
+			Yaml::readKey(node, "prefab", prefab);
+			const std::shared_ptr<const PrefabData> data = assets && prefab.isValid() ? assets->getPrefab(prefab) : nullptr;
+			if (!data || !id.isValid()) {
+				CATALYST_CORE_WARN("Sahne dosyası: {0} kimlikli prefab bulunamadı; yer tutucu konuldu (kaydı korunuyor).", Yaml::formatUUID(prefab));
+				result.push_back(missingPrefabPlaceholder(node));
+				continue;
+			}
+			YAML::Node expanded = PrefabUtility::expand(*data, id, node["overrides"]);
+			if (expanded.size() > 0 && node["parent"])
+				expanded[0]["parent"] = node["parent"];
+			for (const YAML::Node& entity : expanded)
+				result.push_back(entity);
 		}
-		else if (node.IsSequence()) {
-			for (size_t i = 0; i < node.size(); ++i)
-				remapIds(node[i], map);
-		}
-		else if (node.IsMap()) {
-			for (auto it = node.begin(); it != node.end(); ++it)
-				remapIds(it->second, map);
-		}
+		return result;
 	}
 
 	// Sahne dosyasındaki ve kopyala/yapıştır metnindeki entity listesi (hiyerarşi sırasıyla, önce parent'lar).
@@ -260,18 +298,45 @@ namespace {
 		return true;
 	}
 
-	bool readEntities(Scene& scene, const YAML::Node& source, const ReadOptions& options, std::vector<Entity>* roots) {
+	bool readEntities(Scene& scene, const YAML::Node& source, const ReadOptions& options, std::vector<Entity>* roots,
+		std::vector<Entity>* createdEntities = nullptr) {
 		YAML::Node entities = source;
 		if (options.newIds) {
 			entities = YAML::Clone(source);
+			// Yeni kimlikler. Bir prefab örneğinin entity'leri örneğin kimliğinden türetildiği için örneğe yeni kimlik verilince
+			// onlarınki de türetilerek değişir (ona eklenmiş alt nesnelerin parent'ları da).
 			std::unordered_map<std::string, std::string> idMap;
-			for (const YAML::Node& node : entities) {
+			AssetManager* assets = AssetManager::getCurrent();
+			for (YAML::Node node : entities) {
 				UUID id = UUID::invalid();
-				if (Yaml::readKey(node, "id", id) && id.isValid())
-					idMap.emplace(Yaml::formatUUID(id), Yaml::formatUUID(UUID()));
+				if (!Yaml::readKey(node, "id", id) || !id.isValid())
+					continue;
+				const UUID fresh;
+				idMap.emplace(Yaml::formatUUID(id), Yaml::formatUUID(fresh));
+				if (isInstanceEntry(node)) {
+					UUID prefab = UUID::invalid();
+					Yaml::readKey(node, "prefab", prefab);
+					if (const std::shared_ptr<const PrefabData> data = assets ? assets->getPrefab(prefab) : nullptr) {
+						for (const UUID local : data->ids) {
+							if (local != data->root)
+								idMap.emplace(Yaml::formatUUID(PrefabUtility::deriveId(id, local)), Yaml::formatUUID(PrefabUtility::deriveId(fresh, local)));
+						}
+					}
+				}
+				// Bir örneğin parçasının yeni kimlikli kopyası örneğe bağlı olamaz: sıradan entity olur.
+				if (node.IsMap() && node[PrefabMarkerKey])
+					node.remove(PrefabMarkerKey);
 			}
 			remapIds(entities, idMap);
 		}
+		entities = expandInstances(entities);
+		// Metinden kurulurken eklenen Behaviour'ların onCreate'i alanları okunduktan sonra (çağıranda).
+		SceneData& sceneData = SceneHost::getData(scene);
+		++sceneData.loadDepth;
+		struct LoadGuard {
+			SceneData& data;
+			~LoadGuard() { --data.loadDepth; }
+		} loadGuard{ sceneData };
 		std::unordered_map<UUID, bool> inList;
 		for (const YAML::Node& node : entities) {
 			UUID id = UUID::invalid();
@@ -316,9 +381,26 @@ namespace {
 				entity.setLayer(static_cast<int>(layer));
 			if (Yaml::readKey(node, "active", active))
 				entity.setActive(active);
+			// Prefab örneğinin parçası / bulunamayan prefab'ın yer tutucusu
+			entt::registry& entityRegistry = SceneHost::getRegistry(scene);
+			if (const YAML::Node marker = node[PrefabMarkerKey]; marker && marker.IsMap()) {
+				PrefabInstanceComponent link;
+				Yaml::readKey(marker, "asset", link.prefab);
+				Yaml::readKey(marker, "instance", link.instance);
+				Yaml::readKey(marker, "source", link.source);
+				if (link.instance == id) {
+					AssetManager* assets = AssetManager::getCurrent();
+					link.data = assets ? assets->getPrefab(link.prefab) : nullptr;
+				}
+				entityRegistry.emplace_or_replace<PrefabInstanceComponent>(SceneHost::getHandle(entity), std::move(link));
+			}
+			if (std::string missing; Yaml::readKey(node, MissingPrefabKey, missing))
+				entityRegistry.emplace_or_replace<MissingPrefabComponent>(SceneHost::getHandle(entity), MissingPrefabComponent{ std::move(missing) });
 			created.emplace_back(entity, node);
 			if (roots && isRoot)
 				roots->push_back(entity);
+			if (createdEntities)
+				createdEntities->push_back(entity);
 		}
 
 		// 2) Bileşenler ve Behaviour'lar
@@ -355,7 +437,7 @@ namespace {
 		return true;
 	}
 
-	void writeEntity(YAML::Emitter& out, const Scene& scene, Entity entity) {
+	void writeEntity(YAML::Emitter& out, const Scene& scene, Entity entity, bool prefabMarker) {
 		const entt::registry& registry = SceneHost::getRegistry(scene);
 		const entt::entity handle = SceneHost::getHandle(entity);
 		out << YAML::BeginMap;
@@ -369,6 +451,16 @@ namespace {
 		if (const Entity parent = entity.getParent()) {
 			out << YAML::Key << "parent" << YAML::Value;
 			Yaml::write(out, parent.getID());
+		}
+		if (const PrefabInstanceComponent* link = prefabMarker ? registry.try_get<PrefabInstanceComponent>(handle) : nullptr) {
+			out << YAML::Key << PrefabMarkerKey << YAML::Value << YAML::Flow << YAML::BeginMap;
+			out << YAML::Key << "asset" << YAML::Value;
+			Yaml::write(out, link->prefab);
+			out << YAML::Key << "instance" << YAML::Value;
+			Yaml::write(out, link->instance);
+			out << YAML::Key << "source" << YAML::Value;
+			Yaml::write(out, link->source);
+			out << YAML::EndMap;
 		}
 
 		// Bileşenler (kayıt defteri sırasıyla; dosyalar arası fark sıradan doğmasın)
@@ -411,6 +503,184 @@ namespace {
 			out << YAML::EndSeq;
 		}
 		out << YAML::EndMap;
+	}
+}
+
+namespace {
+	bool isMemberOf(const entt::registry& registry, entt::entity entity, UUID instance) {
+		const PrefabInstanceComponent* link = registry.try_get<PrefabInstanceComponent>(entity);
+		return link && link->instance == instance;
+	}
+
+	void writeTree(YAML::Emitter& out, const Scene& scene, Entity entity);
+
+	// Örneğin alt ağacındaki, örneğe ait olmayan (sonradan eklenmiş) entity'ler: kendi alt ağaçlarıyla.
+	void writeAddedChildren(YAML::Emitter& out, const Scene& scene, Entity entity, UUID instance) {
+		const entt::registry& registry = SceneHost::getRegistry(scene);
+		for (const Entity child : entity.getChildren()) {
+			if (isMemberOf(registry, SceneHost::getHandle(child), instance))
+				writeAddedChildren(out, scene, child, instance);
+			else
+				writeTree(out, scene, child);
+		}
+	}
+
+	// Sahne dosyasının bir alt ağacı: prefab örnekleri kayıt (id + prefab + override'lar) olarak, diğerleri düz.
+	void writeTree(YAML::Emitter& out, const Scene& scene, Entity entity) {
+		const entt::registry& registry = SceneHost::getRegistry(scene);
+		const entt::entity handle = SceneHost::getHandle(entity);
+		if (const MissingPrefabComponent* missing = registry.try_get<MissingPrefabComponent>(handle)) {
+			// Bulunamayan prefab: kaydı olduğu gibi (parent'ı güncel), eklenmiş alt nesneleri ayrıca.
+			if (const std::optional<YAML::Node> entry = Yaml::loadString(missing->yaml)) {
+				YAML::Node node = YAML::Clone(*entry);
+				if (const Entity parent = entity.getParent())
+					node["parent"] = Yaml::formatUUID(parent.getID());
+				else
+					node.remove("parent");
+				out << node;
+			}
+			for (const Entity child : entity.getChildren())
+				writeTree(out, scene, child);
+			return;
+		}
+		const PrefabInstanceComponent* link = registry.try_get<PrefabInstanceComponent>(handle);
+		if (link && link->instance == entity.getID() && link->data) {
+			out << YAML::BeginMap;
+			out << YAML::Key << "id" << YAML::Value;
+			Yaml::write(out, entity.getID());
+			out << YAML::Key << "prefab" << YAML::Value;
+			Yaml::write(out, link->prefab);
+			if (const Entity parent = entity.getParent()) {
+				out << YAML::Key << "parent" << YAML::Value;
+				Yaml::write(out, parent.getID());
+			}
+			if (const YAML::Node overrides = PrefabUtility::getOverrides(entity); overrides && overrides.IsMap() && overrides.size() > 0)
+				out << YAML::Key << "overrides" << YAML::Value << overrides;
+			out << YAML::EndMap;
+			writeAddedChildren(out, scene, entity, link->instance);
+			return;
+		}
+		// Sıradan entity ya da kökü yazılmayan bir örneğin parçası (işaretiyle: geri yüklenince bağlantı kurulur).
+		writeEntity(out, scene, entity, link != nullptr);
+		for (const Entity child : entity.getChildren())
+			writeTree(out, scene, child);
+	}
+}
+
+// --- SceneSerializerInternal ---
+
+void SceneSerializerInternal::remapIds(YAML::Node node, const std::unordered_map<std::string, std::string>& map) {
+	if (node.IsScalar()) {
+		if (const auto it = map.find(node.Scalar()); it != map.end())
+			node = it->second;
+	}
+	else if (node.IsSequence()) {
+		for (size_t i = 0; i < node.size(); ++i)
+			remapIds(node[i], map);
+	}
+	else if (node.IsMap()) {
+		for (auto it = node.begin(); it != node.end(); ++it)
+			remapIds(it->second, map);
+	}
+}
+
+YAML::Node SceneSerializerInternal::writeEntityNode(const Scene& scene, Entity entity, bool prefabMarker) {
+	YAML::Emitter out;
+	writeEntity(out, scene, entity, prefabMarker);
+	return YAML::Load(out.c_str());
+}
+
+YAML::Node SceneSerializerInternal::writeSubtreeNodes(const Scene& scene, Entity root) {
+	YAML::Emitter out;
+	out << YAML::BeginSeq;
+	std::vector<Entity> stack{ root };
+	while (!stack.empty()) {
+		const Entity entity = stack.back();
+		stack.pop_back();
+		writeEntity(out, scene, entity, false);
+		const std::vector<Entity> children = entity.getChildren();
+		stack.insert(stack.end(), children.rbegin(), children.rend());
+	}
+	out << YAML::EndSeq;
+	return YAML::Load(out.c_str());
+}
+
+bool SceneSerializerInternal::readEntityList(Scene& scene, const YAML::Node& list, const ReadOptions& options, std::vector<Entity>* roots,
+	std::vector<Entity>* created) {
+	return readEntities(scene, list, options, roots, created);
+}
+
+void SceneSerializerInternal::applyEntityData(Scene& scene, Entity entity, const YAML::Node& node) {
+	entt::registry& registry = SceneHost::getRegistry(scene);
+	const entt::entity handle = SceneHost::getHandle(entity);
+	// Yerleşik bileşenler: kayıtta olmayanlar silinir (Transform kalır), olanlar eklenir ve alanları okunur.
+	const YAML::Node components = node["components"];
+	for (const ComponentType& component : ComponentRegistry::getBuiltinTypes()) {
+		const bool wanted = components && components.IsMap() && components[std::string(component.name)];
+		if (!wanted && component.removable && component.has(registry, handle))
+			component.remove(registry, handle);
+	}
+	std::vector<std::pair<std::string, std::string>> unknown;
+	if (components && components.IsMap()) {
+		for (const auto& entry : components) {
+			std::string typeName;
+			if (!Yaml::read(entry.first, typeName))
+				continue;
+			const ComponentType* component = ComponentRegistry::find(typeName);
+			const TypeInfo* type = findType(typeName);
+			if (!component || !type) {
+				unknown.emplace_back(typeName, YAML::Dump(entry.second));
+				continue;
+			}
+			void* object = component->has(registry, handle) ? component->get(registry, handle) : component->add(registry, handle);
+			ReflectionSerializer::read(entry.second, *type, object, &scene);
+		}
+	}
+	// Behaviour'lar: tip sırası aynıysa yerinde (nesneler korunur), değilse yeniden.
+	std::vector<std::string> wantedTypes;
+	const YAML::Node behaviours = node["behaviours"];
+	if (behaviours && behaviours.IsSequence()) {
+		for (const YAML::Node& script : behaviours) {
+			std::string typeName;
+			Yaml::readKey(script, "type", typeName);
+			wantedTypes.push_back(typeName);
+		}
+	}
+	std::vector<std::string> currentTypes;
+	const size_t count = SceneHost::getBehaviourCount(entity);
+	for (size_t i = 0; i < count; ++i) {
+		const Catalyst::Detail::BehaviourType* type = SceneHost::getBehaviourType(entity, i);
+		currentTypes.push_back(type ? type->name : std::string());
+	}
+	std::vector<std::string> unresolvedBehaviours;
+	if (currentTypes == wantedTypes) {
+		for (size_t i = 0; i < count; ++i) {
+			Behaviour* behaviour = SceneHost::getBehaviour(entity, i);
+			const YAML::Node script = behaviours[i];
+			bool enabled = true;
+			if (behaviour && Yaml::readKey(script, "enabled", enabled))
+				behaviour->setEnabled(enabled);
+			if (const TypeInfo* type = findBehaviourFields(wantedTypes[i]); behaviour && type && script["fields"])
+				ReflectionSerializer::read(script["fields"], *type, behaviour, &scene);
+		}
+	}
+	else {
+		for (size_t i = count; i-- > 0;)
+			SceneHost::removeBehaviour(entity, i);
+		if (behaviours && behaviours.IsSequence()) {
+			for (const YAML::Node& script : behaviours) {
+				if (!readBehaviour(scene, entity, script))
+					unresolvedBehaviours.push_back(YAML::Dump(script));
+			}
+		}
+	}
+	if (unknown.empty() && unresolvedBehaviours.empty()) {
+		registry.remove<UnresolvedDataComponent>(handle);
+	}
+	else {
+		UnresolvedDataComponent& unresolved = registry.get_or_emplace<UnresolvedDataComponent>(handle);
+		unresolved.components = std::move(unknown);
+		unresolved.behaviours = std::move(unresolvedBehaviours);
 	}
 }
 
@@ -485,17 +755,10 @@ std::string SceneSerializer::serialize(const Scene& scene) {
 		ReflectionSerializer::write(out, *environment, &scene.getEnvironment());
 	}
 	out << YAML::Key << "entities" << YAML::Value << YAML::BeginSeq;
-	// Hiyerarşi sırasıyla (önce parent): yüklerken parent hep önce oluşur, kardeş sırası korunur.
-	std::vector<Entity> stack;
-	const std::vector<Entity> roots = scene.getRootEntities();
-	stack.assign(roots.rbegin(), roots.rend());
-	while (!stack.empty()) {
-		const Entity entity = stack.back();
-		stack.pop_back();
-		writeEntity(out, scene, entity);
-		const std::vector<Entity> children = entity.getChildren();
-		stack.insert(stack.end(), children.rbegin(), children.rend());
-	}
+	// Hiyerarşi sırasıyla (önce parent): yüklerken parent hep önce oluşur, kardeş sırası korunur. Prefab örnekleri kayıt
+	// olarak (prefab + override'lar).
+	for (const Entity root : scene.getRootEntities())
+		writeTree(out, scene, root);
 	out << YAML::EndSeq;
 	out << YAML::EndMap;
 	return out.c_str();
@@ -542,16 +805,8 @@ std::string SceneSerializer::serializeEntities(const Scene& scene, std::span<con
 	out << YAML::Key << "formatVersion" << YAML::Value << FormatVersion;
 	out << YAML::Key << "entities" << YAML::Value << YAML::BeginSeq;
 	for (const Entity root : roots) {
-		if (!root || root.getScene() != &scene)
-			continue;
-		std::vector<Entity> stack{ root };
-		while (!stack.empty()) {
-			const Entity entity = stack.back();
-			stack.pop_back();
-			writeEntity(out, scene, entity);
-			const std::vector<Entity> children = entity.getChildren();
-			stack.insert(stack.end(), children.rbegin(), children.rend());
-		}
+		if (root && root.getScene() == &scene)
+			writeTree(out, scene, root);
 	}
 	out << YAML::EndSeq;
 	out << YAML::EndMap;
@@ -649,7 +904,7 @@ std::unique_ptr<Scene> SceneSerializer::load(const std::filesystem::path& path, 
 	}
 	std::ostringstream text;
 	text << file.rdbuf();
-	auto scene = std::make_unique<Scene>(path.stem().string());
+	auto scene = std::make_unique<Scene>(PathText::toUtf8(path.stem()));
 	if (!deserialize(*scene, text.str(), error))
 		return nullptr;
 	return scene;

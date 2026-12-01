@@ -1,4 +1,5 @@
 #include "Scripting/ScriptModule.h"
+#include "Core/FileSystem/PathText.h"
 #include "Catalyst/Scene/Behaviour.h"
 #include "Core/Log/EngineLog.h"
 #include "Platform/SharedLibrary.h"
@@ -69,7 +70,7 @@ bool ScriptModule::load(const fs::path& library, const fs::path& shadowDirectory
 	if (!handle) {
 		Scripting::unregisterModule(id);
 		fs::remove(copy, ec);
-		return fail(std::format("'{}' yüklenemedi: {}", library.filename().string(), loadError));
+		return fail(std::format("'{}' yüklenemedi: {}", PathText::toUtf8(library.filename()), loadError));
 	}
 	using RegisterFunction = void (*)();
 	const auto registerModule = reinterpret_cast<RegisterFunction>(Platform::getLibrarySymbol(handle, RegisterFunctionName));
@@ -77,7 +78,7 @@ bool ScriptModule::load(const fs::path& library, const fs::path& shadowDirectory
 		Scripting::unregisterModule(id);
 		Platform::freeLibrary(handle);
 		fs::remove(copy, ec);
-		return fail(std::format("'{}' bir oyun modülü değil ({} yok)", library.filename().string(), RegisterFunctionName));
+		return fail(std::format("'{}' bir oyun modülü değil ({} yok)", PathText::toUtf8(library.filename()), RegisterFunctionName));
 	}
 	Scripting::setModuleLibrary(id, handle);
 	{
@@ -90,7 +91,7 @@ bool ScriptModule::load(const fs::path& library, const fs::path& shadowDirectory
 	m_path = library;
 	m_shadowCopy = copy;
 	m_writeTime = writeTime;
-	CATALYST_CORE_INFO("Oyun modülü yüklendi: {0} ({1} script)", library.filename().string(), getBehaviourTypeCount());
+	CATALYST_CORE_INFO("Oyun modülü yüklendi: {0} ({1} script)", PathText::toUtf8(library.filename()), getBehaviourTypeCount());
 	return true;
 }
 
@@ -123,7 +124,7 @@ size_t ScriptModule::getBehaviourTypeCount() const {
 void ScriptModule::cleanShadowDirectory(const fs::path& shadowDirectory) {
 	std::error_code ec;
 	for (auto it = fs::directory_iterator(shadowDirectory, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
-		const std::string name = it->path().filename().string();
+		const std::string name = PathText::toUtf8(it->path().filename());
 		if (name.starts_with(ShadowPrefix) && it->path().extension() == ".dll") {
 			std::error_code removeError;
 			fs::remove(it->path(), removeError);	// yüklü olan kopya kilitli: silinmez, sorun değil

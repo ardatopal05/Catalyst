@@ -2,8 +2,7 @@
 
 // Script alanlarının özellikleri (Unity'deki [Range], [Min], [Tooltip], [HideInInspector], [NonSerialized] karşılığı).
 //
-// Bir Behaviour'un public alanları kendiliğinden kaydedilir (sahneyle birlikte saklanır, Faz 7'den itibaren
-// Inspector'da görünür); bunun için bir şey yazmak gerekmez. İsterseniz alanın hemen üstüne:
+// Bir Behaviour'un public alanları kendiliğinden kaydedilir (sahneyle birlikte saklanır, Inspector'da görünür); bunun için bir şey yazmak gerekmez. İsterseniz alanın hemen üstüne:
 //
 //   CATALYST_RANGE(0, 720)              // Inspector'da sınırlı kaydırıcı
 //   CATALYST_TOOLTIP("Derece/saniye")   // üzerine gelince açıklama
@@ -19,7 +18,7 @@
 //   float timer = 0.0f;
 //
 // Kaydedilebilen tipler: bool, int, unsigned, int64_t, uint64_t, float, double, std::string, Vector2/3/4, Quaternion,
-// Color, UUID, Entity, Texture, Mesh, Material, enum'lar ve bunların std::vector'leri. Private alanlar kaydedilmez.
+// Color, UUID, Entity, Texture, Mesh, Material, Prefab, enum'lar ve bunların std::vector'leri. Private alanlar kaydedilmez.
 // Makrolar derleyici için boştur; script'leri tarayan araç (CatalystHeaderTool) okur.
 #define CATALYST_RANGE(minimum, maximum)
 #define CATALYST_MIN(minimum)

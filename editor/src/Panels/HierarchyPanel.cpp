@@ -2,6 +2,7 @@
 #include "Commands/SceneCommands.h"
 #include "EditorActions.h"
 #include "EditorContext.h"
+#include "Scene/Prefab.h"
 #include "UI/EditorUI.h"
 
 #include <imgui/imgui.h>
@@ -123,7 +124,10 @@ void HierarchyPanel::onImGuiRender(EditorContext& context) {
 			std::memcpy(&raw, payload->Data, sizeof(raw));
 			if (const AssetMetadata* metadata = context.assets->getMetadata(UUID(raw))) {
 				Entity created;
-				if (metadata->type == AssetType::Model) {
+				if (metadata->type == AssetType::Prefab) {
+					Actions::instantiatePrefab(context, metadata->id);	// komutu kendisi
+				}
+				else if (metadata->type == AssetType::Model) {
 					created = instantiateModel(*context.assets, *context.editScene, metadata->id);
 				}
 				else if (metadata->type == AssetType::Mesh) {
@@ -145,10 +149,19 @@ void HierarchyPanel::onImGuiRender(EditorContext& context) {
 	}
 	ImGui::EndChild();
 
-	// Bırakılan entity'ler ağaç çizildikten sonra taşınır.
+	// Bırakılan entity'ler ağaç çizildikten sonra taşınır. Bir prefab örneğinin parçası (kökü değil) taşınamaz: yeri
+	// prefab'dan gelir (önce bağlantı koparılır ya da prefab düzenlenir).
 	if (m_drop) {
-		if (context.isEditing() && !m_drop->entities.empty())
-			context.execute(std::make_unique<ReparentCommand>(m_drop->entities, m_drop->parent, m_drop->index));
+		std::vector<UUID> movable;
+		for (const UUID id : m_drop->entities) {
+			const Entity entity = context.editScene->findByID(id);
+			if (entity && PrefabUtility::isPartOfInstance(entity) && !PrefabUtility::isInstanceRoot(entity))
+				CATALYST_WARN("'{0}' bir prefab örneğinin parçası: yeri değiştirilemez (prefab'ı düzenleyin ya da bağlantıyı koparın).", entity.getName());
+			else
+				movable.push_back(id);
+		}
+		if (context.isEditing() && !movable.empty())
+			context.execute(std::make_unique<ReparentCommand>(movable, m_drop->parent, m_drop->index));
 		m_drop.reset();
 	}
 	ImGui::End();
@@ -180,12 +193,20 @@ void HierarchyPanel::drawEntity(EditorContext& context, Entity entity) {
 		}
 	}
 	const bool inactive = !entity.isActiveInHierarchy();
-	if (inactive)
+	// Prefab örnekleri mavi (pasifse soluk mavi), prefab'ı bulunamayanlar kırmızı.
+	const bool prefab = PrefabUtility::isPartOfInstance(entity);
+	const bool missing = SceneHost::getRegistry(*entity.getScene()).all_of<MissingPrefabComponent>(SceneHost::getHandle(entity));
+	const bool colored = inactive || prefab || missing;
+	if (missing)
+		ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.45f, 0.42f, 1.0f));
+	else if (prefab)
+		ImGui::PushStyleColor(ImGuiCol_Text, inactive ? ImVec4(0.32f, 0.45f, 0.6f, 1.0f) : Gui::PrefabColor);
+	else if (inactive)
 		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
 	const bool renaming = m_renaming == id;
 	const std::string label = std::string(entityIcon(entity)) + "  " + (renaming ? std::string() : entity.getName());
 	const bool nodeOpen = ImGui::TreeNodeEx("##node", flags, "%s", label.c_str());
-	if (inactive)
+	if (colored)
 		ImGui::PopStyleColor();
 
 	handleClick(context, entity);
@@ -339,6 +360,22 @@ void HierarchyPanel::drawContextMenu(EditorContext& context, Entity entity) {
 	ImGui::Separator();
 	if (ImGui::MenuItem(ICON_FA_LOCATION_CROSSHAIRS "  Odaklan", "F"))
 		context.focusRequested = true;
+	ImGui::Separator();
+	if (ImGui::MenuItem(ICON_FA_CUBE "  Prefab oluştur", nullptr, false, editing))
+		Actions::createPrefab(context, entity);
+	if (PrefabUtility::isPartOfInstance(entity)) {
+		const UUID prefab = PrefabUtility::getPrefab(entity);
+		if (ImGui::MenuItem(ICON_FA_UP_RIGHT_FROM_SQUARE "  Prefab'ı aç", nullptr, false, editing))
+			context.requestedPrefab = prefab;
+		if (ImGui::MenuItem(ICON_FA_FOLDER_OPEN "  Prefab'ı Proje'de seç"))
+			context.selection.selectAsset(prefab);
+		if (ImGui::MenuItem(ICON_FA_UPLOAD "  Değişiklikleri prefab'a uygula", nullptr, false, editing))
+			Actions::applyPrefab(context, entity);
+		if (ImGui::MenuItem(ICON_FA_ROTATE_LEFT "  Prefab'a geri dön", nullptr, false, editing))
+			Actions::revertPrefab(context, entity);
+		if (ImGui::MenuItem(ICON_FA_LINK_SLASH "  Prefab bağlantısını kopar", nullptr, false, editing))
+			Actions::unpackPrefab(context, entity);
+	}
 	if (ImGui::BeginMenu(ICON_FA_CIRCLE_PLUS "  Çocuk oluştur", editing)) {
 		Actions::drawCreateMenuItems(context, entity);
 		ImGui::EndMenu();

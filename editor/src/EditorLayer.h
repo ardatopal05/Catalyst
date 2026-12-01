@@ -37,7 +37,7 @@ namespace Catalyst::Editor {
 		static int getExitCode() { return s_exitCode; }
 	private:
 		// Kaydedilmemiş değişiklik varken sorulacak, onaylanınca yapılacak işlem.
-		enum class PendingAction : uint8_t { None, NewScene, OpenScene, Quit };
+		enum class PendingAction : uint8_t { None, NewScene, OpenScene, Quit, OpenPrefab, ClosePrefab };
 
 		// Sahne dosyaları
 		void newScene();
@@ -47,6 +47,12 @@ namespace Catalyst::Editor {
 		void requestAction(PendingAction action, UUID scene = UUID::invalid());
 		void runAction(PendingAction action, UUID scene);
 		std::filesystem::path getScenePath(UUID asset) const;
+		// Prefab düzenleme modu (Unity: Prefab Mode): açık sahne bir kenara konur, prefab'ın içeriği ayrı bir sahne olarak
+		// düzenlenir; kaydedince bütün örnekler güncellenir. Kapatınca sahneye (seçimi ve undo geçmişiyle) dönülür.
+		void openPrefab(UUID prefab);
+		void closePrefab();
+		bool savePrefab();
+		std::filesystem::path getPrefabPath(UUID asset) const;
 		// Kullanıcıya özel editör durumu (son açık sahne): Library/EditorState.yaml, git'e girmez.
 		UUID loadLastScene() const;
 		void saveLastScene() const;
@@ -113,6 +119,16 @@ namespace Catalyst::Editor {
 		PendingAction m_afterSaveAs = PendingAction::None;	// "Farklı kaydet"ten sonra devam edilecek işlem
 		std::string m_saveAsName;
 		std::string m_lastTitle;
+		struct PrefabStage {
+			std::unique_ptr<Scene> scene;
+			UUID sceneAsset = UUID::invalid();
+			CommandHistory history;
+			std::vector<UUID> selection;
+			EditorCamera camera;	// sahnenin kamerası: dönünce kaldığı yerden
+		};
+		std::optional<PrefabStage> m_prefabStage;
+		// Örnekler en son hangi asset sürümüyle eşitlendi (prefab'lar değişince güncellenir).
+		uint64_t m_prefabGeneration = 0;
 		std::unique_ptr<EditorSelfTest> m_selfTest;
 		static inline int s_exitCode = 0;
 	};

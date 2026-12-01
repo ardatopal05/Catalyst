@@ -1,4 +1,5 @@
 #include "Asset/EditorAssetManager.h"
+#include "Core/FileSystem/PathText.h"
 #include "Asset/MaterialFile.h"
 #include "Asset/ModelImporter.h"
 #include "Catalyst/Scene/MeshRenderer.h"
@@ -10,6 +11,7 @@
 #include "Math/MathInterop.h"
 #include "Renderer/Image.h"
 #include "Renderer/TextureLoader.h"
+#include "Scene/Prefab.h"
 #include "RHI/RHIDevice.h"
 #include "Serialization/Yaml.h"
 
@@ -320,7 +322,7 @@ void EditorAssetManager::finishModel(LoadResult& result) {
 		return;
 	}
 	ModelData& data = *result.model;
-	const std::string modelName = std::filesystem::path(metadata->path).stem().string();
+	const std::string modelName = PathText::toUtf8(PathText::fromUtf8(metadata->path).stem());
 
 	// Alt asset'ler: mesh'ler, materyaller ve materyallerin kullandığı texture'lar (görüntü + renk uzayı başına bir tane).
 	std::vector<SubAssetInfo> subAssets;
@@ -551,6 +553,77 @@ std::shared_ptr<const CollisionMesh> EditorAssetManager::getCollisionMesh(UUID i
 	requestLoad(id);
 	const Slot* slot = findSlot(id);
 	return slot ? slot->collision : nullptr;
+}
+
+std::shared_ptr<const PrefabData> EditorAssetManager::getPrefab(UUID id) {
+	if (const Slot* slot = findSlot(id); slot && slot->prefab)
+		return slot->prefab;
+	const AssetMetadata* metadata = m_registry.get(id);
+	if (!metadata || metadata->type != AssetType::Prefab || !metadata->hasFile() || metadata->missing)
+		return nullptr;
+	if (const Slot* slot = findSlot(id); slot && slot->state == State::Failed)
+		return nullptr;	// okunamadı: dosya değişince yeniden denenir
+	return loadPrefabFile(id);
+}
+
+std::shared_ptr<const PrefabData> EditorAssetManager::loadPrefabFile(UUID id) {
+	const AssetMetadata* metadata = m_registry.get(id);
+	if (!metadata || m_prefabsLoading.contains(id))
+		return nullptr;
+	const std::optional<std::string> text = readTextFile(m_registry.getAbsolutePath(*metadata));
+	// Yüklenirken (ve bağımlıları yeniden yüklenirken) tekrar istenirse döngü: kendini içeren prefab'lar.
+	m_prefabsLoading.insert(id);
+	struct LoadingGuard {
+		std::unordered_set<UUID>& set;
+		UUID id;
+		~LoadingGuard() { set.erase(id); }
+	} loadingGuard{ m_prefabsLoading, id };
+	std::string error;
+	std::shared_ptr<const PrefabData> data = text ? PrefabData::parse(id, *text, this, &error) : nullptr;
+	Slot& slot = getSlot(id);
+	if (!data) {
+		CATALYST_CORE_ERROR("Prefab okunamadı ({0}): {1}", metadata->path, text ? error : "dosya açılamadı");
+		slot.state = State::Failed;
+		slot.prefab.reset();
+		return nullptr;
+	}
+	slot.prefab = data;
+	slot.state = State::Loaded;
+	for (const UUID dependency : data->dependencies) {
+		if (dependency != id)
+			m_prefabUsers[dependency].insert(id);
+	}
+	++m_generation;
+	// Bu prefab'ın örneğini içeren yüklü prefab'lar (düz listeleri bunu içeriyor)
+	if (const auto users = m_prefabUsers.find(id); users != m_prefabUsers.end()) {
+		const std::vector<UUID> dependents(users->second.begin(), users->second.end());
+		for (const UUID user : dependents) {
+			if (const Slot* userSlot = findSlot(user); userSlot && userSlot->prefab && !m_prefabsLoading.contains(user))
+				loadPrefabFile(user);
+		}
+	}
+	return data;
+}
+
+UUID EditorAssetManager::createPrefab(std::string_view text, std::string_view name) {
+	AssetMetadata metadata;
+	metadata.id = UUID();
+	metadata.type = AssetType::Prefab;
+	metadata.name = name;
+	metadata.memoryOnly = true;
+	const UUID id = metadata.id;
+	m_registry.add(std::move(metadata));
+	std::string error;
+	std::shared_ptr<const PrefabData> data = PrefabData::parse(id, text, this, &error);
+	if (!data) {
+		CATALYST_CORE_ERROR("Prefab oluşturulamadı ({0}): {1}", name, error);
+		return UUID::invalid();
+	}
+	Slot& slot = getSlot(id);
+	slot.prefab = std::move(data);
+	slot.state = State::Loaded;
+	++m_generation;
+	return id;
 }
 
 const GpuMaterial* EditorAssetManager::getMaterial(UUID id) {
@@ -814,6 +887,9 @@ void EditorAssetManager::onFilesChanged(std::span<const FileChange> changes) {
 	std::sort(reload.begin(), reload.end(), [](UUID a, UUID b) { return a.getValue() < b.getValue(); });
 	reload.erase(std::unique(reload.begin(), reload.end()), reload.end());
 	for (UUID id : reload) {
+		// Okunamamış prefab: dosyası değişti, bir sonraki istekte yeniden denenir.
+		if (Slot* failed = m_slots.contains(id) ? m_slots.at(id).get() : nullptr; failed && failed->state == State::Failed && !failed->prefab)
+			failed->state = State::NotLoaded;
 		const Slot* slot = findSlot(id);
 		const AssetMetadata* metadata = m_registry.get(id);
 		if (!slot || slot->state != State::Loaded || !metadata)
@@ -826,6 +902,9 @@ void EditorAssetManager::onFilesChanged(std::span<const FileChange> changes) {
 			break;
 		case AssetType::Material:
 			loadMaterialFile(id);
+			break;
+		case AssetType::Prefab:
+			loadPrefabFile(id);
 			break;
 		default:
 			break;	// shader'ları RHI cihazı yeniden derler (Application dosya olaylarını ona da iletir)

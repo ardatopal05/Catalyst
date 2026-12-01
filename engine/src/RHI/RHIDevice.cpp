@@ -587,7 +587,7 @@ bool Device::attachBackend(GraphicsAPI api, Window& window) {
 	case GraphicsAPI::Vulkan: m_backend = createVulkanBackend(*this, window); break;
 	case GraphicsAPI::Direct3D12:
 	case GraphicsAPI::None:
-		CATALYST_CORE_ERROR("RHI: {0} henüz desteklenmiyor.", toString(api));
+		CATALYST_CORE_ERROR("RHI: {0} desteklenmiyor.", toString(api));
 		break;
 	}
 	if (!m_backend)

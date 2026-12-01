@@ -1,4 +1,5 @@
 #include "Renderer/ModelLoader.h"
+#include "Core/FileSystem/PathText.h"
 #include "Core/Log/EngineLog.h"
 #include "Core/Profiler.h"
 
@@ -242,7 +243,7 @@ std::optional<ModelData> ModelLoader::loadGLTF(const std::filesystem::path& path
 	if (cgltf_validate(data) != cgltf_result_success)
 		return fail("glTF doğrulaması başarısız (bozuk dosya?)");
 	for (cgltf_size i = 0; i < data->extensions_required_count; ++i)
-		CATALYST_CORE_WARN("glTF '{0}': zorunlu eklenti '{1}' desteklenmiyor; model yanlış görünebilir.", path.filename().string(), data->extensions_required[i]);
+		CATALYST_CORE_WARN("glTF '{0}': zorunlu eklenti '{1}' desteklenmiyor; model yanlış görünebilir.", PathText::toUtf8(path.filename()), data->extensions_required[i]);
 
 	ModelData model;
 
@@ -268,7 +269,7 @@ std::optional<ModelData> ModelLoader::loadGLTF(const std::filesystem::path& path
 		for (size_t i = 0; i < data->images_count; ++i) {
 			model.imageNames[i] = data->images[i].name ? data->images[i].name : (data->images[i].uri ? data->images[i].uri : std::format("image{}", i));
 			if (!model.images[i].isValid())
-				CATALYST_CORE_WARN("glTF '{0}': görüntü '{1}' yüklenemedi: {2}", path.filename().string(), model.imageNames[i], errors[i]);
+				CATALYST_CORE_WARN("glTF '{0}': görüntü '{1}' yüklenemedi: {2}", PathText::toUtf8(path.filename()), model.imageNames[i], errors[i]);
 		}
 	}
 
