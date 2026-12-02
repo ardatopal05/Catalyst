@@ -651,7 +651,7 @@ namespace {
 		static const std::set<std::string> types = {
 			"bool", "int", "int32_t", "std::int32_t", "signed int", "unsigned", "unsigned int", "uint32_t", "std::uint32_t",
 			"int64_t", "std::int64_t", "long long", "uint64_t", "std::uint64_t", "unsigned long long", "float", "double",
-			"std::string", "Vector2", "Vector3", "Vector4", "Quaternion", "Color", "UUID", "Entity", "Texture", "Mesh", "Material", "Prefab", "AudioClip",
+			"std::string", "Vector2", "Vector3", "Vector4", "Quaternion", "Color", "UUID", "Entity", "Texture", "Mesh", "Material", "Prefab", "AudioClip", "AnimationClip",
 		};
 		return types;
 	}

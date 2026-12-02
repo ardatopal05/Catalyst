@@ -28,6 +28,14 @@ AABB AABB::transformed(const glm::mat4& matrix) const {
 
 // --- MeshData ---
 
+std::shared_ptr<const MeshSkin> MeshSkin::fromMeshData(const MeshData& data) {
+	if (!data.isSkinned())
+		return nullptr;
+	auto skin = std::make_shared<MeshSkin>();
+	skin->inverseBindMatrices = data.inverseBindMatrices;
+	return skin;
+}
+
 std::shared_ptr<const CollisionMesh> CollisionMesh::fromMeshData(const MeshData& data) {
 	auto mesh = std::make_shared<CollisionMesh>();
 	mesh->positions.reserve(data.vertices.size());
@@ -255,6 +263,14 @@ const RHI::VertexLayout& GpuMesh::getVertexLayout() {
 	return layout;
 }
 
+const RHI::VertexLayout& GpuMesh::getSkinVertexLayout() {
+	static const RHI::VertexLayout layout{
+		{ RHI::ShaderDataType::UInt4, "BLENDINDICES" },
+		{ RHI::ShaderDataType::Float4, "BLENDWEIGHT" },
+	};
+	return layout;
+}
+
 GpuMesh GpuMesh::create(RHI::Device& device, const MeshData& data, const std::string& name, RHI::RecreatePolicy recreatePolicy) {
 	GpuMesh mesh;
 	if (data.vertices.empty() || data.indices.empty()) {
@@ -267,6 +283,12 @@ GpuMesh GpuMesh::create(RHI::Device& device, const MeshData& data, const std::st
 	mesh.indexBuffer = device.createBuffer(
 		{ .size = data.indices.size() * sizeof(uint32_t), .usage = RHI::BufferUsage::Index, .recreatePolicy = recreatePolicy, .debugName = name + ".Indices" },
 		std::span<const uint32_t>(data.indices));
+	if (data.isSkinned()) {
+		mesh.skinBuffer = device.createBuffer(
+			{ .size = data.skin.size() * sizeof(SkinVertex), .usage = RHI::BufferUsage::Vertex, .recreatePolicy = recreatePolicy, .debugName = name + ".Skin" },
+			std::span<const SkinVertex>(data.skin));
+		mesh.skin = MeshSkin::fromMeshData(data);
+	}
 	mesh.vertexCount = static_cast<uint32_t>(data.vertices.size());
 	mesh.indexCount = static_cast<uint32_t>(data.indices.size());
 	mesh.indexType = RHI::IndexType::U32;
@@ -286,11 +308,14 @@ bool GpuMesh::upload(RHI::Device& device, const MeshData& data) const {
 		return false;
 	device.updateBuffer(vertexBuffer, std::as_bytes(std::span(data.vertices)));
 	device.updateBuffer(indexBuffer, std::as_bytes(std::span(data.indices)));
+	if (skinBuffer.isValid() && data.skin.size() == vertexCount)
+		device.updateBuffer(skinBuffer, std::as_bytes(std::span(data.skin)));
 	return true;
 }
 
 void GpuMesh::destroy(RHI::Device& device) {
 	device.destroyBuffer(vertexBuffer);
 	device.destroyBuffer(indexBuffer);
+	device.destroyBuffer(skinBuffer);
 	*this = {};
 }

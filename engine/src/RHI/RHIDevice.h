@@ -80,6 +80,8 @@ namespace Catalyst::RHI {
 		ShaderHandle createShader(const ShaderDesc& desc);
 		void destroyShader(ShaderHandle shader);
 		const ShaderReflection* getShaderReflection(ShaderHandle shader) const;
+		// Shader'ın oluşturulduğu tanım (aynı dosyanın başka bir giriş noktasıyla varyantı için).
+		const ShaderDesc* getShaderDesc(ShaderHandle shader) const;
 		// Dosyayı hemen yeniden derler ve shader'ı kullanan pipeline'ları yeniden kurar (hot reload'un elle tetiklenmesi).
 		bool reloadShader(ShaderHandle shader);
 		// Dosya değişiklikleri (FileWatcher): kaynağı değişen shader'lar yeniden derlenir, onları kullanan pipeline'lar

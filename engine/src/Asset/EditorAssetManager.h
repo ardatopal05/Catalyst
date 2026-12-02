@@ -43,6 +43,8 @@ namespace Catalyst {
 		const TextureAsset* getTexture(UUID id) override;
 		const GpuMesh* getMesh(UUID id) override;
 		std::shared_ptr<const CollisionMesh> getCollisionMesh(UUID id) override;
+		std::shared_ptr<const MeshSkin> getMeshSkin(UUID id) override;
+		std::shared_ptr<const AnimationClipData> getAnimationClip(UUID id) override;
 		std::shared_ptr<const PrefabData> getPrefab(UUID id) override;
 		std::shared_ptr<const AudioClipData> getAudioClip(UUID id) override;
 		const GpuMaterial* getMaterial(UUID id) override;
@@ -83,6 +85,8 @@ namespace Catalyst {
 			TextureAsset texture;
 			GpuMesh mesh;
 			std::shared_ptr<const CollisionMesh> collision;	// mesh'in fizik kopyası (GPU olmadan da)
+			std::shared_ptr<const MeshSkin> skin;			// skin'li mesh'in eklemleri (GPU olmadan da)
+			std::shared_ptr<const AnimationClipData> animation;
 			std::unique_ptr<MaterialData> material;
 			RHI::ShaderHandle shader;
 			std::unique_ptr<ModelAsset> model;

@@ -21,6 +21,10 @@ namespace {
 			return ICON_FA_VIDEO;
 		if (const Light* light = entity.getComponent<Light>())
 			return light->type == LightType::Directional ? ICON_FA_SUN : ICON_FA_LIGHTBULB;
+		if (entity.hasComponent<Animator>())
+			return ICON_FA_PERSON_RUNNING;
+		if (entity.hasComponent<SkinnedMeshRenderer>())
+			return ICON_FA_PERSON;
 		if (entity.hasComponent<MeshRenderer>())
 			return ICON_FA_CUBE;
 		if (entity.hasComponent<AudioSource>())

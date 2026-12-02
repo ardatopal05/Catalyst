@@ -50,6 +50,8 @@ namespace {
 			result[static_cast<size_t>(Detail::ComponentId::MeshCollider)] = makeType<MeshCollider>("MeshCollider", "Fizik");
 			result[static_cast<size_t>(Detail::ComponentId::AudioSource)] = makeType<AudioSource>("AudioSource", "Ses");
 			result[static_cast<size_t>(Detail::ComponentId::AudioListener)] = makeType<AudioListener>("AudioListener", "Ses");
+			result[static_cast<size_t>(Detail::ComponentId::SkinnedMeshRenderer)] = makeType<SkinnedMeshRenderer>("SkinnedMeshRenderer", "Render");
+			result[static_cast<size_t>(Detail::ComponentId::Animator)] = makeType<Animator>("Animator", "Animasyon");
 			return result;
 		}();
 		return types;

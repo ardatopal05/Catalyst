@@ -38,7 +38,10 @@ namespace Catalyst::Editor {
 		//   ve kaydetme (örnekler güncellenir, override kalır), Apply, Revert (undo/redo), Unpack, kaydedilen sahne.
 		// audio: şablondan yeni projede: WAV dosyası asset olur ve yüklenir, önizleme, sesten nesne (undo), menüden ses kaynağı,
 		//   AudioClip alanlı ve ses API'sini kullanan script, Play'de çalar ve ilerler, duraklatma, sessize alma, kaydedilen sahne.
-		enum class Mode : uint8_t { Basic, Workflow, Reopen, Scripting, Ide, Criteria, Input, Physics, Prefab, Audio };
+		// animation: şablondan yeni projede (test eden betik Models/Worm.gltf'i kopyalar): model sahneye bırakılır (node ağacı,
+		//   kemikli SkinnedMeshRenderer, klipli Animator; undo/redo), kemik döndürülünce GPU'daki skin'li çizim seçmeyle doğrulanır,
+		//   Animator API'sini kullanan script Play'de klipler arasında geçer, bir kez oynatılan klip biter, kaydedilen sahne.
+		enum class Mode : uint8_t { Basic, Workflow, Reopen, Scripting, Ide, Criteria, Input, Physics, Prefab, Audio, Animation };
 		struct Hooks {
 			std::function<bool()> save;
 			std::function<void()> play, stop, simulate;
@@ -51,7 +54,7 @@ namespace Catalyst::Editor {
 			: m_context(context), m_sceneView(sceneView), m_contentBrowser(contentBrowser), m_hooks(std::move(hooks)),
 			m_step(mode == Mode::Workflow ? 200 : mode == Mode::Reopen ? 300 : mode == Mode::Scripting ? 400 : mode == Mode::Ide ? 500
 				: mode == Mode::Criteria ? 600 : mode == Mode::Input ? 700 : mode == Mode::Physics ? 800 : mode == Mode::Prefab ? 900
-				: mode == Mode::Audio ? 1000 : 0) {}
+				: mode == Mode::Audio ? 1000 : mode == Mode::Animation ? 1100 : 0) {}
 		// Her frame, sahne çizilmeden önce.
 		void update();
 		bool isFinished() const { return m_finished; }
@@ -78,6 +81,8 @@ namespace Catalyst::Editor {
 		int m_stepFrames = 0;
 		UUID m_prefab = UUID::invalid(), m_second = UUID::invalid();
 		UUID m_clip = UUID::invalid();
+		UUID m_body = UUID::invalid(), m_bone = UUID::invalid();
+		Vector3 m_bindTip, m_bentTip;
 		bool m_mutedBefore = false;
 		std::string m_prefabName;
 		int m_step = 0;

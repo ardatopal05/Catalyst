@@ -45,6 +45,23 @@ struct ObjectData {
 };
 [[vk::push_constant]] ConstantBuffer<ObjectData> u_Object;
 
+// Skin'li mesh'ler (SkinnedMeshRenderer, VSSkinned): eklem matrisleri dünya uzayında (kemiğin dünya matrisi x ters bağlama),
+// eklem başına 3x4 satır satır. C++ karşılığı: Renderer/SceneRenderer.cpp (MaxJoints, skin buffer'ı).
+static const uint MaxJoints = 256;
+cbuffer Skin : register(b0, space2) {
+	float4 u_Joints[MaxJoints * 3];
+};
+
+float3x4 jointMatrix(uint joint) {
+	const uint i = min(joint, MaxJoints - 1) * 3;
+	return float3x4(u_Joints[i], u_Joints[i + 1], u_Joints[i + 2]);
+}
+
+float3x4 skinMatrix(uint4 joints, float4 weights) {
+	return jointMatrix(joints.x) * weights.x + jointMatrix(joints.y) * weights.y + jointMatrix(joints.z) * weights.z
+		+ jointMatrix(joints.w) * weights.w;
+}
+
 static const uint FlagNormalMap = 1;
 static const uint FlagAlphaMask = 2;
 
@@ -70,6 +87,28 @@ VSOutput VSMain(VSInput input) {
 	output.worldPosition = world.xyz;
 	output.normal = mul((float3x3)u_Object.normalMatrix, input.normal);
 	output.tangent = float4(mul((float3x3)u_Object.model, input.tangent.xyz), input.tangent.w);
+	output.uv = input.uv;
+	return output;
+}
+
+// Skin'li mesh'ler: ikinci vertex buffer'da eklemler ve ağırlıklar. Kemik matrisleri zaten dünya uzayında (u_Object yok).
+struct VSSkinnedInput {
+	float3 position : POSITION;
+	float3 normal : NORMAL;
+	float2 uv : TEXCOORD0;
+	float4 tangent : TANGENT;
+	uint4 joints : BLENDINDICES;
+	float4 weights : BLENDWEIGHT;
+};
+
+VSOutput VSSkinned(VSSkinnedInput input) {
+	const float3x4 skin = skinMatrix(input.joints, input.weights);
+	VSOutput output;
+	const float3 world = mul(skin, float4(input.position, 1.0));
+	output.position = mul(u_ViewProjection, float4(world, 1.0));
+	output.worldPosition = world;
+	output.normal = mul((float3x3)skin, input.normal);
+	output.tangent = float4(mul((float3x3)skin, input.tangent.xyz), input.tangent.w);
 	output.uv = input.uv;
 	return output;
 }

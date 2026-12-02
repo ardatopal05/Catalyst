@@ -8,12 +8,12 @@
 #include <vector>
 
 namespace Catalyst {
-	enum class AssetType : uint8_t { None, Texture, Mesh, Material, Shader, Model, Scene, Prefab, AudioClip };
+	enum class AssetType : uint8_t { None, Texture, Mesh, Material, Shader, Model, Scene, Prefab, AudioClip, AnimationClip };
 
 	CATALYST_API const char* assetTypeName(AssetType type);
 	CATALYST_API AssetType assetTypeFromString(std::string_view text);
 	// Uzantıdan (".png", büyük/küçük harf fark etmez) asset tipi. Bilinmeyen uzantılı dosyalar asset sayılmaz (None).
-	// Mesh'ler kendi dosyası olan asset değildir, modellerin alt asset'leridir.
+	// Mesh'ler ve animasyon klipleri kendi dosyası olan asset değildir, modellerin alt asset'leridir.
 	CATALYST_API AssetType assetTypeFromExtension(std::string_view extension);
 
 	struct TextureImportSettings {

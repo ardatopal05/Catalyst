@@ -22,6 +22,14 @@ namespace Catalyst {
 	};
 	static_assert(sizeof(Vertex) == 48);
 
+	// Skin'li (kemiklere bağlı) mesh'lerde köşe başına en çok 4 eklem ve ağırlıkları (toplamı 1). Eklem numaraları mesh'in
+	// eklem listesine (SkinnedMeshRenderer::bones ve MeshData::inverseBindMatrices sırası) göredir. Ayrı bir vertex buffer'da.
+	struct SkinVertex {
+		glm::uvec4 joints{ 0u };
+		glm::vec4 weights{ 1.0f, 0.0f, 0.0f, 0.0f };
+	};
+	static_assert(sizeof(SkinVertex) == 32);
+
 	// Mesh'in tek materyalle çizilen parçası (glTF'te bir "primitive").
 	struct Submesh {
 		uint32_t firstIndex = 0;
@@ -48,7 +56,12 @@ namespace Catalyst {
 		std::vector<uint32_t> indices;	// üçgen listesi, saat yönünün tersi ön yüz
 		std::vector<Submesh> submeshes;
 		AABB bounds;
+		// Skin: köşe başına eklem ağırlıkları (boş ya da vertices kadar) ve eklemlerin ters bağlama matrisleri (bağlama
+		// anındaki dünya matrislerinin tersi; eklem başına bir tane).
+		std::vector<SkinVertex> skin;
+		std::vector<glm::mat4> inverseBindMatrices;
 
+		bool isSkinned() const { return !skin.empty() && skin.size() == vertices.size() && !inverseBindMatrices.empty(); }
 		void computeBounds();
 		// Tangent'ları MikkTSpace ile üretir (glTF'in tangent'sız modeller için önerdiği yöntem). Normal ve UV gerekir.
 		bool generateTangents();
@@ -63,6 +76,15 @@ namespace Catalyst {
 		std::vector<uint32_t> indices;	// üçgen listesi
 
 		static std::shared_ptr<const CollisionMesh> fromMeshData(const MeshData& data);
+	};
+
+	// Skin'li mesh'in eklem verisi (CPU; renderer ve testler kullanır). Paylaşılır, değişmez.
+	struct CATALYST_API MeshSkin {
+		std::vector<glm::mat4> inverseBindMatrices;
+
+		uint32_t getJointCount() const { return static_cast<uint32_t>(inverseBindMatrices.size()); }
+		// Skin'li değilse nullptr.
+		static std::shared_ptr<const MeshSkin> fromMeshData(const MeshData& data);
 	};
 
 	// Built-in primitive'ler (editörde "Create -> 3D Object" menüsü; Faz 6'da sabit UUID'li built-in asset'ler).
@@ -82,6 +104,8 @@ namespace Catalyst {
 	struct CATALYST_API GpuMesh {
 		RHI::BufferHandle vertexBuffer;
 		RHI::BufferHandle indexBuffer;
+		RHI::BufferHandle skinBuffer;			// skin'li mesh'lerde: SkinVertex'ler (vertex buffer slot 1)
+		std::shared_ptr<const MeshSkin> skin;	// skin'li mesh'lerde: eklemler
 		uint32_t vertexCount = 0;
 		uint32_t indexCount = 0;
 		RHI::IndexType indexType = RHI::IndexType::U32;
@@ -90,8 +114,12 @@ namespace Catalyst {
 
 		bool isValid() const { return vertexBuffer.isValid() && indexBuffer.isValid(); }
 
+		bool isSkinned() const { return skinBuffer.isValid() && skin != nullptr; }
+
 		// Standart vertex formatının düzeni (POSITION, NORMAL, TEXCOORD0, TANGENT).
 		static const RHI::VertexLayout& getVertexLayout();
+		// Skin buffer'ının düzeni (BLENDINDICES, BLENDWEIGHT): skin'li çizimlerde slot 1.
+		static const RHI::VertexLayout& getSkinVertexLayout();
 		static GpuMesh create(RHI::Device& device, const MeshData& data, const std::string& name,
 			RHI::RecreatePolicy recreatePolicy = RHI::RecreatePolicy::RetainInitialData);
 		// Aynı boyuttaki veriyi yeniden yükler (OwnerReuploads). Boyut farklıysa false.

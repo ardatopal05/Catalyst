@@ -1201,6 +1201,155 @@ void EditorSelfTest::update() {
 		m_step = 100;
 		return;
 	}
+	// --- Animasyon (roadmap 9.5), şablondan yeni projede; Models/Worm.gltf'i test eden betik kopyalar ---
+	case 1100: {
+		if (m_frames < 30)
+			return;
+		m_scriptsStarted = std::chrono::steady_clock::now();
+		m_step = 1101;
+		return;
+	}
+	case 1101: {
+		const UUID model = m_context.assets->findByPath("Models/Worm.gltf");
+		const bool loaded = model.isValid() && m_context.assets->getModel(model) != nullptr;
+		if (!loaded && std::chrono::steady_clock::now() - m_scriptsStarted < std::chrono::seconds(30))
+			return;
+		check(loaded, "skin'li ve animasyonlu model yüklenir (Models/Worm.gltf)");
+		if (!loaded) {
+			m_step = 100;
+			return;
+		}
+		// Sahneye bırakmak: node ağacı, kemikli SkinnedMeshRenderer, klipli Animator (tek undo adımı).
+		const ImVec2 size = m_sceneView.getViewSize();
+		const Entity root = m_sceneView.dropAsset(m_context, model, ImVec2(size.x * 0.5f, size.y * 0.6f));
+		check(root && root.getName() == "Worm", "model sahneye bırakılır");
+		if (!root) {
+			m_step = 100;
+			return;
+		}
+		m_root = root.getID();
+		const Entity armature = root.findChild("Armature");
+		const Entity bone0 = armature ? armature.findChild("Bone0") : Entity();
+		const Entity bone1 = bone0 ? bone0.findChild("Bone1") : Entity();
+		const Entity body = root.findChild("Body");
+		const SkinnedMeshRenderer* renderer = body ? body.getComponent<SkinnedMeshRenderer>() : nullptr;
+		const GpuMesh* mesh = renderer ? m_context.assets->getMesh(renderer->mesh.getID()) : nullptr;
+		check(renderer && renderer->bones.size() == 4 && renderer->bones[1] == bone1, "Body'de kemikleri bağlı SkinnedMeshRenderer");
+		check(mesh && mesh->isSkinned() && mesh->skin->getJointCount() == 4, "mesh GPU'da skin'li (eklem ağırlıkları, 4 eklem)");
+		const Animator* animator = root.getComponent<Animator>();
+		check(animator && animator->clips.size() == 3 && animator->clips[0].getName() == "Wave", "kökte 3 klipli Animator");
+		if (!renderer || !bone1) {
+			m_step = 100;
+			return;
+		}
+		m_body = body.getID();
+		m_bone = bone1.getID();
+		m_context.history.undo(m_context);
+		check(!m_context.editScene->findByID(m_root), "modeli bırakma geri alınır");
+		m_context.history.redo(m_context);
+		check(m_context.editScene->findByID(m_body).getComponent<SkinnedMeshRenderer>() != nullptr, "yinelenir (kemik bağlantılarıyla)");
+
+		// Animator API'sini kullanan script: Wave biraz ilerleyince Bend'e bir kez geçer.
+		const std::filesystem::path scripts = m_context.project.getScriptsDirectory() / "Scripts";
+		std::error_code ec;
+		std::filesystem::create_directories(scripts, ec);
+		std::ofstream(scripts / "Dancer.h", std::ios::binary | std::ios::trunc)
+			<< "#pragma once\n#include <Catalyst/Script.h>\nusing namespace Catalyst;\n\n"
+			<< "class Dancer : public Behaviour {\npublic:\n"
+			<< "\tAnimationClip favorite;\n\tbool sawWave = false;\n\tbool switched = false;\n\n"
+			<< "\tvoid onUpdate(Timestep) override {\n"
+			<< "\t\tAnimator* animator = getComponent<Animator>();\n"
+			<< "\t\tif (!animator || switched)\n\t\t\treturn;\n"
+			<< "\t\tsawWave = sawWave || animator->isPlaying(\"Wave\");\n"
+			<< "\t\tif (animator->getTime() > 0.3f) {\n"
+			<< "\t\t\tanimator->play(\"Bend\", 0.2f, false);\n"
+			<< "\t\t\tswitched = animator->isPlaying(\"Bend\");\n"
+			<< "\t\t\tDebug::log(\"SELFTEST: Dancer: {} -> Bend\", favorite.getName());\n"
+			<< "\t\t}\n\t}\n};\n";
+		m_scriptsStarted = std::chrono::steady_clock::now();
+		m_reloadsBefore = m_hooks.scripting ? m_hooks.scripting->getReloadCount() : 0;
+		m_step = 1102;
+		return;
+	}
+	case 1102: {
+		if (!waitForScripts(m_reloadsBefore) && ComponentRegistry::findBehaviourType("Dancer") == nullptr)
+			return;
+		const Reflection::TypeInfo* type = Reflection::findType("Dancer");
+		const Reflection::FieldInfo* field = type ? type->findField("favorite") : nullptr;
+		check(field && field->kind == Reflection::FieldKind::AnimationClip, "script'teki AnimationClip alanı kaydedilir (Inspector'da asset alanı)");
+		m_context.execute(std::make_unique<AddComponentCommand>(m_root, "Dancer", true));
+
+		// GPU skinning: yandan bakan kamera; Bone1 X ekseninde 90 derece dönünce üst kısım öne (+Z) eğilir.
+		const Entity root = m_context.editScene->findByID(m_root);
+		const Vector3 base = root.getTransform().getWorldPosition();
+		m_sceneView.getCamera().lookAt(base + Vector3(5.0f, 1.0f, 0.75f), base + Vector3(0.0f, 1.0f, 0.75f));
+		m_bindTip = base + Vector3(0.0f, 1.85f, 0.0f);
+		m_bentTip = base + Vector3(0.0f, 0.5f, 1.35f);
+		m_context.editScene->findByID(m_bone).getTransform().rotation = Quaternion::angleAxis(90.0f, Vector3(1.0f, 0.0f, 0.0f));
+		m_stepFrames = 0;
+		m_step = 1103;
+		return;
+	}
+	case 1103: {
+		if (++m_stepFrames < 3)
+			return;	// kamera ve duruş çizilsin (worldToPixel son çizimin kamerasını kullanır)
+		m_context.selection.clear();
+		const std::optional<ImVec2> pixel = m_sceneView.worldToPixel(m_bentTip);
+		check(pixel.has_value(), "eğilen uç görünümde");
+		if (!pixel) {
+			m_step = 100;
+			return;
+		}
+		m_sceneView.requestPick(*pixel);
+		m_step = 1104;
+		return;
+	}
+	case 1104: {
+		if (m_sceneView.isPickPending())
+			return;
+		check(m_context.selection.getPrimary() == m_body, "skin'li mesh kemikle birlikte çizilir: eğilen uca tıklayınca Body seçilir (GPU)");
+		m_context.selection.clear();
+		const std::optional<ImVec2> pixel = m_sceneView.worldToPixel(m_bindTip);
+		if (pixel)
+			m_sceneView.requestPick(*pixel);
+		m_step = 1105;
+		return;
+	}
+	case 1105: {
+		if (m_sceneView.isPickPending())
+			return;
+		check(m_context.selection.getPrimary() != m_body, "ucun bağlama duruşundaki yeri boş (mesh orada çizilmiyor)");
+		m_context.editScene->findByID(m_bone).getTransform().rotation = Quaternion();
+		m_hooks.play();
+		m_scriptsStarted = std::chrono::steady_clock::now();
+		m_step = 1106;
+		return;
+	}
+	case 1106: {
+		const Entity root = m_context.runtimeScene ? m_context.runtimeScene->findByID(m_root) : Entity();
+		const Animator* animator = root ? root.getComponent<Animator>() : nullptr;
+		const auto* switched = static_cast<const bool*>(runtimeField(m_root, "Dancer", "switched"));
+		const bool done = animator && switched && *switched && !animator->isPlaying();
+		if (!done && std::chrono::steady_clock::now() - m_scriptsStarted < std::chrono::seconds(15))
+			return;
+		const auto* sawWave = static_cast<const bool*>(runtimeField(m_root, "Dancer", "sawWave"));
+		CATALYST_INFO("SELFTEST: animasyon: {0}, {1:.2f} sn", animator ? animator->getCurrentClip().getName() : std::string("-"), animator ? animator->getTime() : -1.0f);
+		check(sawWave && *sawWave, "Play'de ilk klip (Wave) kendiliğinden çalar");
+		check(switched && *switched, "script Animator.play ile Bend'e geçer");
+		check(animator && !animator->isPlaying() && animator->getCurrentClip().getName() == "Bend" && animator->getTime() > 0.99f,
+			"bir kez oynatılan klip sonunda durur");
+		m_hooks.stop();
+		const Entity bone = m_context.editScene->findByID(m_bone);
+		check(bone && std::abs(bone.getTransform().rotation.w - 1.0f) < 1.0e-5f, "Stop'ta kemikler Play öncesi halinde");
+		check(m_hooks.save && m_hooks.save(), "sahne kaydedilir");
+		std::ifstream file(m_context.project.getAssetsDirectory() / "Scenes" / "Main.cscene", std::ios::binary);
+		const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+		check(text.find("SkinnedMeshRenderer:") != std::string::npos && text.find("bones:") != std::string::npos && text.find("Animator:") != std::string::npos,
+			"sahne dosyasında SkinnedMeshRenderer (kemikleriyle) ve Animator");
+		m_context.selection.select(m_body);	// iskelet sahne görünümünde (ekran görüntüsü için)
+		m_step = 100;
+		return;
+	}
 	default:
 		CATALYST_INFO("SELFTEST bitti: {0} geçti, {1} başarısız", m_passes, m_failures);
 		m_finished = true;

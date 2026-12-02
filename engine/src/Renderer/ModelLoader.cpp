@@ -6,7 +6,9 @@
 #define CGLTF_IMPLEMENTATION
 #include <cgltf/cgltf.h>
 
+#define GLM_ENABLE_EXPERIMENTAL
 #include <glm/gtc/type_ptr.hpp>
+#include <glm/gtx/matrix_decompose.hpp>
 
 #include <algorithm>
 #include <cstdlib>
@@ -16,6 +18,8 @@
 #include <fstream>
 #include <numeric>
 #include <span>
+#include <unordered_map>
+#include <unordered_set>
 
 using namespace Catalyst;
 
@@ -175,6 +179,28 @@ namespace {
 				out.vertices[i].tangent = { t[i * 4], t[i * 4 + 1], t[i * 4 + 2], t[i * 4 + 3] < 0.0f ? -1.0f : 1.0f };
 		}
 
+		// Skin: köşe başına 4 eklem ve ağırlık (toplamı 1'e normalize). JOINTS_1 / WEIGHTS_1 (5+ etki) okunmaz.
+		const cgltf_accessor* joints = findAttribute(primitive, cgltf_attribute_type_joints);
+		const cgltf_accessor* weights = findAttribute(primitive, cgltf_attribute_type_weights);
+		if (joints && weights && joints->count == count && weights->count == count) {
+			out.skin.resize(count);
+			const std::vector<float> w = unpack(weights, 4);
+			for (size_t i = 0; i < count; ++i) {
+				cgltf_uint indices[4]{};
+				cgltf_accessor_read_uint(joints, i, indices, 4);
+				SkinVertex& skin = out.skin[i];
+				skin.joints = { indices[0], indices[1], indices[2], indices[3] };
+				skin.weights = { w[i * 4], w[i * 4 + 1], w[i * 4 + 2], w[i * 4 + 3] };
+				const float sum = skin.weights.x + skin.weights.y + skin.weights.z + skin.weights.w;
+				if (sum > 1.0e-6f)
+					skin.weights /= sum;
+				else
+					skin = {};
+			}
+			if (findAttribute(primitive, cgltf_attribute_type_joints, 1))
+				warning = "köşe başına 4'ten fazla eklem etkisi var; ilk 4'ü kullanılıyor";
+		}
+
 		if (primitive.indices) {
 			out.indices.resize(primitive.indices->count);
 			for (size_t i = 0; i < out.indices.size(); ++i) {
@@ -201,6 +227,21 @@ namespace {
 		if (!hasTangents && uvs)
 			out.generateTangents();
 		return true;
+	}
+
+	// Mesh'e bir parça ekler; parçalardan biri skin'liyse skin'siz olanlar varsayılan ağırlıkla doldurulur.
+	void appendSkin(MeshData& mesh, size_t previousVertices, const MeshData& part) {
+		if (part.skin.empty() && mesh.skin.empty())
+			return;
+		mesh.skin.resize(previousVertices);
+		if (part.skin.empty())
+			mesh.skin.resize(previousVertices + part.vertices.size());
+		else
+			mesh.skin.insert(mesh.skin.end(), part.skin.begin(), part.skin.end());
+	}
+
+	glm::vec4 toVec4(const float* values, size_t components) {
+		return components == 4 ? glm::vec4(values[0], values[1], values[2], values[3]) : glm::vec4(values[0], values[1], values[2], 0.0f);
 	}
 
 	void collectInstances(const cgltf_data* data, const cgltf_node* node, ModelData& model) {
@@ -325,6 +366,8 @@ std::optional<ModelData> ModelLoader::loadGLTF(const std::filesystem::path& path
 					CATALYST_CORE_WARN("glTF: '{0}' primitive {1} okunamadı: {2}", meshName, p, warning);
 					continue;
 				}
+				if (!warning.empty())
+					CATALYST_CORE_WARN("glTF: '{0}' primitive {1}: {2}", meshName, p, warning);
 				Submesh submesh;
 				submesh.firstIndex = static_cast<uint32_t>(mesh.indices.size());
 				submesh.indexCount = static_cast<uint32_t>(part.indices.size());
@@ -336,6 +379,7 @@ std::optional<ModelData> ModelLoader::loadGLTF(const std::filesystem::path& path
 					usesDefaultMaterial = true;
 				}
 				const auto baseVertex = static_cast<uint32_t>(mesh.vertices.size());
+				appendSkin(mesh, mesh.vertices.size(), part);
 				mesh.vertices.insert(mesh.vertices.end(), part.vertices.begin(), part.vertices.end());
 				for (uint32_t index : part.indices)
 					mesh.indices.push_back(baseVertex + index);
@@ -362,6 +406,156 @@ std::optional<ModelData> ModelLoader::loadGLTF(const std::filesystem::path& path
 	}
 	for (const ModelInstance& instance : model.instances)
 		model.bounds.expand(model.meshes[instance.meshIndex].bounds.transformed(instance.transform));
+
+	// Node hiyerarşisi (önce-ebeveyn sırasıyla). Adlar kardeşler arasında tekil yapılır: sahnedeki nesnelerin adları ve
+	// animasyon kanallarının yolları bunlardan oluşur.
+	const std::string fileName = PathText::toUtf8(path.filename());
+	std::vector<int32_t> nodeIndex(data->nodes_count, -1);
+	std::vector<std::string> nodePaths;
+	std::unordered_map<int32_t, std::unordered_set<std::string>> siblingNames;
+	const auto addNode = [&](auto&& self, const cgltf_node* node, int32_t parent) -> void {
+		ModelNode out;
+		const size_t sourceIndex = cgltf_node_index(data, node);
+		std::string name = node->name && *node->name ? node->name : (node->mesh && node->mesh->name ? node->mesh->name : std::format("Node {}", sourceIndex));
+		std::replace(name.begin(), name.end(), '/', '_');	// '/' yol ayıracı
+		std::unordered_set<std::string>& used = siblingNames[parent];
+		std::string unique = name;
+		for (int suffix = 2; used.contains(unique); ++suffix)
+			unique = std::format("{} ({})", name, suffix);
+		used.insert(unique);
+		out.name = unique;
+		out.parent = parent;
+		if (node->has_matrix) {
+			glm::vec3 skew;
+			glm::vec4 perspective;
+			glm::quat rotation;
+			glm::decompose(glm::make_mat4(node->matrix), out.scale, rotation, out.translation, skew, perspective);
+			out.rotation = { rotation.x, rotation.y, rotation.z, rotation.w };
+		}
+		else {
+			if (node->has_translation)
+				out.translation = glm::make_vec3(node->translation);
+			if (node->has_rotation)
+				out.rotation = glm::make_vec4(node->rotation);
+			if (node->has_scale)
+				out.scale = glm::make_vec3(node->scale);
+		}
+		if (node->mesh)
+			out.mesh = static_cast<int32_t>(cgltf_mesh_index(data, node->mesh));
+		if (node->skin)
+			out.skin = static_cast<int32_t>(cgltf_skin_index(data, node->skin));
+		const auto index = static_cast<int32_t>(model.nodes.size());
+		nodeIndex[sourceIndex] = index;
+		nodePaths.push_back(parent >= 0 ? nodePaths[static_cast<size_t>(parent)] + "/" + out.name : out.name);
+		model.nodes.push_back(std::move(out));
+		for (cgltf_size i = 0; i < node->children_count; ++i)
+			self(self, node->children[i], index);
+	};
+	if (scene) {
+		for (cgltf_size i = 0; i < scene->nodes_count; ++i)
+			addNode(addNode, scene->nodes[i], -1);
+	}
+	else {
+		for (cgltf_size i = 0; i < data->nodes_count; ++i)
+			if (!data->nodes[i].parent)
+				addNode(addNode, &data->nodes[i], -1);
+	}
+
+	// Skin'ler: eklemler sahnedeki node'lar olmalı. Ters bağlama matrisleri skin'i kullanan mesh'e yazılır (Unity'deki gibi
+	// mesh'in bindpose'ları); aynı mesh iki farklı skin'le kullanılıyorsa ilki geçerli.
+	std::vector<int32_t> skinOfMesh(model.meshes.size(), -1);
+	for (cgltf_size s = 0; s < data->skins_count; ++s) {
+		const cgltf_skin& source = data->skins[s];
+		ModelSkin skin;
+		skin.name = source.name ? source.name : std::format("Skin {}", s);
+		for (cgltf_size j = 0; j < source.joints_count; ++j) {
+			const int32_t joint = nodeIndex[cgltf_node_index(data, source.joints[j])];
+			if (joint < 0) {
+				CATALYST_CORE_WARN("glTF '{0}': '{1}' skin'inin bir eklemi sahnede değil; skin atlanıyor.", fileName, skin.name);
+				skin.joints.clear();
+				break;
+			}
+			skin.joints.push_back(static_cast<uint32_t>(joint));
+		}
+		model.skins.push_back(std::move(skin));
+	}
+	for (const ModelNode& node : model.nodes) {
+		if (node.mesh < 0 || node.skin < 0)
+			continue;
+		MeshData& mesh = model.meshes[static_cast<size_t>(node.mesh)];
+		const ModelSkin& skin = model.skins[static_cast<size_t>(node.skin)];
+		if (mesh.skin.empty() || skin.joints.empty())
+			continue;
+		int32_t& owner = skinOfMesh[static_cast<size_t>(node.mesh)];
+		if (owner >= 0) {
+			if (owner != node.skin)
+				CATALYST_CORE_WARN("glTF '{0}': '{1}' mesh'i iki farklı skin'le kullanılıyor; ilki geçerli.", fileName, model.meshNames[static_cast<size_t>(node.mesh)]);
+			continue;
+		}
+		owner = node.skin;
+		const cgltf_skin& source = data->skins[static_cast<size_t>(node.skin)];
+		mesh.inverseBindMatrices.assign(skin.joints.size(), glm::mat4(1.0f));
+		if (source.inverse_bind_matrices && source.inverse_bind_matrices->count >= skin.joints.size()) {
+			const std::vector<float> matrices = unpack(source.inverse_bind_matrices, 16);
+			for (size_t j = 0; j < skin.joints.size(); ++j)
+				mesh.inverseBindMatrices[j] = glm::make_mat4(&matrices[j * 16]);
+		}
+		// Eklem numarası skin'in eklem sayısını aşan köşeler ilk ekleme bağlanır.
+		const auto jointCount = static_cast<uint32_t>(skin.joints.size());
+		for (SkinVertex& vertex : mesh.skin) {
+			for (int k = 0; k < 4; ++k) {
+				if (vertex.joints[k] >= jointCount) {
+					vertex.joints[k] = 0;
+					vertex.weights[k] = 0.0f;
+				}
+			}
+		}
+	}
+
+	// Animasyonlar: öteleme, dönüş ve ölçek kanalları (morph target ağırlıkları desteklenmiyor).
+	for (cgltf_size a = 0; a < data->animations_count; ++a) {
+		const cgltf_animation& source = data->animations[a];
+		AnimationClipData clip;
+		clip.name = source.name && *source.name ? source.name : std::format("Animation {}", a);
+		bool skippedWeights = false;
+		for (cgltf_size c = 0; c < source.channels_count; ++c) {
+			const cgltf_animation_channel& channel = source.channels[c];
+			if (!channel.target_node || !channel.sampler || !channel.sampler->input || !channel.sampler->output)
+				continue;
+			const int32_t target = nodeIndex[cgltf_node_index(data, channel.target_node)];
+			if (target < 0)
+				continue;
+			AnimationChannel out;
+			out.path = nodePaths[static_cast<size_t>(target)];
+			size_t components = 3;
+			switch (channel.target_path) {
+			case cgltf_animation_path_type_translation: out.property = AnimationProperty::Position; break;
+			case cgltf_animation_path_type_rotation: out.property = AnimationProperty::Rotation; components = 4; break;
+			case cgltf_animation_path_type_scale: out.property = AnimationProperty::Scale; break;
+			default:
+				skippedWeights = true;
+				continue;
+			}
+			out.interpolation = channel.sampler->interpolation == cgltf_interpolation_type_step ? AnimationInterpolation::Step
+				: channel.sampler->interpolation == cgltf_interpolation_type_cubic_spline ? AnimationInterpolation::CubicSpline
+				: AnimationInterpolation::Linear;
+			out.times = unpack(channel.sampler->input, 1);
+			const std::vector<float> values = unpack(channel.sampler->output, components);
+			const size_t expected = out.times.size() * (out.interpolation == AnimationInterpolation::CubicSpline ? 3 : 1);
+			if (out.times.empty() || values.size() != expected * components) {
+				CATALYST_CORE_WARN("glTF '{0}': '{1}' animasyonunun bir kanalı bozuk; atlanıyor.", fileName, clip.name);
+				continue;
+			}
+			out.values.reserve(expected);
+			for (size_t i = 0; i < expected; ++i)
+				out.values.push_back(toVec4(&values[i * components], components));
+			clip.channels.push_back(std::move(out));
+		}
+		if (skippedWeights)
+			CATALYST_CORE_WARN("glTF '{0}': '{1}' animasyonunda morph target kanalları var (desteklenmiyor); atlanıyor.", fileName, clip.name);
+		clip.computeLength();
+		model.animations.push_back(std::move(clip));
+	}
 
 	return model;
 }

@@ -1,5 +1,6 @@
 #include "Reflection/BuiltinTypes.h"
 #include "Catalyst/Reflection.h"
+#include "Catalyst/Scene/Animator.h"
 #include "Catalyst/Scene/AudioSource.h"
 #include "Catalyst/Scene/Camera.h"
 #include "Catalyst/Scene/Colliders.h"
@@ -7,6 +8,7 @@
 #include "Catalyst/Scene/MeshRenderer.h"
 #include "Catalyst/Scene/RigidBody.h"
 #include "Catalyst/Scene/Scene.h"
+#include "Catalyst/Scene/SkinnedMeshRenderer.h"
 #include "Catalyst/Scene/Transform.h"
 
 using namespace Catalyst;
@@ -92,4 +94,15 @@ void Reflection::registerBuiltinTypes() {
 		.field("mesh", &MeshRenderer::mesh)
 		.field("materials", &MeshRenderer::materials)
 		.field("enabled", &MeshRenderer::enabled);
+
+	reflect<SkinnedMeshRenderer>("SkinnedMeshRenderer")
+		.field("mesh", &SkinnedMeshRenderer::mesh)
+		.field("materials", &SkinnedMeshRenderer::materials)
+		.field("bones", &SkinnedMeshRenderer::bones, { .hideInInspector = true, .tooltip = "Mesh'in eklem sırasıyla kemik nesneleri" })
+		.field("enabled", &SkinnedMeshRenderer::enabled);
+
+	reflect<Animator>("Animator")
+		.field("clips", &Animator::clips, { .tooltip = "Adıyla oynatılabilen klipler (animator->play(\"Walk\")). İlki oyun başında çalar." })
+		.field("playOnStart", &Animator::playOnStart, { .tooltip = "Oyun başlayınca (ya da nesne oluşunca / etkinleşince) ilk klibi döngüde oynatır" })
+		.field("speed", &Animator::speed, { .rangeMin = -2.0f, .rangeMax = 3.0f, .hasRange = true, .tooltip = "1 normal, 2 iki kat hızlı, 0 durur, negatif geriye" });
 }

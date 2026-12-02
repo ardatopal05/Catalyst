@@ -1,0 +1,10 @@
+# Catalyst asset dosyası: kaynak dosyayla birlikte taşıyın ve git'e ekleyin.
+formatVersion: 1
+id: "A62274AC52A6BF54"
+type: Model
+subAssets:
+  - {id: "271D17A9356182AD", type: Mesh, name: WormBody, index: 0}
+  - {id: "626705B31F74228C", type: Material, name: WormSkin, index: 0}
+  - {id: "3E528B77CE1F872D", type: AnimationClip, name: Wave, index: 0}
+  - {id: "562C4D78217AAE8A", type: AnimationClip, name: Bend, index: 1}
+  - {id: "A409A8244832502B", type: AnimationClip, name: Bounce, index: 2}

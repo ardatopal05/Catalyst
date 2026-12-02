@@ -1,5 +1,6 @@
 #pragma once
 #include "Core/Base.h"
+#include "Catalyst/Scene/Animator.h"
 #include "Catalyst/Scene/AudioSource.h"
 #include "Catalyst/Scene/Behaviour.h"
 #include "Catalyst/Scene/Camera.h"
@@ -8,6 +9,7 @@
 #include "Catalyst/Scene/MeshRenderer.h"
 #include "Catalyst/Scene/RigidBody.h"
 #include "Catalyst/Scene/Scene.h"
+#include "Catalyst/Scene/SkinnedMeshRenderer.h"
 #include "Catalyst/Scene/Transform.h"
 #include "Catalyst/UUID.h"
 

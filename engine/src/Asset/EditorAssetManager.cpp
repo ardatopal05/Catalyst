@@ -3,7 +3,9 @@
 #include "Asset/MaterialFile.h"
 #include "Asset/ModelImporter.h"
 #include "Audio/AudioClipData.h"
+#include "Catalyst/Scene/Animator.h"
 #include "Catalyst/Scene/MeshRenderer.h"
+#include "Catalyst/Scene/SkinnedMeshRenderer.h"
 #include "Catalyst/Scene/Scene.h"
 #include "Catalyst/Scene/Transform.h"
 #include "Core/JobSystem.h"
@@ -387,6 +389,8 @@ void EditorAssetManager::finishModel(LoadResult& result) {
 		definitions.push_back(std::move(definition));
 		subAssets.push_back({ makeSubAssetID(id, AssetType::Material, i), AssetType::Material, source.name.empty() ? std::format("Material {}", i) : source.name, i });
 	}
+	for (uint32_t i = 0; i < data.animations.size(); ++i)
+		subAssets.push_back({ makeSubAssetID(id, AssetType::AnimationClip, i), AssetType::AnimationClip, data.animations[i].name, i });
 
 	// Alt asset listesi değiştiyse (ilk import ya da model değişti) .meta'ya yazılır: sahneler bu kimliklere bağlı.
 	const bool sameSubAssets = metadata->subAssets.size() == subAssets.size()
@@ -408,10 +412,19 @@ void EditorAssetManager::finishModel(LoadResult& result) {
 		m_registry.add(std::move(child));
 	}
 
-	// Mesh'lerin fizik kopyaları (MeshCollider; yeniden yüklemede yenisi, fizik değişikliği görüp gövdeyi yeniden kurar).
+	// Mesh'lerin fizik kopyaları (MeshCollider; yeniden yüklemede yenisi, fizik değişikliği görüp gövdeyi yeniden kurar),
+	// skin'lerin eklemleri ve animasyon klipleri: GPU'dan bağımsız.
 	for (const SubAssetInfo& sub : subAssets) {
-		if (sub.type == AssetType::Mesh && sub.index < data.meshes.size())
-			getSlot(sub.id).collision = CollisionMesh::fromMeshData(data.meshes[sub.index]);
+		if (sub.type == AssetType::Mesh && sub.index < data.meshes.size()) {
+			Slot& child = getSlot(sub.id);
+			child.collision = CollisionMesh::fromMeshData(data.meshes[sub.index]);
+			child.skin = MeshSkin::fromMeshData(data.meshes[sub.index]);
+		}
+		else if (sub.type == AssetType::AnimationClip && sub.index < data.animations.size()) {
+			Slot& child = getSlot(sub.id);
+			child.animation = std::make_shared<const AnimationClipData>(data.animations[sub.index]);
+			child.state = State::Loaded;
+		}
 	}
 
 	// GPU nesneleri (yeniden yüklemede eskiler önce bırakılır; kimlikler aynı kalır).
@@ -460,8 +473,17 @@ void EditorAssetManager::finishModel(LoadResult& result) {
 	for (const SubAssetInfo& sub : subAssets) {
 		if (sub.type == AssetType::Material)
 			model->materials.push_back(sub.id);
+		else if (sub.type == AssetType::AnimationClip)
+			model->animations.push_back(sub.id);
+	}
+	for (const MeshData& mesh : data.meshes) {
+		std::vector<uint32_t>& slots = model->meshMaterials.emplace_back();
+		for (const Submesh& submesh : mesh.submeshes)
+			slots.push_back(submesh.materialIndex);
 	}
 	model->instances = std::move(data.instances);
+	model->nodes = std::move(data.nodes);
+	model->skins = std::move(data.skins);
 	model->bounds = data.bounds;
 	slot.model = std::move(model);
 	slot.state = State::Loaded;
@@ -585,6 +607,28 @@ std::shared_ptr<const CollisionMesh> EditorAssetManager::getCollisionMesh(UUID i
 	requestLoad(id);
 	const Slot* slot = findSlot(id);
 	return slot ? slot->collision : nullptr;
+}
+
+std::shared_ptr<const MeshSkin> EditorAssetManager::getMeshSkin(UUID id) {
+	if (const Slot* slot = findSlot(id); slot && slot->skin)
+		return slot->skin;
+	const AssetMetadata* metadata = m_registry.get(id);
+	if (!metadata || metadata->type != AssetType::Mesh)
+		return nullptr;
+	requestLoad(id);
+	const Slot* slot = findSlot(id);
+	return slot ? slot->skin : nullptr;
+}
+
+std::shared_ptr<const AnimationClipData> EditorAssetManager::getAnimationClip(UUID id) {
+	if (const Slot* slot = findSlot(id); slot && slot->animation)
+		return slot->animation;
+	const AssetMetadata* metadata = m_registry.get(id);
+	if (!metadata || metadata->type != AssetType::AnimationClip)
+		return nullptr;
+	requestLoad(id);	// alt asset: modeli yükler
+	const Slot* slot = findSlot(id);
+	return slot ? slot->animation : nullptr;
 }
 
 std::shared_ptr<const PrefabData> EditorAssetManager::getPrefab(UUID id) {
@@ -985,22 +1029,51 @@ Entity Catalyst::instantiateModel(AssetManager& assets, Scene& scene, UUID model
 	if (!model)
 		return {};
 	const Entity root = scene.createEntity(model->name, parent);
-	for (size_t i = 0; i < model->instances.size(); ++i) {
-		const ModelInstance& instance = model->instances[i];
-		if (instance.meshIndex >= model->meshes.size())
+	// Node'lar önce-ebeveyn sırasıyla: her nesnenin parent'ı kendisinden önce oluşur.
+	std::vector<Entity> entities(model->nodes.size());
+	for (size_t i = 0; i < model->nodes.size(); ++i) {
+		const ModelNode& node = model->nodes[i];
+		const Entity nodeParent = node.parent >= 0 && static_cast<size_t>(node.parent) < i ? entities[static_cast<size_t>(node.parent)] : root;
+		const Entity entity = scene.createEntity(node.name, nodeParent);
+		Transform& transform = entity.getTransform();
+		transform.position = Vector3(node.translation.x, node.translation.y, node.translation.z);
+		transform.rotation = Quaternion(node.rotation.x, node.rotation.y, node.rotation.z, node.rotation.w).normalized();
+		transform.scale = Vector3(node.scale.x, node.scale.y, node.scale.z);
+		entities[i] = entity;
+	}
+	// Mesh'ler (kemikler artık var): her alt mesh'in materyali (glTF primitive'inin materyali) aynı sıradaki yuvaya.
+	for (size_t i = 0; i < model->nodes.size(); ++i) {
+		const ModelNode& node = model->nodes[i];
+		if (node.mesh < 0 || static_cast<size_t>(node.mesh) >= model->meshes.size())
 			continue;
-		const Entity child = scene.createEntity(instance.name.empty() ? std::format("Mesh {}", i) : instance.name, root);
-		child.getTransform() = Transform::fromMatrix(fromGlm(instance.transform));
-		MeshRenderer& renderer = child.addComponent<MeshRenderer>();
-		const UUID meshID = model->meshes[instance.meshIndex];
-		renderer.mesh = Mesh(meshID);
-		// Her submesh'in materyali (glTF primitive'inin materyali) MeshRenderer'da aynı sıradaki yuvaya.
-		if (const GpuMesh* mesh = assets.getMesh(meshID)) {
-			for (const Submesh& submesh : mesh->submeshes) {
-				const uint32_t index = submesh.materialIndex < model->materials.size() ? submesh.materialIndex : 0;
-				renderer.materials.push_back(model->materials.empty() ? Material() : Material(model->materials[index]));
+		const auto meshIndex = static_cast<size_t>(node.mesh);
+		std::vector<Material> materials;
+		if (meshIndex < model->meshMaterials.size()) {
+			for (const uint32_t slot : model->meshMaterials[meshIndex]) {
+				const uint32_t index = slot < model->materials.size() ? slot : 0;
+				materials.push_back(model->materials.empty() ? Material() : Material(model->materials[index]));
 			}
 		}
+		const UUID meshID = model->meshes[meshIndex];
+		const bool skinned = node.skin >= 0 && static_cast<size_t>(node.skin) < model->skins.size() && !model->skins[static_cast<size_t>(node.skin)].joints.empty()
+			&& assets.getMeshSkin(meshID) != nullptr;
+		if (skinned) {
+			SkinnedMeshRenderer& renderer = entities[i].addComponent<SkinnedMeshRenderer>();
+			renderer.mesh = Mesh(meshID);
+			renderer.materials = std::move(materials);
+			for (const uint32_t joint : model->skins[static_cast<size_t>(node.skin)].joints)
+				renderer.bones.push_back(joint < entities.size() ? entities[joint] : Entity());
+		}
+		else {
+			MeshRenderer& renderer = entities[i].addComponent<MeshRenderer>();
+			renderer.mesh = Mesh(meshID);
+			renderer.materials = std::move(materials);
+		}
+	}
+	if (!model->animations.empty()) {
+		Animator& animator = root.addComponent<Animator>();
+		for (const UUID clip : model->animations)
+			animator.clips.push_back(AnimationClip(clip));
 	}
 	return root;
 }

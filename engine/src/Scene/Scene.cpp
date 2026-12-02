@@ -3,6 +3,7 @@
 #include "Catalyst/Reflection.h"
 #include "Core/Log/EngineLog.h"
 #include "Core/Profiler.h"
+#include "Animation/AnimationSystem.h"
 #include "Audio/AudioWorld.h"
 #include "Physics/PhysicsWorld.h"
 #include "Scene/ComponentRegistry.h"
@@ -95,28 +96,55 @@ namespace {
 			SceneHost::processPending(data);
 	}
 
-	// Bir entity'nin Behaviour'larındaki Entity alanlarını (ve Entity dizilerini) map'ler (reflection ile).
+	void remapObjectEntityFields(const Reflection::TypeInfo& type, void* object, const std::function<Entity(const Entity&)>& map) {
+		for (const Reflection::FieldInfo& field : type.fields) {
+			void* address = field.getAddress(object);
+			if (field.kind == Reflection::FieldKind::Entity) {
+				Entity& reference = *static_cast<Entity*>(address);
+				reference = map(reference);
+			}
+			else if (field.kind == Reflection::FieldKind::Array && field.elementKind == Reflection::FieldKind::Entity) {
+				for (size_t i = 0, count = field.array.getSize(address); i < count; ++i) {
+					Entity& reference = *static_cast<Entity*>(field.array.getElement(address, i));
+					reference = map(reference);
+				}
+			}
+		}
+	}
+
+	// Entity alanı olan yerleşik bileşenler (ör. SkinnedMeshRenderer'ın kemikleri): bir kez bulunur.
+	const std::vector<std::pair<const ComponentType*, const Reflection::TypeInfo*>>& builtinTypesWithEntityFields() {
+		static const auto types = [] {
+			std::vector<std::pair<const ComponentType*, const Reflection::TypeInfo*>> result;
+			for (const ComponentType& component : ComponentRegistry::getBuiltinTypes()) {
+				const Reflection::TypeInfo* type = Reflection::findType(component.name);
+				if (!type)
+					continue;
+				const bool hasEntityField = std::any_of(type->fields.begin(), type->fields.end(), [](const Reflection::FieldInfo& field) {
+					return field.kind == Reflection::FieldKind::Entity
+						|| (field.kind == Reflection::FieldKind::Array && field.elementKind == Reflection::FieldKind::Entity);
+				});
+				if (hasEntityField)
+					result.emplace_back(&component, type);
+			}
+			return result;
+		}();
+		return types;
+	}
+
+	// Bir entity'nin bileşenlerindeki ve Behaviour'larındaki Entity alanlarını (ve Entity dizilerini) map'ler (reflection ile).
 	void remapEntityFields(SceneData& data, entt::entity entity, const std::function<Entity(const Entity&)>& map) {
+		for (const auto& [component, type] : builtinTypesWithEntityFields()) {
+			if (void* object = component->has(data.registry, entity) ? component->get(data.registry, entity) : nullptr)
+				remapObjectEntityFields(*type, object, map);
+		}
 		ScriptComponent* scripts = data.registry.try_get<ScriptComponent>(entity);
 		if (!scripts)
 			return;
 		for (ScriptInstance& instance : scripts->scripts) {
 			const Reflection::TypeInfo* type = instance.behaviour ? Reflection::findType(instance.type->name) : nullptr;
-			if (!type)
-				continue;
-			for (const Reflection::FieldInfo& field : type->fields) {
-				void* address = field.getAddress(static_cast<Behaviour*>(instance.behaviour.get()));
-				if (field.kind == Reflection::FieldKind::Entity) {
-					Entity& reference = *static_cast<Entity*>(address);
-					reference = map(reference);
-				}
-				else if (field.kind == Reflection::FieldKind::Array && field.elementKind == Reflection::FieldKind::Entity) {
-					for (size_t i = 0, count = field.array.getSize(address); i < count; ++i) {
-						Entity& reference = *static_cast<Entity*>(field.array.getElement(address, i));
-						reference = map(reference);
-					}
-				}
-			}
+			if (type)
+				remapObjectEntityFields(*type, static_cast<Behaviour*>(instance.behaviour.get()), map);
 		}
 	}
 }
@@ -224,7 +252,8 @@ Entity Scene::instantiate(Entity original) {
 		created.push_back(copy);
 	}
 
-	// Kopyaların script'leri asıl alt ağaçtaki bir entity'yi gösteriyorsa kopyasını göstersin (Unity'deki Instantiate gibi).
+	// Kopyaların bileşenleri ve script'leri asıl alt ağaçtaki bir entity'yi gösteriyorsa kopyasını göstersin (Unity'deki
+	// Instantiate gibi: kopyalanan karakterin kemikleri kendi kemikleri olur).
 	for (const entt::entity entity : created) {
 		remapEntityFields(data, entity, [&](const Entity& reference) {
 			if (reference.getScene() != this || !reference.isValid())
@@ -423,7 +452,8 @@ std::unique_ptr<Scene> SceneHost::copy(const Scene& source) {
 		const entt::entity parent = from.registry.get<RelationshipComponent>(entity).parent;
 		attachToParent(to, copy, parent != entt::null ? mapping.at(parent) : entt::null);
 	}
-	// Script'lerin Entity alanları kopyada kopya sahnedeki entity'yi göstersin (yoksa Play kopyası düzenlenen sahneyi değiştirirdi).
+	// Bileşenlerin ve script'lerin Entity alanları kopyada kopya sahnedeki entity'yi göstersin (yoksa Play kopyası düzenlenen
+	// sahneyi değiştirirdi).
 	for (const auto& [original, copy] : mapping) {
 		remapEntityFields(to, copy, [&](const Entity& reference) {
 			if (reference.getScene() != &source)
@@ -468,7 +498,9 @@ void SceneHost::startRuntime(Scene& scene) {
 	--data.deferDepth;
 	if (data.deferDepth == 0)
 		processPending(data);
-	// playOnStart (Unity'deki Play On Awake gibi): onCreate'te değişen clip çalar, onStart'ta isPlaying() doğru.
+	// playOnStart (Unity'deki Play On Awake gibi): onCreate'te değişen clip çalar, onStart'ta isPlaying() doğru; animasyonlar
+	// ilk karelerinde.
+	AnimationSystem::update(scene, 0.0f);
 	updateWorldTransforms(data);
 	data.audio->update();
 }
@@ -552,6 +584,8 @@ void SceneHost::updateRuntime(Scene& scene, Timestep ts) {
 	}
 	--data.deferDepth;
 	processPending(data);
+	// Animasyonlar onUpdate'lerden sonra (Unity'deki gibi: animasyonlu değerleri script'ler değil animasyon belirler).
+	AnimationSystem::update(scene, ts.getSeconds());
 	updateWorldTransforms(data);
 	// Ses en sonda: bu frame'in istekleri (play, playOneShot) ve güncel konumlar.
 	if (data.audio)

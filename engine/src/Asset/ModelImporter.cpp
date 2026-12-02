@@ -98,6 +98,18 @@ namespace {
 		int32_t baseColorImage, normalImage, emissiveImage, metallicRoughnessImage, occlusionImage;
 	};
 
+	// ModelNode'un string dışındaki alanları.
+	struct NodeRecord {
+		int32_t parent, mesh, skin;
+		glm::vec3 translation;
+		glm::vec4 rotation;
+		glm::vec3 scale;
+	};
+
+	struct ChannelRecord {
+		uint32_t property, interpolation;
+	};
+
 	void decodeImages(ModelData& model) {
 		CATALYST_PROFILE_SCOPE("ModelImporter::DecodeImages");
 		model.images.resize(model.encodedImages.size());
@@ -137,6 +149,8 @@ bool ModelImporter::writeCache(const std::filesystem::path& cacheFile, const std
 			out.array(mesh.indices);
 			out.array(mesh.submeshes);
 			out.value(mesh.bounds);
+			out.array(mesh.skin);
+			out.array(mesh.inverseBindMatrices);
 		}
 		out.value(static_cast<uint64_t>(model.materials.size()));
 		for (const ModelMaterial& material : model.materials) {
@@ -157,6 +171,28 @@ bool ModelImporter::writeCache(const std::filesystem::path& cacheFile, const std
 			out.string(instance.name);
 		}
 		out.value(model.bounds);
+		out.value(static_cast<uint64_t>(model.nodes.size()));
+		for (const ModelNode& node : model.nodes) {
+			out.string(node.name);
+			out.value(NodeRecord{ node.parent, node.mesh, node.skin, node.translation, node.rotation, node.scale });
+		}
+		out.value(static_cast<uint64_t>(model.skins.size()));
+		for (const ModelSkin& skin : model.skins) {
+			out.string(skin.name);
+			out.array(skin.joints);
+		}
+		out.value(static_cast<uint64_t>(model.animations.size()));
+		for (const AnimationClipData& clip : model.animations) {
+			out.string(clip.name);
+			out.value(clip.length);
+			out.value(static_cast<uint64_t>(clip.channels.size()));
+			for (const AnimationChannel& channel : clip.channels) {
+				out.string(channel.path);
+				out.value(ChannelRecord{ static_cast<uint32_t>(channel.property), static_cast<uint32_t>(channel.interpolation) });
+				out.array(channel.times);
+				out.array(channel.values);
+			}
+		}
 		if (!stream)
 			return false;
 	}
@@ -190,7 +226,8 @@ std::optional<ModelData> ModelImporter::readCache(const std::filesystem::path& c
 	for (uint64_t i = 0; i < count; ++i) {
 		MeshData mesh;
 		std::string name;
-		if (!in.string(name) || !in.array(mesh.vertices) || !in.array(mesh.indices) || !in.array(mesh.submeshes) || !in.value(mesh.bounds))
+		if (!in.string(name) || !in.array(mesh.vertices) || !in.array(mesh.indices) || !in.array(mesh.submeshes) || !in.value(mesh.bounds)
+			|| !in.array(mesh.skin) || !in.array(mesh.inverseBindMatrices))
 			return std::nullopt;
 		model.meshNames.push_back(std::move(name));
 		model.meshes.push_back(std::move(mesh));
@@ -235,6 +272,47 @@ std::optional<ModelData> ModelImporter::readCache(const std::filesystem::path& c
 	}
 	if (!in.value(model.bounds))
 		return std::nullopt;
+	if (!in.value(count) || count > 1000000)
+		return std::nullopt;
+	for (uint64_t i = 0; i < count; ++i) {
+		ModelNode node;
+		NodeRecord record{};
+		if (!in.string(node.name) || !in.value(record))
+			return std::nullopt;
+		node.parent = record.parent;
+		node.mesh = record.mesh;
+		node.skin = record.skin;
+		node.translation = record.translation;
+		node.rotation = record.rotation;
+		node.scale = record.scale;
+		model.nodes.push_back(std::move(node));
+	}
+	if (!in.value(count) || count > 100000)
+		return std::nullopt;
+	for (uint64_t i = 0; i < count; ++i) {
+		ModelSkin skin;
+		if (!in.string(skin.name) || !in.array(skin.joints))
+			return std::nullopt;
+		model.skins.push_back(std::move(skin));
+	}
+	if (!in.value(count) || count > 100000)
+		return std::nullopt;
+	for (uint64_t i = 0; i < count; ++i) {
+		AnimationClipData clip;
+		uint64_t channels = 0;
+		if (!in.string(clip.name) || !in.value(clip.length) || !in.value(channels) || channels > 1000000)
+			return std::nullopt;
+		for (uint64_t c = 0; c < channels; ++c) {
+			AnimationChannel channel;
+			ChannelRecord record{};
+			if (!in.string(channel.path) || !in.value(record) || !in.array(channel.times) || !in.array(channel.values))
+				return std::nullopt;
+			channel.property = static_cast<AnimationProperty>(record.property);
+			channel.interpolation = static_cast<AnimationInterpolation>(record.interpolation);
+			clip.channels.push_back(std::move(channel));
+		}
+		model.animations.push_back(std::move(clip));
+	}
 	return model;
 }
 

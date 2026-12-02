@@ -1,6 +1,7 @@
 #include "Panels/ViewportPanels.h"
 #include "EditorActions.h"
 #include "EditorContext.h"
+#include "Animation/AnimationSystem.h"
 #include "Audio/AudioEngine.h"
 #include "Core/Input/GameInput.h"
 #include "UI/EditorUI.h"
@@ -81,15 +82,37 @@ namespace {
 		while (!stack.empty()) {
 			const Entity entity = stack.back();
 			stack.pop_back();
-			const MeshRenderer* renderer = entity.getComponent<MeshRenderer>();
-			const GpuMesh* mesh = renderer ? assets.getMesh(renderer->mesh.getID()) : nullptr;
-			if (mesh && mesh->bounds.isValid()) {
-				const AABB world = mesh->bounds.transformed(toGlm(entity.getTransform().getWorldMatrix()));
+			const auto add = [&](const AABB& world) {
+				if (!world.isValid())
+					return;
 				if (!any)
 					bounds = world;
 				else
 					bounds.expand(world);
 				any = true;
+			};
+			const MeshRenderer* renderer = entity.getComponent<MeshRenderer>();
+			const GpuMesh* mesh = renderer ? assets.getMesh(renderer->mesh.getID()) : nullptr;
+			if (mesh && mesh->bounds.isValid())
+				add(mesh->bounds.transformed(toGlm(entity.getTransform().getWorldMatrix())));
+			// Skin'li mesh: kemiklerin o anki duruşuyla (renderer'ın culling'i gibi).
+			if (const SkinnedMeshRenderer* skinned = entity.getComponent<SkinnedMeshRenderer>()) {
+				const GpuMesh* skinnedMesh = assets.getMesh(skinned->mesh.getID());
+				const std::shared_ptr<const MeshSkin> skin = assets.getMeshSkin(skinned->mesh.getID());
+				const glm::mat4 own = toGlm(entity.getTransform().getWorldMatrix());
+				if (skinnedMesh && skinnedMesh->bounds.isValid()) {
+					AABB world;
+					if (skin) {
+						std::vector<glm::mat4> matrices;
+						AnimationSystem::computeSkinMatrices(*entity.getScene(), *skinned, *skin, own, matrices);
+						for (const glm::mat4& matrix : matrices)
+							world.expand(skinnedMesh->bounds.transformed(matrix));
+					}
+					else {
+						world = skinnedMesh->bounds.transformed(own);
+					}
+					add(world);
+				}
 			}
 			for (const Entity child : entity.getChildren())
 				stack.push_back(child);
@@ -385,6 +408,19 @@ void SceneViewPanel::addSceneGizmos(EditorContext& context) {
 				DebugDraw::arrow(position, position + direction * range, color);
 				const float radius = range * std::tan(glm::radians(spotAngle * 0.5f));
 				DebugDraw::circle(position + direction * range, direction, radius, { color.r, color.g, color.b, 0.6f });
+			}
+		}
+		// Skin'li mesh: iskelet (her kemikten, kemik olan parent'ına çizgi; uçlarda küçük küreler).
+		if (const SkinnedMeshRenderer* skinned = entity.getComponent<SkinnedMeshRenderer>()) {
+			const glm::vec4 boneColor{ 0.95f, 0.85f, 0.35f, 0.9f };
+			for (const Entity bone : skinned->bones) {
+				if (!bone.isValid())
+					continue;
+				const glm::vec3 at = toGlm(bone.getTransform().getWorldPosition());
+				DebugDraw::sphere(at, 0.03f, boneColor);
+				const Entity parent = bone.getParent();
+				if (parent && std::find(skinned->bones.begin(), skinned->bones.end(), parent) != skinned->bones.end())
+					DebugDraw::line(toGlm(parent.getTransform().getWorldPosition()), at, boneColor);
 			}
 		}
 		// 3D ses kaynağı: tam sesin bittiği (minDistance) ve azalmanın bittiği (maxDistance) mesafeler.

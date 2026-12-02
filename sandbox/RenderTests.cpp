@@ -160,6 +160,9 @@ void RenderTestLayer::onAttach() {
 	m_lantern = assets.findByPath("models/Lantern/Lantern.glb");
 	if (!m_lantern.isValid())
 		CATALYST_ERROR("Render testleri: Lantern bulunamadı (sandbox/assets/models/Lantern/Lantern.glb).");
+	m_worm = assets.findByPath("models/Worm/Worm.gltf");
+	if (!m_worm.isValid())
+		CATALYST_ERROR("Render testleri: Worm bulunamadı (sandbox/assets/models/Worm/Worm.gltf).");
 	buildScenes();
 	// Her şey yüklensin: testler ilk frame'den itibaren tam sahneyi çizer.
 	assets.waitForLoads();
@@ -234,6 +237,23 @@ const std::array<RenderTestLayer::TestCase, RenderTestLayer::SceneCount>& Render
 		// Yatık açıyla uzanan damalı zemin: mip üretimi ve anizotropik filtreleme
 		{ "texture-filtering", { 0.0f, 0.6f, 6.0f }, { 0.0f, 0.0f, -10.0f }, false, [](RenderTestLayer& layer, Scene& scene) {
 			layer.addShape(scene, layer.m_bigPlane, layer.m_fineGround, Vector3::zero);
+		}, nullptr },
+		// GPU skinning: kemikleri bükülmüş skin'li model (eklem matrisleri, ikinci vertex buffer, set 2), yanında bağlama duruşu
+		{ "skinned", { 3.2f, 1.6f, 2.2f }, { 0.0f, 1.0f, 0.3f }, false, [](RenderTestLayer& layer, Scene& scene) {
+			layer.addShape(scene, layer.m_plane, layer.m_ground, Vector3::zero);
+			AssetManager& assets = Application::get().getAssetManager();
+			assets.getModel(layer.m_worm);
+			assets.waitForLoads();
+			const Entity bent = instantiateModel(assets, scene, layer.m_worm);
+			const Entity rest = instantiateModel(assets, scene, layer.m_worm);
+			if (!bent || !rest)
+				return;
+			rest.getTransform().position = { 0.0f, 0.0f, -1.2f };
+			const Entity bone0 = bent.findChild("Armature").findChild("Bone0");
+			const Entity bone1 = bone0.findChild("Bone1");
+			bone1.getTransform().rotation = Quaternion::angleAxis(50.0f, Vector3::right);
+			bone1.findChild("Bone2").getTransform().rotation = Quaternion::angleAxis(-40.0f, Vector3::forward);
+			bone0.getTransform().scale = { 1.4f, 1.0f, 1.4f };
 		}, nullptr },
 		// Wireframe (polygon mode line) ve çift taraflı olmayan materyallerin arka yüz kırpması
 		{ "wireframe", { 0.0f, 1.4f, 3.2f }, { 0.0f, 0.6f, 0.0f }, true, [](RenderTestLayer& layer, Scene& scene) {

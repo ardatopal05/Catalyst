@@ -31,6 +31,41 @@ VSOutput VSMain(VSInput input) {
 	return output;
 }
 
+// Skin'li mesh'ler (SkinnedMeshRenderer, VSSkinned): eklem matrisleri dünya uzayında (kemiğin dünya matrisi x ters bağlama),
+// eklem başına 3x4 satır satır. C++ karşılığı: Renderer/SceneRenderer.cpp (MaxJoints, skin buffer'ı).
+static const uint MaxJoints = 256;
+cbuffer Skin : register(b0, space2) {
+	float4 u_Joints[MaxJoints * 3];
+};
+
+float3x4 jointMatrix(uint joint) {
+	const uint i = min(joint, MaxJoints - 1) * 3;
+	return float3x4(u_Joints[i], u_Joints[i + 1], u_Joints[i + 2]);
+}
+
+float3x4 skinMatrix(uint4 joints, float4 weights) {
+	return jointMatrix(joints.x) * weights.x + jointMatrix(joints.y) * weights.y + jointMatrix(joints.z) * weights.z
+		+ jointMatrix(joints.w) * weights.w;
+}
+
+struct VSSkinnedInput {
+	float3 position : POSITION;
+	float3 normal : NORMAL;
+	float2 uv : TEXCOORD0;
+	float4 tangent : TANGENT;
+	uint4 joints : BLENDINDICES;
+	float4 weights : BLENDWEIGHT;
+};
+
+// Skin'li mesh'ler (Lit.hlsl'deki VSSkinned gibi): kemik matrisleri dünya uzayında.
+VSOutput VSSkinned(VSSkinnedInput input) {
+	VSOutput output;
+	const float3 world = mul(skinMatrix(input.joints, input.weights), float4(input.position, 1.0));
+	output.position = mul(u_ViewProjection, float4(world, 1.0));
+	output.unused = input.normal.x * 0.0 + input.uv.x * 0.0 + input.tangent.x * 0.0;
+	return output;
+}
+
 uint PSMain(VSOutput input) : SV_Target {
 	return u_Object.id + (uint)input.unused;
 }

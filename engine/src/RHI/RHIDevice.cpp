@@ -287,6 +287,11 @@ const ShaderReflection* Device::getShaderReflection(ShaderHandle handle) const {
 	return shader ? &shader->reflection : nullptr;
 }
 
+const ShaderDesc* Device::getShaderDesc(ShaderHandle handle) const {
+	const Shader* shader = m_shaders.resolve(handle);
+	return shader ? &shader->desc : nullptr;
+}
+
 bool Device::compileShader(Shader& shader) {
 	CATALYST_PROFILE_FUNCTION();
 	const std::string& name = displayName(shader.desc.debugName, shader.desc.path);

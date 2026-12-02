@@ -2,6 +2,7 @@
 #include "EditorActions.h"
 #include "EditorContext.h"
 #include "Asset/EditorAssetManager.h"
+#include "Animation/AnimationClipData.h"
 #include "Audio/AudioClipData.h"
 #include "Audio/AudioEngine.h"
 #include "Physics/PhysicsSettings.h"
@@ -9,6 +10,7 @@
 #include "UI/EditorUI.h"
 #include "UI/DebugPanels.h"
 #include "UI/ImGuiTextures.h"
+#include "Renderer/SceneRenderer.h"
 
 #include <imgui/imgui.h>
 
@@ -33,6 +35,8 @@ namespace {
 		if (type == "MeshCollider") return ICON_FA_DRAW_POLYGON;
 		if (type == "AudioSource") return ICON_FA_VOLUME_HIGH;
 		if (type == "AudioListener") return ICON_FA_EAR_LISTEN;
+		if (type == "SkinnedMeshRenderer") return ICON_FA_PERSON;
+		if (type == "Animator") return ICON_FA_PERSON_RUNNING;
 		return ICON_FA_CODE;	// script
 	}
 
@@ -44,6 +48,7 @@ namespace {
 		case AssetType::Scene: return ICON_FA_MOUNTAIN_SUN;
 		case AssetType::Prefab: return ICON_FA_CUBE;
 		case AssetType::AudioClip: return ICON_FA_FILE_AUDIO;
+		case AssetType::AnimationClip: return ICON_FA_PERSON_RUNNING;
 		default: return ICON_FA_FILE;
 		}
 	}
@@ -420,6 +425,44 @@ void InspectorPanel::drawComponentStatus(EditorContext& context, Entity entity, 
 		if (listeners > 1)
 			Gui::hint(std::format(ICON_FA_TRIANGLE_EXCLAMATION "  Sahnede {} etkin AudioListener var: yalnızca biri duyar.", listeners).c_str());
 	}
+	else if (component.type == "SkinnedMeshRenderer") {
+		const SkinnedMeshRenderer* renderer = entity.getComponent<SkinnedMeshRenderer>();
+		if (!renderer)
+			return;
+		const std::shared_ptr<const MeshSkin> skin = context.assets && renderer->mesh.getID().isValid() ? context.assets->getMeshSkin(renderer->mesh.getID()) : nullptr;
+		size_t missing = 0;
+		for (const Entity bone : renderer->bones)
+			missing += bone.isValid() ? 0 : 1;
+		if (!skin) {
+			if (renderer->mesh.getID().isValid() && !(context.assets && context.assets->isLoading(renderer->mesh.getID())))
+				Gui::hint(ICON_FA_TRIANGLE_EXCLAMATION "  Mesh skin'li değil: MeshRenderer gibi çizilir.");
+			return;
+		}
+		ImGui::TextDisabled(ICON_FA_BONE "  %zu kemik (mesh %u eklem bekliyor)", renderer->bones.size(), skin->getJointCount());
+		if (missing > 0 || renderer->bones.size() < skin->getJointCount())
+			Gui::hint(std::format(ICON_FA_TRIANGLE_EXCLAMATION "  {} kemik eksik: o eklemlere bağlı köşeler nesneyle birlikte durur.",
+				missing + (skin->getJointCount() > renderer->bones.size() ? skin->getJointCount() - renderer->bones.size() : 0)).c_str());
+		if (skin->getJointCount() > SceneRenderer::MaxJoints)
+			Gui::hint(std::format(ICON_FA_TRIANGLE_EXCLAMATION "  En çok {} eklem çizilir.", SceneRenderer::MaxJoints).c_str());
+	}
+	else if (component.type == "Animator") {
+		const Animator* animator = entity.getComponent<Animator>();
+		if (!animator)
+			return;
+		if (context.isEditing()) {
+			if (animator->clips.empty())
+				Gui::hint(ICON_FA_TRIANGLE_EXCLAMATION "  Klip yok: bir modelin animasyonlarını Clips listesine sürükleyin.");
+			return;
+		}
+		if (animator->isPlaying()) {
+			const AnimationClip clip = animator->getCurrentClip();
+			ImGui::TextDisabled(ICON_FA_PLAY "  %s: %s / %s", clip.getName().c_str(), formatDuration(animator->getTime()).c_str(),
+				formatDuration(clip.getLength()).c_str());
+		}
+		else {
+			ImGui::TextDisabled(ICON_FA_STOP "  Durdu");
+		}
+	}
 	else if (component.type == "AudioSource" && !context.isEditing()) {
 		// Oyun çalışırken: kaynağın durumu.
 		const AudioSource* source = entity.getComponent<AudioSource>();
@@ -614,7 +657,9 @@ void InspectorPanel::drawAsset(EditorContext& context, UUID id) {
 		break;
 	case AssetType::Model: {
 		if (const ModelAsset* model = assets->getModel(id)) {
-			ImGui::Text("%zu mesh, %zu materyal, %zu örnek", model->meshes.size(), model->materials.size(), model->instances.size());
+			ImGui::Text("%zu mesh, %zu materyal, %zu nesne", model->meshes.size(), model->materials.size(), model->nodes.size());
+			if (!model->skins.empty() || !model->animations.empty())
+				ImGui::Text("%zu skin, %zu animasyon", model->skins.size(), model->animations.size());
 			ImGui::BeginDisabled(!context.isEditing());
 			if (ImGui::Button(ICON_FA_PLUS "  Sahneye ekle")) {
 				if (const Entity root = instantiateModel(*assets, *context.editScene, id))
@@ -631,6 +676,26 @@ void InspectorPanel::drawAsset(EditorContext& context, UUID id) {
 		if (ImGui::Button(ICON_FA_FOLDER_OPEN "  Sahneyi aç"))
 			context.requestedScene = id;
 		break;
+	case AssetType::AnimationClip: {
+		const std::shared_ptr<const AnimationClipData> clip = assets->getAnimationClip(id);
+		if (!clip) {
+			ImGui::TextDisabled(assets->isLoading(id) ? "Yükleniyor..." : "Animasyon okunamadı (ayrıntı Konsol'da).");
+			break;
+		}
+		ImGui::Text("%s  |  %zu kanal", formatDuration(clip->length).c_str(), clip->channels.size());
+		ImGui::TextWrapped("Modelin içinden gelir. Bir Animator'ın Clips listesine sürükleyin; script'ten animator->play(\"%s\").", clip->name.c_str());
+		if (ImGui::TreeNodeEx("##targets", ImGuiTreeNodeFlags_SpanAvailWidth, "Hedef nesneler")) {
+			std::vector<std::string> paths;
+			for (const AnimationChannel& channel : clip->channels) {
+				if (std::find(paths.begin(), paths.end(), channel.path) == paths.end())
+					paths.push_back(channel.path);
+			}
+			for (const std::string& path : paths)
+				ImGui::BulletText("%s", path.empty() ? "(Animator'ın nesnesi)" : path.c_str());
+			ImGui::TreePop();
+		}
+		break;
+	}
 	case AssetType::AudioClip: {
 		const std::shared_ptr<const AudioClipData> clip = assets->getAudioClip(id);
 		if (clip) {

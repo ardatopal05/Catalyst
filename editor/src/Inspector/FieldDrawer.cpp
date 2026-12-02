@@ -69,6 +69,7 @@ namespace {
 		case FieldKind::Material: return AssetType::Material;
 		case FieldKind::Prefab: return AssetType::Prefab;
 		case FieldKind::AudioClip: return AssetType::AudioClip;
+		case FieldKind::AnimationClip: return AssetType::AnimationClip;
 		default: return AssetType::None;
 		}
 	}
@@ -208,6 +209,15 @@ namespace {
 			result |= edit;
 			break;
 		}
+		case FieldKind::AnimationClip: {
+			auto* clip = static_cast<AnimationClip*>(value);
+			UUID id = clip->getID();
+			const EditResult edit = drawAssetField("##v", id, AssetType::AnimationClip, context);
+			if (edit.changed)
+				*clip = AnimationClip(id);
+			result |= edit;
+			break;
+		}
 		case FieldKind::Array:
 			break;	// drawField'da
 		}
@@ -231,6 +241,7 @@ namespace {
 		case AssetType::Scene: return ICON_FA_MOUNTAIN_SUN;
 		case AssetType::Prefab: return ICON_FA_CUBE;
 		case AssetType::AudioClip: return ICON_FA_FILE_AUDIO;
+		case AssetType::AnimationClip: return ICON_FA_PERSON_RUNNING;
 		case AssetType::Shader: return ICON_FA_CODE;
 		default: return ICON_FA_FILE;
 		}

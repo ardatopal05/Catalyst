@@ -132,6 +132,10 @@
     <ClInclude Include="src\Events\KeyEvent.h" />
     <ClInclude Include="src\Events\MouseEvent.h" />
     <ClInclude Include="src\Math\MathInterop.h" />
+    <ClInclude Include="src\Animation\AnimationClipData.h" />
+    <ClInclude Include="src\Animation\AnimationSystem.h" />
+    <ClInclude Include="include\Catalyst\Scene\Animator.h" />
+    <ClInclude Include="include\Catalyst\Scene\SkinnedMeshRenderer.h" />
     <ClInclude Include="src\Audio\AudioClipData.h" />
     <ClInclude Include="src\Audio\AudioEngine.h" />
     <ClInclude Include="src\Audio\AudioSettings.h" />
@@ -444,6 +448,8 @@
     <ClCompile Include="src\Math\Color.cpp" />
     <ClCompile Include="src\Math\Matrix4.cpp" />
     <ClCompile Include="src\Math\Quaternion.cpp" />
+    <ClCompile Include="src\Animation\AnimationClipData.cpp" />
+    <ClCompile Include="src\Animation\AnimationSystem.cpp" />
     <ClCompile Include="src\Audio\AudioClipData.cpp" />
     <ClCompile Include="src\Audio\AudioEngine.cpp" />
     <ClCompile Include="src\Audio\AudioSettings.cpp" />

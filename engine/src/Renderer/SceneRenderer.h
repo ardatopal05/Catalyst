@@ -16,7 +16,10 @@ namespace Catalyst {
 	}
 	class AssetManager;
 	class Scene;
+	struct AABB;
 	struct GpuMesh;
+	struct MeshSkin;
+	struct SkinnedMeshRenderer;
 	struct Submesh;
 	struct RenderView;
 
@@ -29,7 +32,7 @@ namespace Catalyst {
 
 	// Son çizilen görünümün sayıları (debug paneli).
 	struct SceneRenderStats {
-		uint32_t renderers = 0;		// aktif MeshRenderer'lar
+		uint32_t renderers = 0;		// aktif MeshRenderer'lar ve SkinnedMeshRenderer'lar
 		uint32_t culled = 0;		// kameranın görüş hacminin dışında kalanlar
 		uint32_t loading = 0;		// mesh'i henüz yüklenmemiş olanlar
 		uint32_t drawCalls = 0;
@@ -54,6 +57,7 @@ namespace Catalyst {
 		static constexpr RHI::Format DepthFormat = RHI::Format::D32_Float;
 		static constexpr uint32_t MaxViewsPerFrame = 4;
 		static constexpr uint32_t MaxLocalLights = 16;	// nokta + spot (en yakınlar); Faz 10'da clustered forward
+		static constexpr uint32_t MaxJoints = 256;		// skin'li mesh başına eklem (Lit.hlsl'deki MaxJoints)
 
 		SceneRenderer(RHI::Device& device, AssetManager& assets);
 		~SceneRenderer();
@@ -105,6 +109,14 @@ namespace Catalyst {
 			const glm::mat4* world;
 			const glm::mat4* normalMatrix;
 			uint32_t entity;
+			RHI::ResourceSetHandle skin;	// skin'li çizimde eklem matrisleri (set 2); geçersizse normal mesh
+		};
+		// Bir SkinnedMeshRenderer'ın eklem matrisleri: frame yuvası başına bir uniform buffer (kullanılmayınca bırakılır).
+		struct SkinBuffers {
+			RHI::BufferHandle buffers[RHI::MaxFramesInFlight];
+			RHI::ResourceSetHandle sets[RHI::MaxFramesInFlight];
+			uint64_t uploadedFrame = UINT64_MAX;
+			uint64_t lastUsedFrame = 0;
 		};
 		struct CachedSet {
 			RHI::ResourceSetHandle set;
@@ -112,8 +124,14 @@ namespace Catalyst {
 		};
 
 		void createPipelines();
-		// Materyalin shader'ı + çift taraflılık + wireframe için pipeline (ilk istendiğinde kurulur).
-		RHI::PipelineHandle getMaterialPipeline(RHI::ShaderHandle shader, bool doubleSided, bool wireframe);
+		// Materyalin shader'ı + çift taraflılık + wireframe (+ skin) için pipeline (ilk istendiğinde kurulur).
+		RHI::PipelineHandle getMaterialPipeline(RHI::ShaderHandle shader, bool doubleSided, bool wireframe, bool skinned = false);
+		// Shader'ın skin'li varyantı (aynı dosya, VSSkinned giriş noktası). Dosyada yoksa varsayılan Lit'inki.
+		RHI::ShaderHandle getSkinnedShader(RHI::ShaderHandle shader);
+		// Skin'li mesh'in eklem matrislerini hesaplar (sınırlar için) ve frame'de bir kez yükler; eklem matrislerinin set'i.
+		RHI::ResourceSetHandle prepareSkin(Scene& scene, uint32_t entity, const SkinnedMeshRenderer& renderer, const MeshSkin& skin,
+			const glm::mat4& world, AABB& bounds, const AABB& meshBounds);
+		void releaseUnusedSkins();
 		RHI::PipelineHandle getCompositePipeline(RHI::Format format);
 		RHI::ResourceSetHandle getCompositeResourceSet(RHI::TextureHandle source);
 		void extractLights(Scene& scene, const RenderView& view, FrameUniforms& uniforms);
@@ -128,8 +146,13 @@ namespace Catalyst {
 		RHI::ShaderHandle m_debugShader, m_compositeShader;
 		std::unordered_map<uint64_t, RHI::PipelineHandle> m_materialPipelines;
 		RHI::PipelineHandle m_debugPipeline;
-		RHI::ShaderHandle m_entityIdShader;
+		RHI::ShaderHandle m_entityIdShader, m_entityIdSkinnedShader;
 		RHI::PipelineHandle m_entityIdPipelines[2];	// [0] arka yüzler kırpılır, [1] iki taraflı
+		RHI::PipelineHandle m_entityIdSkinnedPipelines[2];
+		std::unordered_map<uint64_t, RHI::ShaderHandle> m_skinnedShaders;	// materyal shader'ı -> skin'li varyantı
+		std::unordered_map<uint64_t, SkinBuffers> m_skins;					// (sahne, entity) -> eklem matrisleri
+		std::vector<glm::mat4> m_skinMatrices;
+		std::vector<glm::vec4> m_skinRows;
 		std::unordered_map<RHI::Format, RHI::PipelineHandle> m_compositePipelines;
 		RHI::SamplerHandle m_compositeSampler;
 

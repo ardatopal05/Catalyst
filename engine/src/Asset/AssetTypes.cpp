@@ -8,7 +8,7 @@
 using namespace Catalyst;
 
 namespace {
-	constexpr std::array<std::pair<AssetType, const char*>, 9> TypeNames = { {
+	constexpr std::array<std::pair<AssetType, const char*>, 10> TypeNames = { {
 		{ AssetType::None, "None" },
 		{ AssetType::Texture, "Texture" },
 		{ AssetType::Mesh, "Mesh" },
@@ -18,6 +18,7 @@ namespace {
 		{ AssetType::Scene, "Scene" },
 		{ AssetType::Prefab, "Prefab" },
 		{ AssetType::AudioClip, "AudioClip" },
+		{ AssetType::AnimationClip, "AnimationClip" },
 	} };
 }
 

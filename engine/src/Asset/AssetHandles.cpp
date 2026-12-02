@@ -1,5 +1,6 @@
 #include "Catalyst/Asset.h"
 #include "Asset/AssetManager.h"
+#include "Animation/AnimationClipData.h"
 #include "Audio/AudioClipData.h"
 #include "Core/Log/EngineLog.h"
 
@@ -83,6 +84,17 @@ uint32_t Texture::getHeight() const {
 Texture Texture::load(std::string_view path) { return Texture(findByPath(path, AssetType::Texture, "Texture::load")); }
 Texture Texture::white() { return Texture(BuiltinAssets::WhiteTexture); }
 Texture Texture::black() { return Texture(BuiltinAssets::BlackTexture); }
+
+// --- AnimationClip ---
+
+bool AnimationClip::isValid() const { return isOfType(m_id, AssetType::AnimationClip); }
+std::string AnimationClip::getName() const { return nameOf(m_id); }
+
+float AnimationClip::getLength() const {
+	AssetManager* assets = manager();
+	const std::shared_ptr<const AnimationClipData> data = assets && m_id.isValid() ? assets->getAnimationClip(m_id) : nullptr;
+	return data ? data->length : 0.0f;
+}
 
 // --- AudioClip ---
 

@@ -16,6 +16,7 @@
 #include <vector>
 
 namespace Catalyst {
+	struct AnimationClipData;
 	struct AudioClipData;
 	struct PrefabData;
 	class Scene;
@@ -27,12 +28,16 @@ namespace Catalyst {
 		uint32_t height = 0;
 	};
 
-	// Bir glTF modelinin sahneye eklenebilir hali: alt asset'lerin (mesh, materyal) kimlikleri + node ağacı.
+	// Bir glTF modelinin sahneye eklenebilir hali: alt asset'lerin (mesh, materyal, animasyon) kimlikleri + node ağacı.
 	struct ModelAsset {
 		std::string name;
 		std::vector<UUID> meshes;		// glTF mesh sırasıyla
 		std::vector<UUID> materials;	// glTF materyal sırasıyla
+		std::vector<UUID> animations;	// glTF animasyon sırasıyla (AnimationClip)
+		std::vector<std::vector<uint32_t>> meshMaterials;	// mesh başına, alt mesh'lerin materials'taki yuvaları
 		std::vector<ModelInstance> instances;
+		std::vector<ModelNode> nodes;
+		std::vector<ModelSkin> skins;
 		AABB bounds;
 	};
 
@@ -60,6 +65,10 @@ namespace Catalyst {
 		virtual const GpuMesh* getMesh(UUID id) = 0;
 		// Mesh'in fizik kopyası (MeshCollider). Yüklenmemişse yüklemeyi başlatır ve nullptr döner.
 		virtual std::shared_ptr<const CollisionMesh> getCollisionMesh(UUID id) = 0;
+		// Skin'li mesh'in eklem verisi (GPU olmadan da). Skin'siz mesh ya da yükleniyorsa nullptr.
+		virtual std::shared_ptr<const MeshSkin> getMeshSkin(UUID id) = 0;
+		// Animasyon klibinin verisi (modelin alt asset'i). Yüklenmemişse modelin yüklemesini başlatır ve nullptr döner.
+		virtual std::shared_ptr<const AnimationClipData> getAnimationClip(UUID id) = 0;
 		// Prefab'ın içeriği. Hemen yüklenir (küçük metin dosyası); okunamazsa nullptr. Dosya değişince yeni veri döner
 		// (eski veriyi tutan örnekler farkı ona göre bulur).
 		virtual std::shared_ptr<const PrefabData> getPrefab(UUID id) = 0;
@@ -105,7 +114,9 @@ namespace Catalyst {
 		static inline AssetManager* s_current = nullptr;
 	};
 
-	// Modeli sahneye ekler (model yüklenmemişse yüklenmesini bekler): model adında bir kök (parent verilirse onun çocuğu)
-	// ve her mesh örneği için MeshRenderer'lı bir çocuk. Model bulunamazsa geçersiz entity.
+	// Modeli sahneye ekler (model yüklenmemişse yüklenmesini bekler): model adında bir kök (parent verilirse onun çocuğu) ve
+	// altında glTF'in node ağacı (her node bir nesne, yerel dönüşümüyle). Mesh'li node'larda MeshRenderer, skin'li olanlarda
+	// kemikleri bağlanmış SkinnedMeshRenderer; animasyonu olan modelin kökünde bütün klipleriyle bir Animator. Model
+	// bulunamazsa geçersiz entity.
 	CATALYST_API Entity instantiateModel(AssetManager& assets, Scene& scene, UUID model, Entity parent = {});
 }

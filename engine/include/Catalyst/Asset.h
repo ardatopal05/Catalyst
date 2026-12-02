@@ -122,6 +122,25 @@ namespace Catalyst {
 		UUID m_id = UUID::invalid();
 	};
 
+	// Bir animasyon klibi: bir modelin içinden gelir (glTF animasyonları, model sahneye eklenince kökündeki Animator'a konur).
+	// Animator oynatır: animator->play(walk) ya da adıyla animator->play("Walk").
+	class CATALYST_API AnimationClip {
+	public:
+		AnimationClip() = default;
+		explicit AnimationClip(UUID id) : m_id(id) {}
+
+		bool isValid() const;
+		explicit operator bool() const { return isValid(); }
+		UUID getID() const { return m_id; }
+		std::string getName() const;
+		// Süre (saniye). Modeli yüklenmemişse yüklemeyi başlatır ve 0 döner.
+		float getLength() const;
+
+		bool operator==(const AnimationClip&) const = default;
+	private:
+		UUID m_id = UUID::invalid();
+	};
+
 	// Bir ses dosyası (.wav, .mp3, .ogg, .flac). AudioSource ile çalınır (Unity: AudioClip).
 	//
 	//   AudioClip coin;   // Inspector'dan atanır

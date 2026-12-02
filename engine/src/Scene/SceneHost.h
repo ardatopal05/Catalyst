@@ -60,7 +60,7 @@ namespace Catalyst {
 		static bool isRunning(const Scene& scene) { return scene.m_data->running; }
 
 		// Play: onStart'lar -> sabit adımlar (her birinde onFixedUpdate, fizik) -> fiziğin Transform'ları (yumuşatılmış)
-		// -> onUpdate'ler -> ertelenen silmeler -> transform'lar -> ses.
+		// -> onUpdate'ler -> ertelenen silmeler -> animasyonlar -> transform'lar -> ses.
 		static void updateRuntime(Scene& scene, Timestep ts);
 		// Editörde Simulate: yalnızca fizik (script'ler çalışmaz). Stop'ta stopRuntime.
 		static void updateSimulation(Scene& scene, Timestep ts);
