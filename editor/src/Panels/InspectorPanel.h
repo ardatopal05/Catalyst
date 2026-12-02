@@ -27,6 +27,8 @@ namespace Catalyst::Editor {
 			const Reflection::TypeInfo* type, const FieldContext& fields);
 		EditResult drawTransform(Entity entity, Transform& transform);
 		void drawAddComponent(EditorContext& context, Entity entity);
+		// Bileşenin alanlarının altında: durum ve uyarılar (AudioListener, oyun çalışırken AudioSource).
+		void drawComponentStatus(EditorContext& context, Entity entity, const ComponentRef& component);
 		void drawAsset(EditorContext& context, UUID id);
 
 		// Düzenleme başlayınca alınan anlık görüntü (bileşen anahtarı -> YAML); düzenleme bitince komut olur.

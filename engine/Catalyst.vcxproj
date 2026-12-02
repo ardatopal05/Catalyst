@@ -132,6 +132,14 @@
     <ClInclude Include="src\Events\KeyEvent.h" />
     <ClInclude Include="src\Events\MouseEvent.h" />
     <ClInclude Include="src\Math\MathInterop.h" />
+    <ClInclude Include="src\Audio\AudioClipData.h" />
+    <ClInclude Include="src\Audio\AudioEngine.h" />
+    <ClInclude Include="src\Audio\AudioSettings.h" />
+    <ClInclude Include="src\Audio\AudioVoice.h" />
+    <ClInclude Include="src\Audio\AudioWorld.h" />
+    <ClInclude Include="src\Audio\Miniaudio.h" />
+    <ClInclude Include="include\Catalyst\Audio.h" />
+    <ClInclude Include="include\Catalyst\Scene\AudioSource.h" />
     <ClInclude Include="src\Physics\PhysicsSettings.h" />
     <ClInclude Include="src\Physics\PhysicsWorld.h" />
     <ClInclude Include="src\Platform\ChildProcess.h" />
@@ -436,6 +444,16 @@
     <ClCompile Include="src\Math\Color.cpp" />
     <ClCompile Include="src\Math\Matrix4.cpp" />
     <ClCompile Include="src\Math\Quaternion.cpp" />
+    <ClCompile Include="src\Audio\AudioClipData.cpp" />
+    <ClCompile Include="src\Audio\AudioEngine.cpp" />
+    <ClCompile Include="src\Audio\AudioSettings.cpp" />
+    <ClCompile Include="src\Audio\AudioVoice.cpp" />
+    <ClCompile Include="src\Audio\AudioWorld.cpp" />
+    <ClCompile Include="src\Audio\MiniaudioImpl.cpp">
+      <!-- miniaudio ve stb_vorbis'in derlendiği dosya: üçüncü parti kod, bizim uyarı seviyemiz uygulanmaz. -->
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+    </ClCompile>
     <ClCompile Include="src\Physics\PhysicsSettings.cpp" />
     <ClCompile Include="src\Physics\PhysicsWorld.cpp" />
     <ClCompile Include="src\Platform\ChildProcess.cpp" />

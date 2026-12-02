@@ -58,6 +58,9 @@
     <Filter Include="Physics">
       <UniqueIdentifier>{20f6217a-e6bd-4f71-bce0-dff4532fd05b}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Audio">
+      <UniqueIdentifier>{32d3016c-15ea-455b-ae68-9e912ac8023f}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="main.cpp" />
@@ -186,6 +189,9 @@
     </ClCompile>
     <ClCompile Include="Physics\PhysicsTests.cpp">
       <Filter>Physics</Filter>
+    </ClCompile>
+    <ClCompile Include="Audio\AudioTests.cpp">
+      <Filter>Audio</Filter>
     </ClCompile>
     <ClCompile Include="Physics\PhysicsQueryTests.cpp">
       <Filter>Physics</Filter>

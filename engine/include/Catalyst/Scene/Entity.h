@@ -21,14 +21,15 @@ namespace Catalyst {
 
 		// Motorun yerleşik bileşenleri.
 		enum class ComponentId : uint32_t {
-			Transform, Camera, Light, MeshRenderer, RigidBody, BoxCollider, SphereCollider, CapsuleCollider, MeshCollider, Count
+			Transform, Camera, Light, MeshRenderer, RigidBody, BoxCollider, SphereCollider, CapsuleCollider, MeshCollider,
+			AudioSource, AudioListener, Count
 		};
 
 		// Her yerleşik bileşenin kendi başlığında özelleştirilir.
 		template<typename T>
 		struct ComponentIdOf {
 			static_assert(sizeof(T) == 0, "Bu tip bir bileşen değil: yerleşik bir bileşen (Transform, Camera, Light, MeshRenderer, RigidBody, "
-				"BoxCollider, SphereCollider, CapsuleCollider, MeshCollider) "
+				"BoxCollider, SphereCollider, CapsuleCollider, MeshCollider, AudioSource, AudioListener) "
 				"ya da Behaviour'dan türeyen bir sınıf olmalı.");
 		};
 	}

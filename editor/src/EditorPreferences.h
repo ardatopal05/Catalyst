@@ -20,6 +20,7 @@ namespace Catalyst::Editor {
 	struct EditorPreferences {
 		float uiScale = 1.0f;				// arayüz ölçeği (yazı tipi + boşluklar); editör yeniden açılınca uygulanır
 		bool clearConsoleOnPlay = true;
+		bool muteGameAudio = false;			// Oyun görünümündeki "sesi kapat"
 		// Script'lerin açıldığı program (Scripting/ExternalEditor: "VisualStudio", "VisualStudioCode", "System"). Boşsa
 		// kurulu olan ilki.
 		std::string externalEditor;

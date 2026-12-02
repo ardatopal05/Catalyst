@@ -3,6 +3,7 @@
 #include "Catalyst/Reflection.h"
 #include "Core/Log/EngineLog.h"
 #include "Core/Profiler.h"
+#include "Audio/AudioWorld.h"
 #include "Physics/PhysicsWorld.h"
 #include "Scene/ComponentRegistry.h"
 #include "Scene/Prefab.h"
@@ -445,7 +446,11 @@ void SceneHost::startRuntime(Scene& scene) {
 		data.physics = std::make_shared<PhysicsWorld>(scene);
 		data.physics->syncBodies();
 	}
+	// Ses dünyası da script'lerden önce (onCreate'te Audio:: çalışır); playOnStart onCreate'lerden sonra, onStart'lardan önce.
+	if (!data.audio)
+		data.audio = std::make_shared<AudioWorld>(scene);
 	const PhysicsWorld::CurrentScope physicsScope(data.physics.get());
+	const AudioWorld::CurrentScope audioScope(data.audio.get());
 	++data.deferDepth;
 	std::vector<entt::entity> entities(data.registry.view<ScriptComponent>().begin(), data.registry.view<ScriptComponent>().end());
 	for (const entt::entity entity : entities) {
@@ -463,6 +468,9 @@ void SceneHost::startRuntime(Scene& scene) {
 	--data.deferDepth;
 	if (data.deferDepth == 0)
 		processPending(data);
+	// playOnStart (Unity'deki Play On Awake gibi): onCreate'te değişen clip çalar, onStart'ta isPlaying() doğru.
+	updateWorldTransforms(data);
+	data.audio->update();
 }
 
 void SceneHost::stopRuntime(Scene& scene) {
@@ -472,6 +480,7 @@ void SceneHost::stopRuntime(Scene& scene) {
 	CATALYST_PROFILE_FUNCTION();
 	// onDestroy'larda da Physics:: sorguları çalışır (dünya en sonda yıkılır; kapsam yalnızca işaretçiyi geri koyar).
 	const PhysicsWorld::CurrentScope physicsScope(data.physics.get());
+	const AudioWorld::CurrentScope audioScope(data.audio.get());
 	++data.deferDepth;
 	std::vector<entt::entity> entities(data.registry.view<ScriptComponent>().begin(), data.registry.view<ScriptComponent>().end());
 	for (const entt::entity entity : entities) {
@@ -492,6 +501,7 @@ void SceneHost::stopRuntime(Scene& scene) {
 	if (data.deferDepth == 0)
 		processPending(data);
 	data.physics.reset();
+	data.audio.reset();	// sahnenin bütün sesleri durur
 }
 
 void SceneHost::updateRuntime(Scene& scene, Timestep ts) {
@@ -501,6 +511,7 @@ void SceneHost::updateRuntime(Scene& scene, Timestep ts) {
 		startRuntime(scene);
 	entt::registry& registry = data.registry;
 	const PhysicsWorld::CurrentScope physicsScope(data.physics.get());
+	const AudioWorld::CurrentScope audioScope(data.audio.get());
 
 	// Script'ler sırasında eklenen/silinen entity'ler bu listeyi bozmasın: önce bir kopya.
 	std::vector<entt::entity> entities(registry.view<ScriptComponent>().begin(), registry.view<ScriptComponent>().end());
@@ -542,6 +553,9 @@ void SceneHost::updateRuntime(Scene& scene, Timestep ts) {
 	--data.deferDepth;
 	processPending(data);
 	updateWorldTransforms(data);
+	// Ses en sonda: bu frame'in istekleri (play, playOneShot) ve güncel konumlar.
+	if (data.audio)
+		data.audio->update();
 }
 
 void SceneHost::updateSimulation(Scene& scene, Timestep ts) {
@@ -557,6 +571,10 @@ void SceneHost::updateSimulation(Scene& scene, Timestep ts) {
 
 PhysicsWorld* SceneHost::getPhysics(Scene& scene) {
 	return scene.m_data->physics.get();
+}
+
+AudioWorld* SceneHost::getAudio(Scene& scene) {
+	return scene.m_data->audio.get();
 }
 
 void SceneHost::stepPhysics(Scene& scene, Timestep ts, const std::vector<entt::entity>& scripted) {

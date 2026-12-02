@@ -217,6 +217,8 @@ void AssetRegistry::remove(UUID id) {
 //   texture:
 //     sRGB: true
 //     generateMips: true
+//   audio:                  (ses dosyalarında)
+//     loadType: Auto
 //   subAssets:
 //     - { id: "...", type: Mesh, name: Lantern, index: 0 }
 
@@ -239,6 +241,12 @@ bool AssetRegistry::readMeta(const std::filesystem::path& metaPath, AssetMetadat
 	if (const YAML::Node texture = (*root)["texture"]; texture && texture.IsMap()) {
 		Yaml::readKey(texture, "sRGB", metadata.texture.sRGB);
 		Yaml::readKey(texture, "generateMips", metadata.texture.generateMips);
+	}
+	if (const YAML::Node audio = (*root)["audio"]; audio && audio.IsMap()) {
+		std::string loadType;
+		if (Yaml::readKey(audio, "loadType", loadType))
+			metadata.audio.loadType = loadType == "Decompressed" ? AudioLoadType::Decompressed : loadType == "Compressed" ? AudioLoadType::Compressed
+				: AudioLoadType::Auto;
 	}
 	if (const YAML::Node subAssets = (*root)["subAssets"]; subAssets && subAssets.IsSequence()) {
 		for (const YAML::Node& node : subAssets) {
@@ -271,6 +279,13 @@ bool AssetRegistry::writeMeta(const AssetMetadata& metadata) const {
 		out << YAML::Key << "texture" << YAML::Value << YAML::BeginMap;
 		out << YAML::Key << "sRGB" << YAML::Value << metadata.texture.sRGB;
 		out << YAML::Key << "generateMips" << YAML::Value << metadata.texture.generateMips;
+		out << YAML::EndMap;
+	}
+	if (metadata.type == AssetType::AudioClip) {
+		const AudioLoadType loadType = metadata.audio.loadType;
+		out << YAML::Key << "audio" << YAML::Value << YAML::BeginMap;
+		out << YAML::Key << "loadType" << YAML::Value
+			<< (loadType == AudioLoadType::Decompressed ? "Decompressed" : loadType == AudioLoadType::Compressed ? "Compressed" : "Auto");
 		out << YAML::EndMap;
 	}
 	if (!metadata.subAssets.empty()) {

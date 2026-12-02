@@ -47,6 +47,7 @@ namespace {
 		case FieldKind::Mesh: return static_cast<const Mesh*>(value)->getID();
 		case FieldKind::Material: return static_cast<const Material*>(value)->getID();
 		case FieldKind::Prefab: return static_cast<const Prefab*>(value)->getID();
+		case FieldKind::AudioClip: return static_cast<const AudioClip*>(value)->getID();
 		default: return UUID::invalid();
 		}
 	}
@@ -106,7 +107,8 @@ namespace {
 		case FieldKind::Texture:
 		case FieldKind::Mesh:
 		case FieldKind::Material:
-		case FieldKind::Prefab: {
+		case FieldKind::Prefab:
+		case FieldKind::AudioClip: {
 			const UUID id = assetID(kind, value);
 			if (id.isValid())
 				Yaml::write(out, id);
@@ -169,7 +171,8 @@ namespace {
 		case FieldKind::Texture:
 		case FieldKind::Mesh:
 		case FieldKind::Material:
-		case FieldKind::Prefab: {
+		case FieldKind::Prefab:
+		case FieldKind::AudioClip: {
 			UUID id = UUID::invalid();
 			if (!isNull(node))
 				Yaml::read(node, id);
@@ -179,6 +182,8 @@ namespace {
 				*static_cast<Mesh*>(value) = Mesh(id);
 			else if (kind == FieldKind::Prefab)
 				*static_cast<Prefab*>(value) = Prefab(id);
+			else if (kind == FieldKind::AudioClip)
+				*static_cast<AudioClip*>(value) = AudioClip(id);
 			else
 				*static_cast<Material*>(value) = Material(id);
 			break;

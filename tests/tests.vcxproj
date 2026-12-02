@@ -89,6 +89,7 @@
     <ClCompile Include="Events\EventTests.cpp" />
     <ClCompile Include="Math\MathTypesTests.cpp" />
     <ClCompile Include="Math\TransformTests.cpp" />
+    <ClCompile Include="Audio\AudioTests.cpp" />
     <ClCompile Include="Physics\PhysicsQueryTests.cpp" />
     <ClCompile Include="Physics\PhysicsTests.cpp" />
     <ClCompile Include="Reflection\ReflectionTests.cpp" />

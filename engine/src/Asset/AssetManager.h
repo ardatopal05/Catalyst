@@ -16,6 +16,7 @@
 #include <vector>
 
 namespace Catalyst {
+	struct AudioClipData;
 	struct PrefabData;
 	class Scene;
 	struct Image;
@@ -62,6 +63,9 @@ namespace Catalyst {
 		// Prefab'ın içeriği. Hemen yüklenir (küçük metin dosyası); okunamazsa nullptr. Dosya değişince yeni veri döner
 		// (eski veriyi tutan örnekler farkı ona göre bulur).
 		virtual std::shared_ptr<const PrefabData> getPrefab(UUID id) = 0;
+		// Ses dosyasının verisi (çözülmüş ya da sıkıştırılmış). Yüklenmemişse yüklemeyi başlatır (işçi thread'de) ve nullptr
+		// döner. Dosya değişince yeni veri döner; eskisini çalan sesler onu tutar.
+		virtual std::shared_ptr<const AudioClipData> getAudioClip(UUID id) = 0;
 		virtual const GpuMaterial* getMaterial(UUID id) = 0;
 		virtual const ModelAsset* getModel(UUID id) = 0;
 		virtual RHI::ShaderHandle getShader(UUID id) = 0;
@@ -80,6 +84,8 @@ namespace Catalyst {
 		virtual UUID createMaterial(const MaterialDefinition& definition, std::string_view name) = 0;
 		// Dosyasız prefab (testler, kodda oluşturulan içerik); metin .cprefab biçiminde.
 		virtual UUID createPrefab(std::string_view text, std::string_view name) = 0;
+		// Dosyasız ses (testler, kodda üretilen ses).
+		virtual UUID createAudioClip(std::shared_ptr<const AudioClipData> data, std::string_view name) = 0;
 
 		// Ana thread, her frame: biten yüklemeleri GPU'ya çıkarır, bağımlıları (materyaller) günceller.
 		virtual void update() = 0;

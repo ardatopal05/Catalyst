@@ -25,6 +25,7 @@ namespace {
 		case Actions::CreateKind::PointLight: return "Point Light";
 		case Actions::CreateKind::SpotLight: return "Spot Light";
 		case Actions::CreateKind::Camera: return "Kamera";
+		case Actions::CreateKind::AudioSource: return "Ses Kaynağı";
 		}
 		return "Entity";
 	}
@@ -83,19 +84,37 @@ Entity Actions::createEntity(EditorContext& context, CreateKind kind, Entity par
 		entity.addComponent<Camera>();
 		entity.getTransform().position = { 0.0f, 1.0f, 10.0f };
 		break;
+	case CreateKind::AudioSource:
+		entity = scene.createEntity(createName(kind), parent);
+		entity.addComponent<AudioSource>();
+		break;
 	}
 	if (entity) {
 		if (kind != CreateKind::Empty && kind != CreateKind::DirectionalLight && kind != CreateKind::PointLight && kind != CreateKind::SpotLight
-			&& kind != CreateKind::Camera)
+			&& kind != CreateKind::Camera && kind != CreateKind::AudioSource)
 			entity.setName(createName(kind));
 		context.execute(EntityPresenceCommand::created(std::string("Oluştur: ") + createName(kind), { entity }));
 	}
 	return entity;
 }
 
+Entity Actions::createAudioSource(EditorContext& context, UUID clip, Entity parent) {
+	const AssetMetadata* metadata = context.assets ? context.assets->getMetadata(clip) : nullptr;
+	if (!context.isEditing() || !metadata || metadata->type != AssetType::AudioClip)
+		return {};
+	std::string name = metadata->name;
+	if (const size_t dot = name.rfind('.'); dot != std::string::npos && dot > 0)
+		name.resize(dot);
+	const Entity entity = context.editScene->createEntity(name, parent);
+	entity.addComponent<AudioSource>().clip = AudioClip(clip);
+	context.execute(EntityPresenceCommand::created("Ses ekle: " + name, { entity }));
+	return entity;
+}
+
 void Actions::populateDefaultScene(Scene& scene) {
 	const Entity camera = scene.createEntity("Ana Kamera");
 	camera.addComponent<Camera>().primary = true;
+	camera.addComponent<AudioListener>();
 	camera.getTransform().position = { 0.0f, 1.5f, 8.0f };
 	camera.getTransform().rotation = Quaternion::euler(-8.0f, 0.0f, 0.0f);
 	const Entity sun = scene.createEntity("Güneş");
@@ -125,6 +144,8 @@ void Actions::drawCreateMenuItems(EditorContext& context, Entity parent) {
 	}
 	if (ImGui::MenuItem(ICON_FA_VIDEO "  Kamera", nullptr, false, enabled))
 		createEntity(context, CreateKind::Camera, parent);
+	if (ImGui::MenuItem(ICON_FA_VOLUME_HIGH "  Ses Kaynağı", nullptr, false, enabled))
+		createEntity(context, CreateKind::AudioSource, parent);
 }
 
 void Actions::deleteSelection(EditorContext& context) {

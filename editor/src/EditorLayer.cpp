@@ -1,4 +1,6 @@
 #include "EditorLayer.h"
+#include "Audio/AudioEngine.h"
+#include "Audio/AudioSettings.h"
 #include "Core/FileSystem/PathText.h"
 #include "EditorActions.h"
 #include "Scene/Prefab.h"
@@ -44,6 +46,7 @@ void EditorLayer::onAttach() {
 	m_preferences.addRecent(m_context.project);
 	m_preferences.save();
 	m_console.clearOnPlay = m_preferences.clearConsoleOnPlay;
+	AudioEngine::setMuted(m_preferences.muteGameAudio);
 	Gui::loadFonts(m_resources, m_preferences.uiScale);
 	Gui::applyTheme(m_preferences.uiScale);
 	ImGui::GetIO().ConfigWindowsMoveFromTitleBarOnly = true;
@@ -94,7 +97,8 @@ void EditorLayer::onAttach() {
 			: argument == "--self-test=criteria" ? EditorSelfTest::Mode::Criteria
 			: argument == "--self-test=input" ? EditorSelfTest::Mode::Input
 			: argument == "--self-test=physics" ? EditorSelfTest::Mode::Physics
-			: argument == "--self-test=prefab" ? EditorSelfTest::Mode::Prefab : EditorSelfTest::Mode::Basic;
+			: argument == "--self-test=prefab" ? EditorSelfTest::Mode::Prefab
+			: argument == "--self-test=audio" ? EditorSelfTest::Mode::Audio : EditorSelfTest::Mode::Basic;
 		EditorSelfTest::Hooks hooks;
 		hooks.save = [this] { return saveScene(); };
 		hooks.play = [this] { play(); };
@@ -349,6 +353,10 @@ void EditorLayer::play() {
 	}
 	if (m_console.clearOnPlay)
 		m_console.clear();
+	// Ses: önizleme susar, gruplar projenin ayarlarıyla başlar (oyun Audio::setVolume ile değiştirir).
+	AudioEngine::stopPreview();
+	AudioEngine::applySettings(AudioSettings::getProject());
+	AudioEngine::setGamePaused(false);
 	// Play: düzenlenen sahnenin kopyası çalışır; Stop'ta kopya atılır (Unity'deki gibi).
 	m_context.runtimeScene = SceneHost::copy(*m_context.editScene);
 	m_context.playState = PlayState::Play;
@@ -372,6 +380,7 @@ void EditorLayer::stop() {
 	m_context.runtimeScene.reset();
 	m_context.playState = PlayState::Edit;
 	m_context.stepRequested = false;
+	AudioEngine::setGamePaused(false);
 }
 
 void EditorLayer::togglePause() {
@@ -399,6 +408,12 @@ void EditorLayer::onUpdate(Timestep ts) {
 	for (ScriptingSystem::Notification& notification : m_scripting->takeNotifications())
 		notify(notification.kind, std::move(notification.text));
 	updatePlayRequest();
+	// Duraklatılınca oyunun sesleri olduğu yerde bekler; "sesi kapat" tercihi kalıcı.
+	AudioEngine::setGamePaused(m_context.playState == PlayState::Paused);
+	if (AudioEngine::isMuted() != m_preferences.muteGameAudio) {
+		m_preferences.muteGameAudio = AudioEngine::isMuted();
+		m_preferences.save();
+	}
 	if (m_context.runtimeScene) {
 		if (m_context.playState == PlayState::Play) {
 			SceneHost::updateRuntime(*m_context.runtimeScene, ts);

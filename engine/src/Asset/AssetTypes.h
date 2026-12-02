@@ -8,7 +8,7 @@
 #include <vector>
 
 namespace Catalyst {
-	enum class AssetType : uint8_t { None, Texture, Mesh, Material, Shader, Model, Scene, Prefab };
+	enum class AssetType : uint8_t { None, Texture, Mesh, Material, Shader, Model, Scene, Prefab, AudioClip };
 
 	CATALYST_API const char* assetTypeName(AssetType type);
 	CATALYST_API AssetType assetTypeFromString(std::string_view text);
@@ -19,6 +19,17 @@ namespace Catalyst {
 	struct TextureImportSettings {
 		bool sRGB = true;			// renk texture'ı; normal map / maske / veri için false (roadmap 3.3)
 		bool generateMips = true;
+	};
+
+	// Ses dosyasının bellekte nasıl tutulduğu (Unity'deki Load Type).
+	enum class AudioLoadType : uint8_t {
+		Auto,			// kısa sesler (10 saniyeye kadar) açılmış, uzunlar sıkıştırılmış
+		Decompressed,	// yüklenirken açılır: çalması en ucuz, bellekte büyük (efektler)
+		Compressed,		// dosya olduğu gibi tutulur, çalarken açılır: bellekte küçük (müzik)
+	};
+
+	struct AudioImportSettings {
+		AudioLoadType loadType = AudioLoadType::Auto;
 	};
 
 	// Bir modelin içindeki asset (mesh, materyal, texture). Kimliği modelin .meta'sında saklanır: model yeniden
@@ -42,6 +53,7 @@ namespace Catalyst {
 		bool memoryOnly = false;	// kodda oluşturuldu, dosyası yok
 		bool missing = false;		// dosyası silindi / taşındı (kimliği hâlâ biliniyor)
 		TextureImportSettings texture;
+		AudioImportSettings audio;
 		std::vector<SubAssetInfo> subAssets;	// Model
 
 		bool hasFile() const { return !path.empty() && !builtin && !memoryOnly; }

@@ -4,6 +4,8 @@
 #include "Core/Input/InputActions.h"
 #include "Core/Input/InputNames.h"
 #include "Core/Input/InputState.h"
+#include "Audio/AudioEngine.h"
+#include "Audio/AudioSettings.h"
 #include "Physics/PhysicsSettings.h"
 #include "Scripting/ExternalEditor.h"
 #include "UI/EditorUI.h"
@@ -49,6 +51,10 @@ void ProjectSettingsWindow::onImGuiRender(EditorContext& context) {
 		}
 		if (ImGui::BeginTabItem(ICON_FA_LAYER_GROUP "  Katmanlar", nullptr, m_selectTab == "Katmanlar" ? ImGuiTabItemFlags_SetSelected : 0)) {
 			drawLayers(context);
+			ImGui::EndTabItem();
+		}
+		if (ImGui::BeginTabItem(ICON_FA_VOLUME_HIGH "  Ses", nullptr, m_selectTab == "Ses" ? ImGuiTabItemFlags_SetSelected : 0)) {
+			drawAudio(context);
 			ImGui::EndTabItem();
 		}
 		m_selectTab.clear();
@@ -405,6 +411,36 @@ void ProjectSettingsWindow::drawPhysics(EditorContext& context) {
 		std::string error;
 		if (!PhysicsSettings::save(context.project.getRoot() / PhysicsSettings::SettingsFile, &error))
 			CATALYST_ERROR("Fizik ayarları kaydedilemedi: {0}", error);
+	}
+}
+
+void ProjectSettingsWindow::drawAudio(EditorContext& context) {
+	// Grupların başlangıç seviyeleri: hemen kaydedilir; oyun her başladığında bunlarla başlar.
+	AudioSettings settings = AudioSettings::getProject();
+	bool changed = false;
+	ImGui::TextDisabled("Ses gruplarının başlangıç seviyeleri. Oyun kodundan: Audio::setVolume(AudioGroup::Music, 0.5f)");
+	if (Gui::beginProperties("##audio")) {
+		constexpr ImGuiSliderFlags Flags = ImGuiSliderFlags_AlwaysClamp;
+		Gui::property("Ana ses", "Oyunun bütün sesleri (Master).");
+		changed |= ImGui::SliderFloat("##master", &settings.masterVolume, 0.0f, 1.0f, "%.2f", Flags);
+		Gui::property("Müzik", "Grubu Music olan ses kaynakları.");
+		changed |= ImGui::SliderFloat("##music", &settings.musicVolume, 0.0f, 1.0f, "%.2f", Flags);
+		Gui::property("Efektler", "Grubu Effects olan ses kaynakları (varsayılan grup) ve Audio::playClipAtPoint.");
+		changed |= ImGui::SliderFloat("##effects", &settings.effectsVolume, 0.0f, 1.0f, "%.2f", Flags);
+		Gui::endProperties();
+	}
+	ImGui::Spacing();
+	if (AudioEngine::hasDevice())
+		ImGui::TextDisabled(ICON_FA_VOLUME_HIGH "  Ses çıkışı: %u Hz, %u kanal", AudioEngine::getSampleRate(), AudioEngine::getChannels());
+	else
+		Gui::hint(ICON_FA_VOLUME_XMARK "  Ses kartı açılamadı: oyun sessiz çalışır.");
+	if (changed) {
+		AudioSettings::setProject(settings);
+		if (context.isEditing())
+			AudioEngine::applySettings(settings);
+		std::string error;
+		if (!AudioSettings::save(context.project.getRoot() / AudioSettings::SettingsFile, &error))
+			CATALYST_ERROR("Ses ayarları kaydedilemedi: {0}", error);
 	}
 }
 

@@ -44,6 +44,7 @@ namespace Catalyst {
 		const GpuMesh* getMesh(UUID id) override;
 		std::shared_ptr<const CollisionMesh> getCollisionMesh(UUID id) override;
 		std::shared_ptr<const PrefabData> getPrefab(UUID id) override;
+		std::shared_ptr<const AudioClipData> getAudioClip(UUID id) override;
 		const GpuMaterial* getMaterial(UUID id) override;
 		const ModelAsset* getModel(UUID id) override;
 		RHI::ShaderHandle getShader(UUID id) override;
@@ -58,6 +59,7 @@ namespace Catalyst {
 		UUID createMesh(const MeshData& data, std::string_view name) override;
 		UUID createMaterial(const MaterialDefinition& definition, std::string_view name) override;
 		UUID createPrefab(std::string_view text, std::string_view name) override;
+		UUID createAudioClip(std::shared_ptr<const AudioClipData> data, std::string_view name) override;
 
 		void update() override;
 		void waitForLoads() override;
@@ -85,6 +87,7 @@ namespace Catalyst {
 			RHI::ShaderHandle shader;
 			std::unique_ptr<ModelAsset> model;
 			std::shared_ptr<const PrefabData> prefab;
+			std::shared_ptr<const AudioClipData> audio;
 		};
 
 		// İşçi thread'den ana thread'e: çözülmüş veri, GPU'ya yüklenmeyi bekliyor.
@@ -94,6 +97,7 @@ namespace Catalyst {
 			AssetType type = AssetType::None;
 			std::optional<Image> image;
 			std::optional<ModelData> model;
+			std::shared_ptr<const AudioClipData> audio;
 			std::string error;
 		};
 
@@ -106,6 +110,7 @@ namespace Catalyst {
 		void startFileLoad(UUID id, const AssetMetadata& metadata);
 		void finishTexture(LoadResult& result);
 		void finishModel(LoadResult& result);
+		void finishAudio(LoadResult& result);
 		bool loadMaterialFile(UUID id);
 		// Prefab dosyasını okur; onu içeren (yüklü) prefab'lar da yeniden yüklenir.
 		std::shared_ptr<const PrefabData> loadPrefabFile(UUID id);

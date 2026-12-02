@@ -1,6 +1,7 @@
 #include "Panels/ViewportPanels.h"
 #include "EditorActions.h"
 #include "EditorContext.h"
+#include "Audio/AudioEngine.h"
 #include "Core/Input/GameInput.h"
 #include "UI/EditorUI.h"
 #include "UI/ImGuiTextures.h"
@@ -386,6 +387,12 @@ void SceneViewPanel::addSceneGizmos(EditorContext& context) {
 				DebugDraw::circle(position + direction * range, direction, radius, { color.r, color.g, color.b, 0.6f });
 			}
 		}
+		// 3D ses kaynağı: tam sesin bittiği (minDistance) ve azalmanın bittiği (maxDistance) mesafeler.
+		if (const AudioSource* source = entity.getComponent<AudioSource>(); source && source->spatial) {
+			const float minimum = std::max(source->minDistance, 0.01f);
+			DebugDraw::sphere(position, minimum, { 0.45f, 0.75f, 1.0f, 0.9f });
+			DebugDraw::sphere(position, std::max(source->maxDistance, minimum), { 0.45f, 0.75f, 1.0f, 0.35f });
+		}
 		if (const Camera* camera = entity.getComponent<Camera>()) {
 			Camera preview = *camera;
 			preview.farClip = std::min(preview.farClip, 5.0f);
@@ -647,6 +654,13 @@ Entity SceneViewPanel::dropAsset(EditorContext& context, UUID asset, const ImVec
 				created = Actions::instantiatePrefab(context, metadata->id, {}, &position);
 				break;
 			}
+			case AssetType::AudioClip: {
+				// Unity'deki gibi: sesi çalan bir nesne.
+				created = Actions::createAudioSource(context, metadata->id);
+				if (created)
+					created.getTransform().position = groundPoint(pixel);
+				break;
+			}
 			default:
 				break;
 			}
@@ -673,7 +687,7 @@ void SceneViewPanel::drawToolbar(EditorContext& context) {
 	if (Gui::toggleButton(ICON_FA_BORDER_ALL, m_showGrid, "Izgara"))
 		m_showGrid = !m_showGrid;
 	ImGui::SameLine();
-	if (Gui::toggleButton(ICON_FA_LIGHTBULB, m_showIcons, "Işık ve kamera ikonları"))
+	if (Gui::toggleButton(ICON_FA_LIGHTBULB, m_showIcons, "Işık, kamera ve ses kaynağı ikonları"))
 		m_showIcons = !m_showIcons;
 	ImGui::SameLine();
 	ImGui::SetNextItemWidth(110.0f);
@@ -719,6 +733,10 @@ void SceneViewPanel::drawOverlay(EditorContext& context, const ImVec2& imageMin,
 	}
 	for (const Entity entity : context.getActiveScene().findEntitiesWith<Camera>())
 		drawIcon(entity, ICON_FA_VIDEO, IM_COL32(230, 230, 235, 255));
+	for (const Entity entity : context.getActiveScene().findEntitiesWith<AudioSource>()) {
+		if (!entity.hasComponent<Light>() && !entity.hasComponent<Camera>())
+			drawIcon(entity, ICON_FA_VOLUME_HIGH, IM_COL32(120, 190, 255, 255));
+	}
 	if (clicked) {
 		m_iconClicked = true;
 		if (ImGui::GetIO().KeyCtrl)
@@ -812,6 +830,10 @@ void GameViewPanel::onImGuiRender(EditorContext& context) {
 	static const float ratios[] = { 0.0f, 16.0f / 9.0f, 16.0f / 10.0f, 4.0f / 3.0f, 1.0f };
 	ImGui::SetNextItemWidth(110.0f);
 	ImGui::Combo("##aspect", &m_aspect, aspects, IM_ARRAYSIZE(aspects));
+	ImGui::SameLine();
+	const bool muted = AudioEngine::isMuted();
+	if (Gui::toggleButton(muted ? ICON_FA_VOLUME_XMARK : ICON_FA_VOLUME_HIGH, muted, muted ? "Oyunun sesi kapalı (açmak için tıklayın)" : "Oyunun sesini kapat"))
+		AudioEngine::setMuted(!muted);
 	ImGui::SameLine();
 	ImGui::TextDisabled("%s", context.playState == PlayState::Simulate ? ICON_FA_FLASK "  Simulate: yalnızca fizik, script'ler çalışmıyor"
 		: context.isPlaying() ? ICON_FA_PLAY "  oyun çalışıyor" : "oyun duruyor: Play ile başlar");

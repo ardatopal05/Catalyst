@@ -36,7 +36,9 @@ namespace Catalyst::Editor {
 		//   düşüp oturur; düzenlenen sahne değişmez.
 		// prefab: şablondan yeni projede: küp + ışıklı çocuğundan prefab, ikinci örnek ve override, prefab modunda değişiklik
 		//   ve kaydetme (örnekler güncellenir, override kalır), Apply, Revert (undo/redo), Unpack, kaydedilen sahne.
-		enum class Mode : uint8_t { Basic, Workflow, Reopen, Scripting, Ide, Criteria, Input, Physics, Prefab };
+		// audio: şablondan yeni projede: WAV dosyası asset olur ve yüklenir, önizleme, sesten nesne (undo), menüden ses kaynağı,
+		//   AudioClip alanlı ve ses API'sini kullanan script, Play'de çalar ve ilerler, duraklatma, sessize alma, kaydedilen sahne.
+		enum class Mode : uint8_t { Basic, Workflow, Reopen, Scripting, Ide, Criteria, Input, Physics, Prefab, Audio };
 		struct Hooks {
 			std::function<bool()> save;
 			std::function<void()> play, stop, simulate;
@@ -48,7 +50,8 @@ namespace Catalyst::Editor {
 		EditorSelfTest(EditorContext& context, SceneViewPanel& sceneView, ContentBrowserPanel& contentBrowser, Mode mode, Hooks hooks)
 			: m_context(context), m_sceneView(sceneView), m_contentBrowser(contentBrowser), m_hooks(std::move(hooks)),
 			m_step(mode == Mode::Workflow ? 200 : mode == Mode::Reopen ? 300 : mode == Mode::Scripting ? 400 : mode == Mode::Ide ? 500
-				: mode == Mode::Criteria ? 600 : mode == Mode::Input ? 700 : mode == Mode::Physics ? 800 : mode == Mode::Prefab ? 900 : 0) {}
+				: mode == Mode::Criteria ? 600 : mode == Mode::Input ? 700 : mode == Mode::Physics ? 800 : mode == Mode::Prefab ? 900
+				: mode == Mode::Audio ? 1000 : 0) {}
 		// Her frame, sahne çizilmeden önce.
 		void update();
 		bool isFinished() const { return m_finished; }
@@ -74,6 +77,8 @@ namespace Catalyst::Editor {
 		std::vector<UUID> m_thumbnailAssets;
 		int m_stepFrames = 0;
 		UUID m_prefab = UUID::invalid(), m_second = UUID::invalid();
+		UUID m_clip = UUID::invalid();
+		bool m_mutedBefore = false;
 		std::string m_prefabName;
 		int m_step = 0;
 		UUID m_root = UUID::invalid();

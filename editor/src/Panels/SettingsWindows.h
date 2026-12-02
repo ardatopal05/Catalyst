@@ -22,6 +22,7 @@ namespace Catalyst::Editor {
 		void drawInput(EditorContext& context);
 		void drawPhysics(EditorContext& context);
 		void drawLayers(EditorContext& context);
+		void drawAudio(EditorContext& context);
 		// Bir tuş seçici: tıklanınca sıradaki tuşa basışı yakalar (Escape iptal). binding/slot: seçili action'daki yeri.
 		bool keyPicker(const char* id, KeyCode& key, size_t binding, size_t slot, float width = 96.0f);
 

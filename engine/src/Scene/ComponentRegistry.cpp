@@ -48,6 +48,8 @@ namespace {
 			result[static_cast<size_t>(Detail::ComponentId::SphereCollider)] = makeType<SphereCollider>("SphereCollider", "Fizik");
 			result[static_cast<size_t>(Detail::ComponentId::CapsuleCollider)] = makeType<CapsuleCollider>("CapsuleCollider", "Fizik");
 			result[static_cast<size_t>(Detail::ComponentId::MeshCollider)] = makeType<MeshCollider>("MeshCollider", "Fizik");
+			result[static_cast<size_t>(Detail::ComponentId::AudioSource)] = makeType<AudioSource>("AudioSource", "Ses");
+			result[static_cast<size_t>(Detail::ComponentId::AudioListener)] = makeType<AudioListener>("AudioListener", "Ses");
 			return result;
 		}();
 		return types;

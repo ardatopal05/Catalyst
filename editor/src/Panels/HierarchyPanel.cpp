@@ -23,6 +23,8 @@ namespace {
 			return light->type == LightType::Directional ? ICON_FA_SUN : ICON_FA_LIGHTBULB;
 		if (entity.hasComponent<MeshRenderer>())
 			return ICON_FA_CUBE;
+		if (entity.hasComponent<AudioSource>())
+			return ICON_FA_VOLUME_HIGH;
 		return entity.getChildCount() > 0 ? ICON_FA_LAYER_GROUP : ICON_FA_CIRCLE_DOT;
 	}
 
@@ -133,6 +135,9 @@ void HierarchyPanel::onImGuiRender(EditorContext& context) {
 				else if (metadata->type == AssetType::Mesh) {
 					created = context.editScene->createEntity(metadata->name);
 					created.addComponent<MeshRenderer>().mesh = Mesh(metadata->id);
+				}
+				else if (metadata->type == AssetType::AudioClip) {
+					Actions::createAudioSource(context, metadata->id);	// komutu kendisi
 				}
 				if (created)
 					context.execute(EntityPresenceCommand::created("Ekle: " + metadata->name, { created }));

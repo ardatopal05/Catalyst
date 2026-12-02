@@ -54,6 +54,7 @@ namespace {
 		case AssetType::Model: return ICON_FA_CUBES;
 		case AssetType::Scene: return ICON_FA_MOUNTAIN_SUN;
 		case AssetType::Prefab: return ICON_FA_CUBE;
+		case AssetType::AudioClip: return ICON_FA_FILE_AUDIO;
 		case AssetType::Shader: return ICON_FA_CODE;
 		default: return ICON_FA_FILE;
 		}

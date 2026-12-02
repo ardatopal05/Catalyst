@@ -1,5 +1,6 @@
 #include "Catalyst/Asset.h"
 #include "Asset/AssetManager.h"
+#include "Audio/AudioClipData.h"
 #include "Core/Log/EngineLog.h"
 
 using namespace Catalyst;
@@ -82,6 +83,18 @@ uint32_t Texture::getHeight() const {
 Texture Texture::load(std::string_view path) { return Texture(findByPath(path, AssetType::Texture, "Texture::load")); }
 Texture Texture::white() { return Texture(BuiltinAssets::WhiteTexture); }
 Texture Texture::black() { return Texture(BuiltinAssets::BlackTexture); }
+
+// --- AudioClip ---
+
+bool AudioClip::isValid() const { return isOfType(m_id, AssetType::AudioClip); }
+std::string AudioClip::getName() const { return nameOf(m_id); }
+AudioClip AudioClip::load(std::string_view path) { return AudioClip(findByPath(path, AssetType::AudioClip, "AudioClip::load")); }
+
+float AudioClip::getLength() const {
+	AssetManager* assets = manager();
+	const std::shared_ptr<const AudioClipData> data = assets && m_id.isValid() ? assets->getAudioClip(m_id) : nullptr;
+	return data ? data->getLength() : 0.0f;
+}
 
 // --- Prefab ---
 

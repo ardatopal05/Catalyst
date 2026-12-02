@@ -121,4 +121,29 @@ namespace Catalyst {
 	private:
 		UUID m_id = UUID::invalid();
 	};
+
+	// Bir ses dosyası (.wav, .mp3, .ogg, .flac). AudioSource ile çalınır (Unity: AudioClip).
+	//
+	//   AudioClip coin;   // Inspector'dan atanır
+	//   ...
+	//   getComponent<AudioSource>()->playOneShot(coin);
+	class CATALYST_API AudioClip {
+	public:
+		AudioClip() = default;
+		explicit AudioClip(UUID id) : m_id(id) {}
+
+		bool isValid() const;
+		explicit operator bool() const { return isValid(); }
+		UUID getID() const { return m_id; }
+		std::string getName() const;
+		// Süre (saniye). Yüklenmemişse yüklemeyi başlatır ve 0 döner.
+		float getLength() const;
+
+		// Asset klasörüne göre yol: AudioClip::load("sounds/Coin.wav"). Bulunamazsa geçersiz AudioClip.
+		static AudioClip load(std::string_view path);
+
+		bool operator==(const AudioClip&) const = default;
+	private:
+		UUID m_id = UUID::invalid();
+	};
 }

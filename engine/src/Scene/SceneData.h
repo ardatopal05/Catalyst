@@ -1,5 +1,6 @@
 #pragma once
 #include "Core/Base.h"
+#include "Catalyst/Scene/AudioSource.h"
 #include "Catalyst/Scene/Behaviour.h"
 #include "Catalyst/Scene/Camera.h"
 #include "Catalyst/Scene/Colliders.h"
@@ -32,6 +33,7 @@ struct entt::component_traits<Catalyst::Transform, EntityType> {
 };
 
 namespace Catalyst {
+	class AudioWorld;
 	class PhysicsWorld;
 	struct PrefabData;
 
@@ -132,6 +134,8 @@ namespace Catalyst {
 		std::vector<entt::entity> pendingDestroys;
 		std::vector<entt::entity> pendingBehaviourRemovals;
 
+		// Ses dünyası: sahne çalışırken (Play). Kayıt defterine dokunmadan yok olur.
+		std::shared_ptr<AudioWorld> audio;
 		// Fizik dünyası: sahne çalışırken (Play) ya da editörde Simulate'teyken. Kayıt defterinden sonra yok edilmeli (gövdeleri
 		// kayıt defterindeki durumlardan siler): bu yüzden son üye.
 		std::shared_ptr<PhysicsWorld> physics;

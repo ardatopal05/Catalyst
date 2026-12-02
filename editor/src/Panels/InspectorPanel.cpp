@@ -1,6 +1,9 @@
 #include "Panels/InspectorPanel.h"
 #include "EditorActions.h"
 #include "EditorContext.h"
+#include "Asset/EditorAssetManager.h"
+#include "Audio/AudioClipData.h"
+#include "Audio/AudioEngine.h"
 #include "Physics/PhysicsSettings.h"
 #include "Scene/Prefab.h"
 #include "UI/EditorUI.h"
@@ -28,7 +31,61 @@ namespace {
 		if (type == "SphereCollider") return ICON_FA_CIRCLE;
 		if (type == "CapsuleCollider") return ICON_FA_CAPSULES;
 		if (type == "MeshCollider") return ICON_FA_DRAW_POLYGON;
+		if (type == "AudioSource") return ICON_FA_VOLUME_HIGH;
+		if (type == "AudioListener") return ICON_FA_EAR_LISTEN;
 		return ICON_FA_CODE;	// script
+	}
+
+	const char* assetIcon(AssetType type) {
+		switch (type) {
+		case AssetType::Texture: return ICON_FA_IMAGE;
+		case AssetType::Material: return ICON_FA_PALETTE;
+		case AssetType::Model: return ICON_FA_CUBES;
+		case AssetType::Scene: return ICON_FA_MOUNTAIN_SUN;
+		case AssetType::Prefab: return ICON_FA_CUBE;
+		case AssetType::AudioClip: return ICON_FA_FILE_AUDIO;
+		default: return ICON_FA_FILE;
+		}
+	}
+
+	// "0.42 sn" ya da "1:05.3"
+	std::string formatDuration(float seconds) {
+		if (seconds < 10.0f)
+			return std::format("{:.2f} sn", seconds);
+		const int minutes = static_cast<int>(seconds / 60.0f);
+		return std::format("{}:{:04.1f}", minutes, seconds - static_cast<float>(minutes) * 60.0f);
+	}
+
+	std::string formatBytes(size_t bytes) {
+		if (bytes < 1024 * 1024)
+			return std::format("{:.1f} KB", static_cast<double>(bytes) / 1024.0);
+		return std::format("{:.1f} MB", static_cast<double>(bytes) / (1024.0 * 1024.0));
+	}
+
+	// Ses dosyasının dalga formu (en yüksek seviyesine göre: kısık seslerin de şekli görünsün); çalan önizlemenin konumu
+	// dikey çizgiyle.
+	void drawWaveform(const AudioClipData& clip, float playhead) {
+		const float width = std::max(ImGui::GetContentRegionAvail().x, 50.0f);
+		const float height = 64.0f;
+		ImGui::Dummy(ImVec2(width, height));
+		const ImVec2 min = ImGui::GetItemRectMin();
+		const ImVec2 max = ImGui::GetItemRectMax();
+		ImDrawList* draw = ImGui::GetWindowDrawList();
+		draw->AddRectFilled(min, max, ImGui::GetColorU32(ImGuiCol_FrameBg), 3.0f);
+		const float middle = (min.y + max.y) * 0.5f;
+		const ImU32 color = ImGui::GetColorU32(ImVec4(0.45f, 0.72f, 1.0f, 0.9f));
+		const size_t count = clip.waveform.size();
+		const float peak = count > 0 ? *std::max_element(clip.waveform.begin(), clip.waveform.end()) : 0.0f;
+		const float scale = peak > 1.0e-4f ? 1.0f / peak : 1.0f;
+		for (size_t i = 0; i < count; ++i) {
+			const float x = min.x + (static_cast<float>(i) + 0.5f) * width / static_cast<float>(count);
+			const float extent = std::max(clip.waveform[i] * scale * (height * 0.5f - 2.0f), 0.5f);
+			draw->AddLine(ImVec2(x, middle - extent), ImVec2(x, middle + extent), color, std::max(width / static_cast<float>(count), 1.0f));
+		}
+		if (playhead >= 0.0f && clip.getLength() > 0.0f) {
+			const float x = min.x + std::clamp(playhead / clip.getLength(), 0.0f, 1.0f) * width;
+			draw->AddLine(ImVec2(x, min.y), ImVec2(x, max.y), ImGui::GetColorU32(ImVec4(1.0f, 0.62f, 0.15f, 1.0f)), 2.0f);
+		}
 	}
 
 	std::string componentKey(Entity entity, const ComponentRef& component) {
@@ -335,6 +392,7 @@ void InspectorPanel::drawComponent(EditorContext& context, Entity entity, const 
 			result = drawComponentBody(context, entity, component, object, type, fields);
 			Gui::endProperties();
 		}
+		drawComponentStatus(context, entity, component);
 		// Undo: düzenleme başlarken anlık görüntü, bitince komut (bir sürükleme tek adım).
 		if (editing) {
 			if (result.activated)
@@ -351,6 +409,27 @@ void InspectorPanel::drawComponent(EditorContext& context, Entity entity, const 
 		}
 	}
 	ImGui::PopID();
+}
+
+void InspectorPanel::drawComponentStatus(EditorContext& context, Entity entity, const ComponentRef& component) {
+	if (component.type == "AudioListener") {
+		ImGui::TextDisabled("Sesler bu nesnenin konumundan ve yönünden duyulur.");
+		size_t listeners = 0;
+		for (const Entity other : entity.getScene()->findEntitiesWith<AudioListener>())
+			listeners += other.isActiveInHierarchy() ? 1 : 0;
+		if (listeners > 1)
+			Gui::hint(std::format(ICON_FA_TRIANGLE_EXCLAMATION "  Sahnede {} etkin AudioListener var: yalnızca biri duyar.", listeners).c_str());
+	}
+	else if (component.type == "AudioSource" && !context.isEditing()) {
+		// Oyun çalışırken: kaynağın durumu.
+		const AudioSource* source = entity.getComponent<AudioSource>();
+		if (!source)
+			return;
+		if (source->isPlaying())
+			ImGui::TextDisabled(ICON_FA_PLAY "  Çalıyor: %s / %s", formatDuration(source->getTime()).c_str(), formatDuration(source->clip.getLength()).c_str());
+		else
+			ImGui::TextDisabled(ICON_FA_STOP "  Çalmıyor");
+	}
 }
 
 EditResult InspectorPanel::drawComponentBody(EditorContext& context, Entity entity, const ComponentRef& component, void* object,
@@ -498,9 +577,7 @@ void InspectorPanel::drawAsset(EditorContext& context, UUID id) {
 		Gui::centeredText("Asset bulunamadı.");
 		return;
 	}
-	ImGui::Text("%s  %s", metadata->type == AssetType::Texture ? ICON_FA_IMAGE : metadata->type == AssetType::Material ? ICON_FA_PALETTE
-		: metadata->type == AssetType::Model ? ICON_FA_CUBES : metadata->type == AssetType::Scene ? ICON_FA_MOUNTAIN_SUN : ICON_FA_FILE,
-		metadata->name.c_str());
+	ImGui::Text("%s  %s", assetIcon(metadata->type), metadata->name.c_str());
 	if (!metadata->path.empty())
 		ImGui::TextDisabled("%s", metadata->path.c_str());
 	ImGui::TextDisabled("%s  |  %016llX", assetTypeName(metadata->type), static_cast<unsigned long long>(metadata->id.getValue()));
@@ -554,6 +631,49 @@ void InspectorPanel::drawAsset(EditorContext& context, UUID id) {
 		if (ImGui::Button(ICON_FA_FOLDER_OPEN "  Sahneyi aç"))
 			context.requestedScene = id;
 		break;
+	case AssetType::AudioClip: {
+		const std::shared_ptr<const AudioClipData> clip = assets->getAudioClip(id);
+		if (clip) {
+			const bool previewing = AudioEngine::getPreviewClip() == clip.get() && AudioEngine::isPreviewPlaying();
+			drawWaveform(*clip, previewing ? AudioEngine::getPreviewTime() : -1.0f);
+			if (ImGui::Button(previewing ? ICON_FA_STOP "  Durdur" : ICON_FA_PLAY "  Dinle", ImVec2(110.0f, 0.0f))) {
+				if (previewing)
+					AudioEngine::stopPreview();
+				else
+					AudioEngine::playPreview(clip);
+			}
+			if (!AudioEngine::hasDevice() && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+				ImGui::SetTooltip("Ses kartı açılamadı: ses duyulmaz.");
+			ImGui::SameLine();
+			ImGui::AlignTextToFramePadding();
+			ImGui::TextUnformatted(formatDuration(clip->getLength()).c_str());
+			const std::string channels = clip->channels == 1 ? "mono" : clip->channels == 2 ? "stereo" : std::format("{} kanal", clip->channels);
+			ImGui::PushTextWrapPos(0.0f);
+			ImGui::TextDisabled("%u Hz, %s  |  bellekte %s%s", clip->sampleRate, channels.c_str(), formatBytes(clip->getMemorySize()).c_str(),
+				clip->compressed ? " (sıkıştırılmış)" : "");
+			ImGui::PopTextWrapPos();
+		}
+		else {
+			ImGui::TextDisabled(assets->isLoading(id) ? "Yükleniyor..." : "Ses dosyası okunamadı (ayrıntı Konsol'da).");
+		}
+		// Import ayarı .meta'ya yazılır; dosya izleyicisi sesi yeniden yükler.
+		if (editorAssets && metadata->hasFile()) {
+			ImGui::SeparatorText("Import ayarları");
+			AssetMetadata* mutableMetadata = editorAssets->getRegistry().getMutable(id);
+			if (Gui::beginProperties("##import")) {
+				Gui::property("Bellekte", "Otomatik: 10 saniyeye kadar olan sesler açılmış, uzunlar sıkıştırılmış tutulur.\n"
+					"Açılmış: çalması en ucuz, bellekte büyük (kısa efektler).\nSıkıştırılmış: bellekte küçük, çalarken açılır (müzik).");
+				static const char* loadTypes[] = { "Otomatik", "Açılmış", "Sıkıştırılmış" };
+				int loadType = static_cast<int>(mutableMetadata->audio.loadType);
+				if (ImGui::Combo("##loadType", &loadType, loadTypes, IM_ARRAYSIZE(loadTypes))) {
+					mutableMetadata->audio.loadType = static_cast<AudioLoadType>(loadType);
+					editorAssets->getRegistry().writeMeta(*mutableMetadata);
+				}
+				Gui::endProperties();
+			}
+		}
+		break;
+	}
 	case AssetType::Prefab: {
 		ImGui::BeginDisabled(!context.isEditing());
 		if (ImGui::Button(ICON_FA_UP_RIGHT_FROM_SQUARE "  Prefab'ı aç"))

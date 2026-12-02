@@ -85,6 +85,9 @@
     <Filter Include="src\Physics">
       <UniqueIdentifier>{01a3a761-ce76-463c-8ccb-6764876e6ef3}</UniqueIdentifier>
     </Filter>
+    <Filter Include="src\Audio">
+      <UniqueIdentifier>{1745f4fc-a03f-4e8a-bcae-30516deecf41}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="include\Catalyst.h">
@@ -409,6 +412,30 @@
       <Filter>include\Catalyst\Scene</Filter>
     </ClInclude>
     <ClInclude Include="include\Catalyst\Scene\Colliders.h">
+      <Filter>include\Catalyst\Scene</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Audio\AudioClipData.h">
+      <Filter>src\Audio</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Audio\AudioEngine.h">
+      <Filter>src\Audio</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Audio\AudioSettings.h">
+      <Filter>src\Audio</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Audio\AudioVoice.h">
+      <Filter>src\Audio</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Audio\AudioWorld.h">
+      <Filter>src\Audio</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Audio\Miniaudio.h">
+      <Filter>src\Audio</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Catalyst\Audio.h">
+      <Filter>include\Catalyst</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Catalyst\Scene\AudioSource.h">
       <Filter>include\Catalyst\Scene</Filter>
     </ClInclude>
     <ClInclude Include="src\Physics\PhysicsSettings.h">
@@ -770,6 +797,24 @@
     </ClCompile>
     <ClCompile Include="src\Physics\PhysicsWorld.cpp">
       <Filter>src\Physics</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Audio\AudioClipData.cpp">
+      <Filter>src\Audio</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Audio\AudioEngine.cpp">
+      <Filter>src\Audio</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Audio\AudioSettings.cpp">
+      <Filter>src\Audio</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Audio\AudioVoice.cpp">
+      <Filter>src\Audio</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Audio\AudioWorld.cpp">
+      <Filter>src\Audio</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Audio\MiniaudioImpl.cpp">
+      <Filter>src\Audio</Filter>
     </ClCompile>
     <ClCompile Include="src\Physics\PhysicsSettings.cpp">
       <Filter>src\Physics</Filter>

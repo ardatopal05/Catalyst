@@ -3,6 +3,9 @@
 #include "EditorActions.h"
 #include "Panels/ContentBrowserPanel.h"
 #include "Panels/ViewportPanels.h"
+#include "Audio/AudioClipData.h"
+#include "Audio/AudioEngine.h"
+#include "Audio/AudioWorld.h"
 #include "Core/Input/GameInput.h"
 #include "Scene/ComponentRegistry.h"
 #include "Scene/Prefab.h"
@@ -10,12 +13,48 @@
 #include "Scripting/ExternalEditor.h"
 #include "Scripting/ScriptingSystem.h"
 
+#include <cmath>
 #include <format>
 #include <fstream>
 #include <iterator>
 
 using namespace Catalyst;
 using namespace Catalyst::Editor;
+
+namespace {
+	// Tek kanallı 16 bit WAV: düşük frekanslı ve kısık (test sırasında hoparlörden duyulmasın).
+	void writeTestWav(const std::filesystem::path& path, float seconds, uint32_t sampleRate) {
+		std::string out;
+		const auto u32 = [&](uint32_t value) {
+			for (int i = 0; i < 4; ++i)
+				out.push_back(static_cast<char>((value >> (8 * i)) & 0xFFu));
+		};
+		const auto u16 = [&](uint32_t value) {
+			out.push_back(static_cast<char>(value & 0xFFu));
+			out.push_back(static_cast<char>((value >> 8) & 0xFFu));
+		};
+		const uint32_t frames = static_cast<uint32_t>(seconds * static_cast<float>(sampleRate));
+		out += "RIFF";
+		u32(36 + frames * 2);
+		out += "WAVEfmt ";
+		u32(16);
+		u16(1);
+		u16(1);
+		u32(sampleRate);
+		u32(sampleRate * 2);
+		u16(2);
+		u16(16);
+		out += "data";
+		u32(frames * 2);
+		for (uint32_t i = 0; i < frames; ++i) {
+			const float value = 0.05f * std::sin(2.0f * Mathf::PI * 30.0f * static_cast<float>(i) / static_cast<float>(sampleRate));
+			u16(static_cast<uint32_t>(static_cast<int16_t>(value * 32767.0f)) & 0xFFFFu);
+		}
+		std::error_code ec;
+		std::filesystem::create_directories(path.parent_path(), ec);
+		std::ofstream(path, std::ios::binary | std::ios::trunc) << out;
+	}
+}
 
 void EditorSelfTest::check(bool condition, const std::string& name) {
 	if (condition) {
@@ -1004,6 +1043,161 @@ void EditorSelfTest::update() {
 		if (busy && std::chrono::steady_clock::now() - m_scriptsStarted < std::chrono::minutes(3))
 			return;
 		check(!busy, "düzenleyiciye açma işi bitti");
+		m_step = 100;
+		return;
+	}
+	// --- Ses (roadmap 9.3), şablondan yeni projede ---
+	case 1000: {
+		if (m_frames < 30)
+			return;
+		const Entity camera = m_context.editScene->findByName("Ana Kamera");
+		check(camera && camera.hasComponent<AudioListener>(), "şablonun kamerasında AudioListener var");
+		writeTestWav(m_context.project.getAssetsDirectory() / "Sounds" / "Bip.wav", 1.0f, 22050);
+		m_scriptsStarted = std::chrono::steady_clock::now();
+		m_step = 1001;
+		return;
+	}
+	case 1001: {
+		// Dosya izleyicisi yeni dosyayı görene kadar.
+		const UUID clip = m_context.assets->findByPath("Sounds/Bip.wav");
+		if (!clip.isValid() && std::chrono::steady_clock::now() - m_scriptsStarted < std::chrono::seconds(10))
+			return;
+		const AssetMetadata* metadata = clip.isValid() ? m_context.assets->getMetadata(clip) : nullptr;
+		check(metadata && metadata->type == AssetType::AudioClip, "ses dosyası asset olur (AudioClip)");
+		if (!metadata) {
+			m_step = 100;
+			return;
+		}
+		m_clip = clip;
+		m_context.assets->getAudioClip(clip);	// yüklemeyi başlatır
+		m_scriptsStarted = std::chrono::steady_clock::now();
+		m_step = 1002;
+		return;
+	}
+	case 1002: {
+		const std::shared_ptr<const AudioClipData> data = m_context.assets->getAudioClip(m_clip);
+		if (!data && std::chrono::steady_clock::now() - m_scriptsStarted < std::chrono::seconds(10))
+			return;
+		check(data && std::abs(data->getLength() - 1.0f) < 0.01f && data->waveform.size() == AudioClipData::WaveformResolution,
+			"ses yüklenir (1 sn, dalga formu)");
+		check(std::filesystem::exists(m_context.project.getAssetsDirectory() / "Sounds" / "Bip.wav.meta"), "ses dosyasının .meta'sı yazılır");
+		// Inspector'daki "Dinle"
+		AudioEngine::playPreview(data);
+		check(AudioEngine::isPreviewPlaying() && AudioEngine::getPreviewClip() == data.get(), "önizleme çalar");
+		AudioEngine::stopPreview();
+		check(!AudioEngine::isPreviewPlaying(), "önizleme durur");
+
+		// Sahneye bırakmak gibi: sesi çalan nesne; geri alınır, yinelenir.
+		const Entity source = Actions::createAudioSource(m_context, m_clip);
+		const AudioSource* component = source ? source.getComponent<AudioSource>() : nullptr;
+		check(component && component->clip.getID() == m_clip && source.getName() == "Bip", "ses dosyasından AudioSource'lu nesne (adı dosyanın adı)");
+		if (!source) {
+			m_step = 100;
+			return;
+		}
+		m_root = source.getID();
+		m_context.history.undo(m_context);
+		check(!m_context.editScene->findByID(m_root), "sesten nesne oluşturma geri alınır");
+		m_context.history.redo(m_context);
+		const Entity restored = m_context.editScene->findByID(m_root);
+		check(restored && restored.hasComponent<AudioSource>(), "yinelenir");
+		if (!restored) {
+			m_step = 100;
+			return;
+		}
+		// Inspector'dan değiştirmek gibi: döngü ve 3D.
+		const ComponentRef audioRef{ "AudioSource" };
+		const std::string before = captureComponent(restored, audioRef);
+		AudioSource* editable = restored.getComponent<AudioSource>();
+		editable->loop = true;
+		editable->spatial = true;
+		editable->maxDistance = 8.0f;
+		m_context.execute(std::make_unique<ComponentDataCommand>("AudioSource", m_root, audioRef, before, captureComponent(restored, audioRef)));
+
+		const Entity menuSource = Actions::createEntity(m_context, Actions::CreateKind::AudioSource);
+		check(menuSource && menuSource.hasComponent<AudioSource>(), "menüden Ses Kaynağı");
+
+		// Ses API'sini kullanan script (AudioClip alanı CatalystHeaderTool'dan geçer, fonksiyonlar motorun DLL'inden).
+		const std::filesystem::path scripts = m_context.project.getScriptsDirectory() / "Scripts";
+		std::error_code ec;
+		std::filesystem::create_directories(scripts, ec);
+		std::ofstream(scripts / "Beeper.h", std::ios::binary | std::ios::trunc)
+			<< "#pragma once\n#include <Catalyst/Script.h>\nusing namespace Catalyst;\n\n"
+			<< "class Beeper : public Behaviour {\npublic:\n"
+			<< "\tAudioClip extra;\n\tbool played = false;\n\n"
+			<< "\tvoid onStart() override {\n"
+			<< "\t\tAudioSource* source = getComponent<AudioSource>();\n"
+			<< "\t\tif (!source)\n\t\t\treturn;\n"
+			<< "\t\tsource->playOneShot(source->clip, 0.5f);\n"
+			<< "\t\tAudio::playClipAtPoint(source->clip, getTransform().getWorldPosition());\n"
+			<< "\t\tAudio::setVolume(AudioGroup::Music, 0.8f);\n"
+			<< "\t\tplayed = source->isPlaying() && Audio::getVolume(AudioGroup::Music) > 0.79f;\n"
+			<< "\t\tDebug::log(\"SELFTEST: Beeper: {} ({:.1f} sn)\", source->clip.getName(), source->clip.getLength());\n"
+			<< "\t}\n};\n";
+		m_scriptsStarted = std::chrono::steady_clock::now();
+		m_reloadsBefore = m_hooks.scripting ? m_hooks.scripting->getReloadCount() : 0;
+		m_step = 1003;
+		return;
+	}
+	case 1003: {
+		if (!waitForScripts(m_reloadsBefore) && ComponentRegistry::findBehaviourType("Beeper") == nullptr)
+			return;
+		const Reflection::TypeInfo* type = Reflection::findType("Beeper");
+		const Reflection::FieldInfo* field = type ? type->findField("extra") : nullptr;
+		check(field && field->kind == Reflection::FieldKind::AudioClip, "script'teki AudioClip alanı kaydedilir (Inspector'da asset alanı)");
+		m_context.execute(std::make_unique<AddComponentCommand>(m_root, "Beeper", true));
+		m_hooks.play();
+		m_scriptsStarted = std::chrono::steady_clock::now();
+		m_step = 1004;
+		return;
+	}
+	case 1004: {
+		const auto* played = static_cast<const bool*>(runtimeField(m_root, "Beeper", "played"));
+		const Entity running = m_context.runtimeScene ? m_context.runtimeScene->findByID(m_root) : Entity();
+		const AudioSource* source = running ? running.getComponent<AudioSource>() : nullptr;
+		const bool ready = played && *played && source && source->getTime() > 0.2f;
+		if (!ready && std::chrono::steady_clock::now() - m_scriptsStarted < std::chrono::seconds(10))
+			return;
+		const AudioWorld* world = m_context.runtimeScene ? SceneHost::getAudio(*m_context.runtimeScene) : nullptr;
+		CATALYST_INFO("SELFTEST: ses: {0} ses çalıyor, kaynak {1:.2f} sn ({2})", world ? world->getVoiceCount() : 0,
+			source ? source->getTime() : -1.0f, AudioEngine::hasDevice() ? "ses kartı" : "cihazsız");
+		check(source && source->isPlaying(), "Play'de ses kaynağı çalar (playOnStart)");
+		check(source && source->getTime() > 0.2f, "ses ilerler");
+		check(played && *played, "script: playOneShot, Audio::playClipAtPoint, Audio::setVolume");
+		check(world && world->getVoiceCount() >= 2, "kaynağın sesi ve script'in sesleri birlikte çalar");
+		// Duraklat: oyunun sesleri olduğu yerde bekler.
+		m_context.playState = PlayState::Paused;
+		m_stepFrames = 0;
+		m_step = 1005;
+		return;
+	}
+	case 1005: {
+		if (++m_stepFrames < 5)
+			return;
+		check(AudioEngine::isGamePaused(), "duraklatınca oyunun sesi bekler");
+		m_context.playState = PlayState::Play;
+		// Oyun görünümündeki "sesi kapat" (kullanıcının tercihi test sonunda eski haline döner).
+		m_mutedBefore = AudioEngine::isMuted();
+		AudioEngine::setMuted(true);
+		m_stepFrames = 0;
+		m_step = 1006;
+		return;
+	}
+	case 1006: {
+		if (++m_stepFrames < 3)
+			return;
+		check(!AudioEngine::isGamePaused(), "devam edince ses sürer");
+		check(AudioEngine::isMuted(), "oyunun sesi kapatılır");
+		AudioEngine::setMuted(m_mutedBefore);
+		m_hooks.stop();
+		check(!m_context.runtimeScene && !AudioEngine::isGamePaused(), "Stop'ta oyunun sesleri biter");
+		check(Audio::getVolume(AudioGroup::Music) > 0.79f, "script'in değiştirdiği seviye Stop'ta kalır (bir sonraki Play ayarlarla başlar)");
+		check(m_hooks.save && m_hooks.save(), "sahne kaydedilir");
+		std::ifstream file(m_context.project.getAssetsDirectory() / "Scenes" / "Main.cscene", std::ios::binary);
+		const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+		check(text.find("AudioSource:") != std::string::npos && text.find(std::format("{:016X}", m_clip.getValue())) != std::string::npos,
+			"sahne dosyasında AudioSource ve sesin kimliği");
+		m_context.selection.select(m_root);	// menzil küreleri sahne görünümünde (ekran görüntüsü için)
 		m_step = 100;
 		return;
 	}

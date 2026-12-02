@@ -2,6 +2,7 @@
 #include "Core/FileSystem/PathText.h"
 #include "Asset/MaterialFile.h"
 #include "Asset/ModelImporter.h"
+#include "Audio/AudioClipData.h"
 #include "Catalyst/Scene/MeshRenderer.h"
 #include "Catalyst/Scene/Scene.h"
 #include "Catalyst/Scene/Transform.h"
@@ -202,6 +203,7 @@ void EditorAssetManager::requestLoad(UUID id) {
 	switch (metadata->type) {
 	case AssetType::Texture:
 	case AssetType::Model:
+	case AssetType::AudioClip:
 		startFileLoad(id, *metadata);
 		break;
 	case AssetType::Material:
@@ -228,15 +230,25 @@ void EditorAssetManager::startFileLoad(UUID id, const AssetMetadata& metadata) {
 	const AssetType type = metadata.type;
 	const std::filesystem::path source = m_registry.getAbsolutePath(metadata);
 	const std::filesystem::path cache = getCachePath(id);
-	auto job = [this, id, token, type, source, cache] {
+	const AudioLoadType audioLoadType = metadata.audio.loadType;
+	auto job = [this, id, token, type, source, cache, audioLoadType] {
 		LoadResult result;
 		result.id = id;
 		result.token = token;
 		result.type = type;
-		if (type == AssetType::Texture)
+		if (type == AssetType::Texture) {
 			result.image = Image::loadFromFile(source, &result.error);
-		else
+		}
+		else if (type == AssetType::AudioClip) {
+			std::ifstream file(source, std::ios::binary);
+			if (file)
+				result.audio = AudioClipData::decode(std::vector<uint8_t>(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()), audioLoadType, &result.error);
+			else
+				result.error = "dosya açılamadı";
+		}
+		else {
 			result.model = ModelImporter::import(source, cache, &result.error);
+		}
 		std::lock_guard lock(m_resultsMutex);
 		m_results.push_back(std::move(result));
 	};
@@ -259,6 +271,8 @@ void EditorAssetManager::processResults() {
 			continue;	// yerine daha yeni bir yükleme başladı
 		if (result.type == AssetType::Texture)
 			finishTexture(result);
+		else if (result.type == AssetType::AudioClip)
+			finishAudio(result);
 		else
 			finishModel(result);
 	}
@@ -307,6 +321,24 @@ void EditorAssetManager::finishTexture(LoadResult& result) {
 	slot.state = State::Loaded;
 	++m_generation;
 	CATALYST_CORE_TRACE("Texture yüklendi: {0} ({1}x{2})", metadata->path, result.image->width, result.image->height);
+}
+
+void EditorAssetManager::finishAudio(LoadResult& result) {
+	Slot& slot = getSlot(result.id);
+	const AssetMetadata* metadata = m_registry.get(result.id);
+	if (!result.audio || !metadata) {
+		CATALYST_CORE_ERROR("Ses dosyası yüklenemedi ({0}): {1}", metadata ? metadata->path : Yaml::formatUUID(result.id), result.error);
+		if (slot.state != State::Loaded)
+			slot.state = State::Failed;
+		++m_generation;
+		return;
+	}
+	// Yeniden yüklemede eski veri, onu çalan sesler bitene kadar yaşar (paylaşılan işaretçi).
+	slot.audio = std::move(result.audio);
+	slot.state = State::Loaded;
+	++m_generation;
+	CATALYST_CORE_TRACE("Ses yüklendi: {0} ({1:.2f} sn, {2} kanal, {3} Hz{4})", metadata->path, slot.audio->getLength(), slot.audio->channels,
+		slot.audio->sampleRate, slot.audio->compressed ? ", sıkıştırılmış" : "");
 }
 
 void EditorAssetManager::finishModel(LoadResult& result) {
@@ -605,6 +637,34 @@ std::shared_ptr<const PrefabData> EditorAssetManager::loadPrefabFile(UUID id) {
 	return data;
 }
 
+std::shared_ptr<const AudioClipData> EditorAssetManager::getAudioClip(UUID id) {
+	if (const Slot* slot = findSlot(id); slot && slot->audio)
+		return slot->audio;
+	const AssetMetadata* metadata = m_registry.get(id);
+	if (!metadata || metadata->type != AssetType::AudioClip)
+		return nullptr;
+	requestLoad(id);
+	const Slot* slot = findSlot(id);
+	return slot ? slot->audio : nullptr;
+}
+
+UUID EditorAssetManager::createAudioClip(std::shared_ptr<const AudioClipData> data, std::string_view name) {
+	if (!data)
+		return UUID::invalid();
+	AssetMetadata metadata;
+	metadata.id = UUID();
+	metadata.type = AssetType::AudioClip;
+	metadata.name = name;
+	metadata.memoryOnly = true;
+	const UUID id = metadata.id;
+	m_registry.add(std::move(metadata));
+	Slot& slot = getSlot(id);
+	slot.audio = std::move(data);
+	slot.state = State::Loaded;
+	++m_generation;
+	return id;
+}
+
 UUID EditorAssetManager::createPrefab(std::string_view text, std::string_view name) {
 	AssetMetadata metadata;
 	metadata.id = UUID();
@@ -898,6 +958,7 @@ void EditorAssetManager::onFilesChanged(std::span<const FileChange> changes) {
 		switch (metadata->type) {
 		case AssetType::Texture:
 		case AssetType::Model:
+		case AssetType::AudioClip:
 			startFileLoad(id, *metadata);
 			break;
 		case AssetType::Material:

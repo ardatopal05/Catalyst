@@ -1,5 +1,7 @@
 #include "Core/Application.h"
 #include "Asset/EditorAssetManager.h"
+#include "Audio/AudioEngine.h"
+#include "Audio/AudioSettings.h"
 #include "Core/JobSystem.h"
 #include "Platform/FileWatcher.h"
 #include "Core/Assert.h"
@@ -103,6 +105,10 @@ bool Application::init() {
 	// Fizik ayarları ve katman adları (ProjectSettings/Physics.yaml, Layers.yaml; yoksa varsayılanlar)
 	PhysicsSettings::load(FileSystem::resolve("project://") / PhysicsSettings::SettingsFile);
 	Layers::load(FileSystem::resolve("project://") / Layers::SettingsFile);
+	// Ses ayarları (ProjectSettings/Audio.yaml) ve ses motoru (ses kartı açılamazsa sessiz devam eder)
+	AudioSettings::load(FileSystem::resolve("project://") / AudioSettings::SettingsFile);
+	if (AudioEngine::initialize())
+		AudioEngine::applySettings(AudioSettings::getProject());
 
 	// 4) Pencere (API'ye özel pencere ayarlarını RHI verir)
 	WindowSpecification windowSpecification;
@@ -178,6 +184,7 @@ void Application::shutdown() {
 		m_imguiLayer = nullptr;
 		// Sahneler (ve fizik dünyaları) layer'larla gitti: Jolt'un iş parçacıkları burada kapanır (DLL boşaltılırken değil).
 		PhysicsWorld::shutdownRuntime();
+		AudioEngine::shutdown();
 		m_fileWatchers.clear();
 		m_assets.reset();
 		m_jobs.reset();
@@ -283,6 +290,7 @@ void Application::run() {
 			for (size_t i = 0; i < m_layerStack.size(); ++i)
 				m_layerStack[i]->onUpdate(timestep);
 		}
+		AudioEngine::update(timestep.getSeconds());
 
 		// 4) Sahne render'ı (Faz 5: SceneRenderer)
 

@@ -30,7 +30,11 @@
 // Fizik sorguları ve katmanlar (Physics::raycast, LayerMask, Collision)
 #include "Catalyst/Physics.h"
 
+// Ses grupları ve Audio::playClipAtPoint
+#include "Catalyst/Audio.h"
+
 // Sahne ve bileşenler
+#include "Catalyst/Scene/AudioSource.h"
 #include "Catalyst/Scene/Behaviour.h"
 #include "Catalyst/Scene/Camera.h"
 #include "Catalyst/Scene/Colliders.h"

@@ -8,6 +8,7 @@
 #include <memory>
 
 namespace Catalyst {
+	class AudioWorld;
 	class PhysicsWorld;
 	struct PhysicsEvent;
 
@@ -59,12 +60,14 @@ namespace Catalyst {
 		static bool isRunning(const Scene& scene) { return scene.m_data->running; }
 
 		// Play: onStart'lar -> sabit adımlar (her birinde onFixedUpdate, fizik) -> fiziğin Transform'ları (yumuşatılmış)
-		// -> onUpdate'ler -> ertelenen silmeler -> transform'lar.
+		// -> onUpdate'ler -> ertelenen silmeler -> transform'lar -> ses.
 		static void updateRuntime(Scene& scene, Timestep ts);
 		// Editörde Simulate: yalnızca fizik (script'ler çalışmaz). Stop'ta stopRuntime.
 		static void updateSimulation(Scene& scene, Timestep ts);
 		// Sahnenin fizik dünyası (çalışmıyorsa nullptr).
 		static PhysicsWorld* getPhysics(Scene& scene);
+		// Sahnenin ses dünyası (Play'de; çalışmıyorsa ve Simulate'te nullptr).
+		static AudioWorld* getAudio(Scene& scene);
 		// Edit: yalnızca transform'lar (script ve fizik çalışmaz).
 		static void updateEditor(Scene& scene, Timestep ts);
 		// Dünya matrislerini günceller (değişen yoksa ucuz). SceneRenderer çizmeden önce çağırır.

@@ -2,7 +2,10 @@
 #include "EditorContext.h"
 
 namespace Catalyst::Editor::Actions {
-	enum class CreateKind : uint8_t { Empty, Cube, Sphere, Capsule, Plane, Quad, DirectionalLight, PointLight, SpotLight, Camera };
+	// Ses dosyasını çalan bir nesne (adı dosyanın adı, AudioSource'u o sesle); undo'lanır. Sahneye / Hiyerarşi'ye bırakınca.
+	Entity createAudioSource(EditorContext& context, UUID clip, Entity parent = {});
+
+	enum class CreateKind : uint8_t { Empty, Cube, Sphere, Capsule, Plane, Quad, DirectionalLight, PointLight, SpotLight, Camera, AudioSource };
 
 	// Menülerden ve kısayollardan çağrılan editör işlemleri. Hepsi komutla yapılır (undo'lu); Play'de yapı değişiklikleri
 	// (oluştur, sil, taşı) kapalıdır.
