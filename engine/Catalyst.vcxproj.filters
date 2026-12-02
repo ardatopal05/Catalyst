@@ -417,6 +417,9 @@
     <ClInclude Include="include\Catalyst\Scene\Colliders.h">
       <Filter>include\Catalyst\Scene</Filter>
     </ClInclude>
+    <ClInclude Include="include\Catalyst\AnimationCurve.h">
+      <Filter>include\Catalyst</Filter>
+    </ClInclude>
     <ClInclude Include="src\Animation\AnimationClipData.h">
       <Filter>src\Animation</Filter>
     </ClInclude>
@@ -812,6 +815,9 @@
     </ClCompile>
     <ClCompile Include="src\Physics\PhysicsWorld.cpp">
       <Filter>src\Physics</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Animation\AnimationCurve.cpp">
+      <Filter>src\Animation</Filter>
     </ClCompile>
     <ClCompile Include="src\Animation\AnimationClipData.cpp">
       <Filter>src\Animation</Filter>

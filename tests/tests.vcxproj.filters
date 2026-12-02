@@ -193,6 +193,9 @@
     <ClCompile Include="Physics\PhysicsTests.cpp">
       <Filter>Physics</Filter>
     </ClCompile>
+    <ClCompile Include="Animation\AnimationCurveTests.cpp">
+      <Filter>Animation</Filter>
+    </ClCompile>
     <ClCompile Include="Animation\AnimationTests.cpp">
       <Filter>Animation</Filter>
     </ClCompile>

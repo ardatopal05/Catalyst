@@ -1,4 +1,5 @@
 #pragma once
+#include "Catalyst/AnimationCurve.h"
 #include "Catalyst/Asset.h"
 #include "Catalyst/Export.h"
 #include "Catalyst/Math/Color.h"
@@ -39,6 +40,7 @@ namespace Catalyst::Reflection {
 		Prefab,
 		AudioClip,
 		AnimationClip,
+		Curve,		// AnimationCurve
 	};
 
 	// Sayı alanlarının sınırları Inspector'da kesindir (yazılan değer de sınırlanır) ve dosyadan okunan değere de uygulanır.
@@ -155,6 +157,7 @@ namespace Catalyst::Reflection {
 			else if constexpr (std::is_same_v<M, Prefab>) info.kind = FieldKind::Prefab;
 			else if constexpr (std::is_same_v<M, AudioClip>) info.kind = FieldKind::AudioClip;
 			else if constexpr (std::is_same_v<M, AnimationClip>) info.kind = FieldKind::AnimationClip;
+			else if constexpr (std::is_same_v<M, AnimationCurve>) info.kind = FieldKind::Curve;
 			else
 				static_assert(AlwaysFalse<M>, "Bu alan tipi kaydedilemez (bkz. Catalyst/ScriptAttributes.h'taki liste).");
 			return true;

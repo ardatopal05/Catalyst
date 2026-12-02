@@ -23,6 +23,9 @@
 #include "Catalyst/Math/Vector3.h"
 #include "Catalyst/Math/Vector4.h"
 
+// Zamana bağlı değerler (AnimationCurve)
+#include "Catalyst/AnimationCurve.h"
+
 // Asset'ler (Mesh, Material, Texture) ve script alanlarının özellikleri (CATALYST_RANGE...)
 #include "Catalyst/Asset.h"
 #include "Catalyst/ScriptAttributes.h"

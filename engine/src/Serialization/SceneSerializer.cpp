@@ -29,6 +29,59 @@ using Catalyst::SceneSerializerInternal::ReadOptions;
 namespace {
 	constexpr const char* VersionKey = "_version";
 
+	// --- AnimationCurve: { wrap: Clamp, keys: [[zaman, değer, giriş eğimi, çıkış eğimi, Smooth], ...] } ---
+
+	const char* tangentModeName(CurveTangentMode mode) {
+		switch (mode) {
+		case CurveTangentMode::Linear: return "Linear";
+		case CurveTangentMode::Constant: return "Constant";
+		case CurveTangentMode::Free: return "Free";
+		default: return "Smooth";
+		}
+	}
+
+	CurveTangentMode tangentModeFromName(const std::string& name) {
+		return name == "Linear" ? CurveTangentMode::Linear : name == "Constant" ? CurveTangentMode::Constant
+			: name == "Free" ? CurveTangentMode::Free : CurveTangentMode::Smooth;
+	}
+
+	void writeCurve(YAML::Emitter& out, const AnimationCurve& curve) {
+		out << YAML::Flow << YAML::BeginMap;
+		out << YAML::Key << "wrap" << YAML::Value
+			<< (curve.wrapMode == CurveWrapMode::Loop ? "Loop" : curve.wrapMode == CurveWrapMode::PingPong ? "PingPong" : "Clamp");
+		out << YAML::Key << "keys" << YAML::Value << YAML::BeginSeq;
+		for (const Keyframe& key : curve.getKeys())
+			out << YAML::Flow << YAML::BeginSeq << key.time << key.value << key.inTangent << key.outTangent << tangentModeName(key.mode) << YAML::EndSeq;
+		out << YAML::EndSeq << YAML::EndMap;
+	}
+
+	void readCurve(const YAML::Node& node, AnimationCurve& curve) {
+		if (!node.IsMap())
+			return;
+		std::string wrap;
+		Yaml::readKey(node, "wrap", wrap);
+		curve.wrapMode = wrap == "Loop" ? CurveWrapMode::Loop : wrap == "PingPong" ? CurveWrapMode::PingPong : CurveWrapMode::Clamp;
+		std::vector<Keyframe> keys;
+		if (const YAML::Node list = node["keys"]; list && list.IsSequence()) {
+			for (const YAML::Node& entry : list) {
+				if (!entry.IsSequence() || entry.size() < 2)
+					continue;
+				Keyframe key;
+				Yaml::read(entry[0], key.time);
+				Yaml::read(entry[1], key.value);
+				if (entry.size() >= 4) {
+					Yaml::read(entry[2], key.inTangent);
+					Yaml::read(entry[3], key.outTangent);
+				}
+				std::string mode;
+				if (entry.size() >= 5 && Yaml::read(entry[4], mode))
+					key.mode = tangentModeFromName(mode);
+				keys.push_back(key);
+			}
+		}
+		curve.setKeys(std::move(keys));
+	}
+
 	struct MigrationRegistry {
 		std::mutex mutex;
 		std::map<std::string, std::vector<SceneSerializer::Migration>, std::less<>> migrations;
@@ -86,6 +139,7 @@ namespace {
 		case FieldKind::Vector4: Yaml::write(out, *static_cast<const Vector4*>(value)); break;
 		case FieldKind::Quaternion: Yaml::write(out, *static_cast<const Quaternion*>(value)); break;
 		case FieldKind::Color: Yaml::write(out, *static_cast<const Color*>(value)); break;
+		case FieldKind::Curve: writeCurve(out, *static_cast<const AnimationCurve*>(value)); break;
 		case FieldKind::UUID: Yaml::write(out, *static_cast<const UUID*>(value)); break;
 		case FieldKind::Enum: {
 			const int64_t number = readEnumValue(value, size);
@@ -153,6 +207,7 @@ namespace {
 		case FieldKind::Vector4: Yaml::read(node, *static_cast<Vector4*>(value)); break;
 		case FieldKind::Quaternion: Yaml::read(node, *static_cast<Quaternion*>(value)); break;
 		case FieldKind::Color: Yaml::read(node, *static_cast<Color*>(value)); break;
+		case FieldKind::Curve: readCurve(node, *static_cast<AnimationCurve*>(value)); break;
 		case FieldKind::UUID: Yaml::read(node, *static_cast<UUID*>(value)); break;
 		case FieldKind::Enum: {
 			std::string name;

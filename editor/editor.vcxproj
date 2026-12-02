@@ -82,6 +82,7 @@
     <ClCompile Include="src\EditorPreferences.cpp" />
     <ClCompile Include="src\EditorSelfTest.cpp" />
     <ClCompile Include="src\Hub\HubLayer.cpp" />
+    <ClCompile Include="src\Inspector\CurveEditor.cpp" />
     <ClCompile Include="src\Inspector\FieldDrawer.cpp" />
     <ClCompile Include="src\main.cpp" />
     <ClCompile Include="src\Panels\ConsolePanel.cpp" />

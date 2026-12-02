@@ -1256,8 +1256,10 @@ void EditorSelfTest::update() {
 		std::ofstream(scripts / "Dancer.h", std::ios::binary | std::ios::trunc)
 			<< "#pragma once\n#include <Catalyst/Script.h>\nusing namespace Catalyst;\n\n"
 			<< "class Dancer : public Behaviour {\npublic:\n"
-			<< "\tAnimationClip favorite;\n\tbool sawWave = false;\n\tbool switched = false;\n\n"
+			<< "\tAnimationClip favorite;\n\tbool sawWave = false;\n\tbool switched = false;\n"
+			<< "\tAnimationCurve sway = AnimationCurve::easeInOut(0.0f, 0.0f, 1.0f, 2.0f);\n\tfloat swayAtHalf = -1.0f;\n\n"
 			<< "\tvoid onUpdate(Timestep) override {\n"
+			<< "\t\tswayAtHalf = sway.evaluate(0.5f);\n"
 			<< "\t\tAnimator* animator = getComponent<Animator>();\n"
 			<< "\t\tif (!animator || switched)\n\t\t\treturn;\n"
 			<< "\t\tsawWave = sawWave || animator->isPlaying(\"Wave\");\n"
@@ -1277,6 +1279,8 @@ void EditorSelfTest::update() {
 		const Reflection::TypeInfo* type = Reflection::findType("Dancer");
 		const Reflection::FieldInfo* field = type ? type->findField("favorite") : nullptr;
 		check(field && field->kind == Reflection::FieldKind::AnimationClip, "script'teki AnimationClip alanı kaydedilir (Inspector'da asset alanı)");
+		const Reflection::FieldInfo* curveField = type ? type->findField("sway") : nullptr;
+		check(curveField && curveField->kind == Reflection::FieldKind::Curve, "script'teki AnimationCurve alanı kaydedilir (Inspector'da eğri düzenleyicisi)");
 		m_context.execute(std::make_unique<AddComponentCommand>(m_root, "Dancer", true));
 
 		// GPU skinning: yandan bakan kamera; Bone1 X ekseninde 90 derece dönünce üst kısım öne (+Z) eğilir.
@@ -1336,6 +1340,8 @@ void EditorSelfTest::update() {
 		CATALYST_INFO("SELFTEST: animasyon: {0}, {1:.2f} sn", animator ? animator->getCurrentClip().getName() : std::string("-"), animator ? animator->getTime() : -1.0f);
 		check(sawWave && *sawWave, "Play'de ilk klip (Wave) kendiliğinden çalar");
 		check(switched && *switched, "script Animator.play ile Bend'e geçer");
+		const auto* swayAtHalf = static_cast<const float*>(runtimeField(m_root, "Dancer", "swayAtHalf"));
+		check(swayAtHalf && std::abs(*swayAtHalf - 1.0f) < 1.0e-4f, "script'te AnimationCurve::evaluate (yumuşak eğrinin ortası)");
 		check(animator && !animator->isPlaying() && animator->getCurrentClip().getName() == "Bend" && animator->getTime() > 0.99f,
 			"bir kez oynatılan klip sonunda durur");
 		m_hooks.stop();

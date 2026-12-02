@@ -47,4 +47,6 @@ namespace Catalyst::Editor {
 	EditResult drawAssetField(const char* id, UUID& value, AssetType type, const FieldContext& context);
 	EditResult drawEntityField(const char* id, Entity& value, const FieldContext& context);
 	EditResult drawVector3(const char* id, Vector3& value, float speed = 0.05f, float resetValue = 0.0f);
+	// Eğri: küçük önizleme; tıklayınca eğri düzenleyicisi (Inspector/CurveEditor.cpp).
+	EditResult drawCurveField(const char* id, AnimationCurve& curve);
 }

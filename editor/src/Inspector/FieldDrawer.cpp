@@ -139,6 +139,9 @@ namespace {
 		case FieldKind::Color:
 			result.track(ImGui::ColorEdit4("##v", &static_cast<Color*>(value)->r, ImGuiColorEditFlags_Float | ImGuiColorEditFlags_AlphaPreviewHalf));
 			break;
+		case FieldKind::Curve:
+			result |= drawCurveField("##v", *static_cast<AnimationCurve*>(value));
+			break;
 		case FieldKind::UUID:
 			ImGui::AlignTextToFramePadding();
 			ImGui::TextDisabled("%016llX", static_cast<unsigned long long>(static_cast<const UUID*>(value)->getValue()));
