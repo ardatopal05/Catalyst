@@ -84,6 +84,7 @@
     <ClCompile Include="src\Hub\HubLayer.cpp" />
     <ClCompile Include="src\Inspector\CurveEditor.cpp" />
     <ClCompile Include="src\Inspector\FieldDrawer.cpp" />
+    <ClCompile Include="src\Inspector\MaterialInspector.cpp" />
     <ClCompile Include="src\main.cpp" />
     <ClCompile Include="src\Panels\ConsolePanel.cpp" />
     <ClCompile Include="src\Panels\ContentBrowserPanel.cpp" />

@@ -19,7 +19,7 @@ namespace Catalyst {
 
 		// axis etrafında degrees kadar (sağ el kuralı: eksen size bakarken saat yönünün tersi).
 		CATALYST_API static Quaternion angleAxis(float degrees, const Vector3& axis);
-		// Euler açıları (derece): x eğim (pitch), y sapma (yaw), z yuvarlanma (roll). Uygulama sırası z, x, y (Unity ile aynı).
+		// Euler açıları (derece): x eğim (pitch), y sapma (yaw), z yuvarlanma (roll). Uygulama sırası: önce z, sonra x, sonra y.
 		CATALYST_API static Quaternion euler(float xDegrees, float yDegrees, float zDegrees);
 		static Quaternion euler(const Vector3& degrees) { return euler(degrees.x, degrees.y, degrees.z); }
 		// İleri yönü (-Z) forward'a bakan dönüş; up mümkün olduğunca yukarıda kalır.

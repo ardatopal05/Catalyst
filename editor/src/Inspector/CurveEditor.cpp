@@ -18,6 +18,12 @@ using namespace Catalyst::Editor;
 // Undo: sürükleme başlayınca "activated", bırakınca "committed" (Inspector tek komut oluşturur).
 
 namespace {
+	// Izgara etiketi: adıma yuvarlanmış değer; -0 yerine 0 (std::round(-0.01) "-0" yazardı).
+	float gridLabel(float value, float step) {
+		const float rounded = std::round(value / step) * step;
+		return rounded == 0.0f ? 0.0f : rounded;
+	}
+
 	struct View {
 		float t0 = 0.0f, t1 = 1.0f;		// zaman aralığı
 		float v0 = 0.0f, v1 = 1.0f;		// değer aralığı
@@ -197,13 +203,13 @@ namespace {
 		for (float t = std::ceil(state.view.t0 / timeStep) * timeStep; t <= state.view.t1; t += timeStep) {
 			const float x = map.toScreen(t, 0.0f).x;
 			draw->AddLine(ImVec2(x, map.min.y), ImVec2(x, map.max.y), std::abs(t) < timeStep * 0.01f ? axisColor : gridColor);
-			draw->AddText(ImVec2(x + 3.0f, map.max.y - ImGui::GetFontSize() - 2.0f), labelColor, std::format("{:g}", std::round(t / timeStep) * timeStep).c_str());
+			draw->AddText(ImVec2(x + 3.0f, map.max.y - ImGui::GetFontSize() - 2.0f), labelColor, std::format("{:g}", gridLabel(t, timeStep)).c_str());
 		}
 		const float valueStep = niceStep(state.view.v1 - state.view.v0, 5.0f);
 		for (float v = std::ceil(state.view.v0 / valueStep) * valueStep; v <= state.view.v1; v += valueStep) {
 			const float y = map.toScreen(0.0f, v).y;
 			draw->AddLine(ImVec2(map.min.x, y), ImVec2(map.max.x, y), std::abs(v) < valueStep * 0.01f ? axisColor : gridColor);
-			draw->AddText(ImVec2(map.min.x + 3.0f, y - ImGui::GetFontSize() - 1.0f), labelColor, std::format("{:g}", std::round(v / valueStep) * valueStep).c_str());
+			draw->AddText(ImVec2(map.min.x + 3.0f, y - ImGui::GetFontSize() - 1.0f), labelColor, std::format("{:g}", gridLabel(v, valueStep)).c_str());
 		}
 		// Eğri: anahtarların dışı (wrapMode) soluk.
 		const ImU32 curveColor = ImGui::GetColorU32(ImVec4(0.45f, 0.75f, 1.0f, 1.0f));

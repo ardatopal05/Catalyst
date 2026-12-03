@@ -39,7 +39,7 @@ namespace Catalyst {
 		};
 	}
 
-	// Ses çalan bileşen (Unity'deki AudioSource). Ses yalnızca oyun çalışırken (Play) duyulur; duyan, sahnedeki AudioListener'dır.
+	// Ses çalan bileşen. Ses yalnızca oyun çalışırken (Play) duyulur; duyan, sahnedeki AudioListener'dır.
 	//
 	//   AudioSource* source = getComponent<AudioSource>();
 	//   source->play();                          // clip'i baştan çalar
@@ -78,7 +78,7 @@ namespace Catalyst {
 		Detail::AudioSourceLink m_link;
 	};
 
-	// Sesleri "duyan" kulak (Unity'deki AudioListener): genelde kameradadır. Sahnede birden fazlaysa aktif olan ilki duyar;
+	// Sesleri "duyan" kulak: genelde kameradadır. Sahnede birden fazlaysa aktif olan ilki duyar;
 	// hiç yoksa oyunu çizen kamera duyar.
 	struct AudioListener {
 	private:

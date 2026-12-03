@@ -99,7 +99,8 @@ void EditorLayer::onAttach() {
 			: argument == "--self-test=physics" ? EditorSelfTest::Mode::Physics
 			: argument == "--self-test=prefab" ? EditorSelfTest::Mode::Prefab
 			: argument == "--self-test=audio" ? EditorSelfTest::Mode::Audio
-			: argument == "--self-test=animation" ? EditorSelfTest::Mode::Animation : EditorSelfTest::Mode::Basic;
+			: argument == "--self-test=animation" ? EditorSelfTest::Mode::Animation
+			: argument == "--self-test=tour" ? EditorSelfTest::Mode::Tour : EditorSelfTest::Mode::Basic;
 		EditorSelfTest::Hooks hooks;
 		hooks.save = [this] { return saveScene(); };
 		hooks.play = [this] { play(); };

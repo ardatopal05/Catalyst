@@ -114,9 +114,12 @@ void HierarchyPanel::onImGuiRender(EditorContext& context) {
 
 	// Boş alan: köke bırakma, seçimi temizleme, sağ tık ile oluşturma.
 	const ImVec2 remaining = ImGui::GetContentRegionAvail();
-	ImGui::InvisibleButton("##empty", ImVec2(std::max(remaining.x, 1.0f), std::max(remaining.y, ImGui::GetFrameHeight())));
+	ImGui::InvisibleButton("##empty", ImVec2(std::max(remaining.x, 1.0f), std::max(remaining.y, ImGui::GetFrameHeight())),
+		ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
 	if (ImGui::IsItemClicked(ImGuiMouseButton_Left))
 		context.selection.clear();
+	// Boş alanın kendisi bir öğe (düğme): sağ tık menüsü ona bağlı (pencere menüsü öğelerin üzerinde açılmazdı).
+	ImGui::OpenPopupOnItemClick("##windowMenu", ImGuiPopupFlags_MouseButtonRight);
 	if (ImGui::BeginDragDropTarget()) {
 		if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(Gui::EntityPayload)) {
 			Drop drop;
@@ -149,7 +152,7 @@ void HierarchyPanel::onImGuiRender(EditorContext& context) {
 		}
 		ImGui::EndDragDropTarget();
 	}
-	if (ImGui::BeginPopupContextWindow("##windowMenu", ImGuiPopupFlags_MouseButtonRight | ImGuiPopupFlags_NoOpenOverItems)) {
+	if (ImGui::BeginPopup("##windowMenu")) {
 		Actions::drawCreateMenuItems(context);
 		ImGui::Separator();
 		if (ImGui::MenuItem(ICON_FA_PASTE "  Yapıştır", "Ctrl+V", false, Actions::canPaste(context)))

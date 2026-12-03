@@ -35,7 +35,7 @@ namespace Catalyst {
 		};
 	}
 
-	// Nesnenin ve alt nesnelerinin animasyonunu oynatır (Unity'deki Animator). Klipler bir modelden gelir (glTF
+	// Nesnenin ve alt nesnelerinin animasyonunu oynatır. Klipler bir modelden gelir (glTF
 	// animasyonları); model sahneye eklenince kökünde bütün klipleriyle bir Animator olur. Klip, nesneleri Animator'ın
 	// nesnesine göre yollarıyla (alt nesnelerin adları) bulur ve Transform'larını değiştirir. Yalnızca oyun çalışırken.
 	//

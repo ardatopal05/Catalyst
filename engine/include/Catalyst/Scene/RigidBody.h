@@ -14,7 +14,7 @@ namespace Catalyst {
 		Dynamic,	// kütlesi var: yerçekimi ve çarpışmalar hareket ettirir
 	};
 
-	// addForce'un yorumu (Unity'deki ForceMode).
+	// addForce'a verilen değerin nasıl yorumlanacağı.
 	enum class ForceMode : uint8_t {
 		Force,			// kuvvet (Newton), kütleye bölünür; her fizik adımında sürekli uygulanmalı (onFixedUpdate)
 		Acceleration,	// ivme (m/s²), kütleden bağımsız
@@ -40,7 +40,7 @@ namespace Catalyst {
 		};
 	}
 
-	// Nesneyi fiziğin hareket ettirmesi (Unity'deki Rigidbody). Şekli aynı nesnedeki collider'lardır (BoxCollider,
+	// Nesneyi fiziğe bırakır: yerçekimiyle düşer, çarpışır, itilir. Şekli aynı nesnedeki collider'lardır (BoxCollider,
 	// SphereCollider, CapsuleCollider); collider'ı yoksa çarpışmaz ama düşer. Fizik yalnızca Play'de (ve editörde Simulate'te)
 	// çalışır, sabit adımlarla (saniyede 60); Transform adımlar arasında yumuşatılır.
 	//

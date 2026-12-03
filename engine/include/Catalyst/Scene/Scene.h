@@ -17,7 +17,7 @@
 namespace Catalyst {
 	struct SceneData;
 
-	// Sahnenin ortam ışığı: hiçbir ışığın doğrudan görmediği yüzeyler de bu kadar aydınlanır (Unity: Environment Lighting).
+	// Sahnenin ortam ışığı: hiçbir ışığın doğrudan görmediği yüzeyler de bu kadar aydınlanır (Işıklandırma paneli).
 	struct Environment {
 		Color ambientColor{ 0.42f, 0.46f, 0.52f };
 		float ambientIntensity = 0.35f;
@@ -38,23 +38,23 @@ namespace Catalyst {
 		// Yeni entity (Transform'u orijinde). parent verilirse onun çocuğu olarak.
 		Entity createEntity(std::string_view name = "Entity");
 		Entity createEntity(std::string_view name, Entity parent);
-		// Hazır bir şekil: MeshRenderer'lı (varsayılan materyalli) yeni entity (Unity: GameObject.CreatePrimitive).
+		// Hazır bir şekil: MeshRenderer'lı (varsayılan materyalli) yeni entity; küp, küre ve kapsül collider'larıyla.
 		Entity createPrimitive(PrimitiveType type, Entity parent = {});
 		// Entity'yi bütün çocuklarıyla siler. Oyun kodu çalışırken çağrılırsa frame'in sonunda silinir
-		// (Unity'deki Destroy gibi); o ana kadar entity geçerli kalır.
+		// (ertelenmiş silme); o ana kadar entity geçerli kalır.
 		void destroy(Entity entity);
-		// Entity'nin bütün bileşenleri ve çocuklarıyla bir kopyasını oluşturur (Unity: Instantiate).
+		// Entity'nin bütün bileşenleri ve çocuklarıyla bir kopyasını oluşturur.
 		// Kopya, original ile aynı parent'ın altına konur.
 		Entity instantiate(Entity original);
-		// Prefab'ın bir örneğini oluşturur (Unity: Instantiate(prefab)). Prefab'daki konumunda ya da verilen konum ve
+		// Prefab'ın bir örneğini oluşturur. Prefab'daki konumunda ya da verilen konum ve
 		// dönüşle; parent verilirse onun çocuğu olarak (konum parent'a göre). Prefab bulunamazsa geçersiz entity.
 		Entity instantiate(const Prefab& prefab, Entity parent = {});
 		Entity instantiate(const Prefab& prefab, const Vector3& position, const Quaternion& rotation = Quaternion::identity, Entity parent = {});
 
-		// İsmi verilen ilk entity (yoksa geçersiz entity). Unity: GameObject.Find.
+		// İsmi verilen ilk entity (yoksa geçersiz entity).
 		Entity findByName(std::string_view name) const;
 		Entity findByID(UUID id) const;
-		// T bileşenini (ya da Behaviour'unu) taşıyan bütün entity'ler. Unity: FindObjectsOfType.
+		// T bileşenini (ya da Behaviour'unu) taşıyan bütün entity'ler.
 		template<typename T>
 		std::vector<Entity> findEntitiesWith() const;
 

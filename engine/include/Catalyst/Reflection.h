@@ -45,10 +45,10 @@ namespace Catalyst::Reflection {
 
 	// Sayı alanlarının sınırları Inspector'da kesindir (yazılan değer de sınırlanır) ve dosyadan okunan değere de uygulanır.
 	struct FieldAttributes {
-		float rangeMin = 0.0f;		// Unity: [Range(min, max)] (kaydırıcı)
+		float rangeMin = 0.0f;		// CATALYST_RANGE(min, max): kaydırıcı
 		float rangeMax = 0.0f;
 		bool hasRange = false;
-		float minimum = 0.0f;		// Unity: [Min(x)] (üst sınırı olmayan alanlar: menzil, yoğunluk, boyut)
+		float minimum = 0.0f;		// CATALYST_MIN(x): alt sınır (üst sınırı olmayan alanlar: menzil, yoğunluk, boyut)
 		bool hasMinimum = false;
 		bool hideInInspector = false;
 		bool readOnly = false;

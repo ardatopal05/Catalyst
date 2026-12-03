@@ -14,7 +14,7 @@ namespace Catalyst {
 		CATALYST_API void writeLog(LogType type, std::string_view message);
 	}
 
-	// Unity'deki Debug sınıfının karşılığı: Console'a mesaj yazma ve sahneye geçici çizimler.
+	// Konsola mesaj yazma ve sahneye geçici çizimler (hata ayıklamak için).
 	//   Debug::log("Can: {}", health);   Debug::warning("..."); Debug::error("...");
 	//   Debug::drawLine(start, end, Color::red);
 	// {} yer tutucuları sırayla argümanlarla doldurulur; Vector3, Quaternion ve Color da yazılabilir ("{:.2f}" ondalık sayısı).
@@ -49,7 +49,8 @@ namespace Catalyst {
 #endif
 		}
 
-		// Bu frame için sahneye çizim (Unity'deki Debug.DrawLine / Gizmos). Scene görünümünde, debug çizimleri açıkken görünür.
+		// Bu frame için sahneye çizim (yalnızca bir frame görünür; her frame yeniden çizin). Sahne görünümünde, Işıklandırma
+		// panelinde "Debug çizimleri" açıkken görünür.
 		CATALYST_API void drawLine(const Vector3& from, const Vector3& to, const Color& color = Color::white);
 		CATALYST_API void drawRay(const Vector3& origin, const Vector3& direction, const Color& color = Color::white);
 		CATALYST_API void drawArrow(const Vector3& from, const Vector3& to, const Color& color = Color::white);

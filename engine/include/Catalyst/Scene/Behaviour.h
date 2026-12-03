@@ -11,7 +11,7 @@
 namespace Catalyst {
 	struct Collision;
 
-	// Oyun kodu bundan türetilir (Unity'deki MonoBehaviour). Bir entity'ye addComponent<T>() ile eklenir; motor
+	// Oyun kodu (script) bundan türetilir. Bir entity'ye addComponent<T>() ile eklenir; motor
 	// oyun çalışırken fonksiyonlarını kendisi çağırır. İstediğiniz kadar alan ekleyebilirsiniz.
 	//
 	//   class Rotator : public Behaviour {
@@ -31,13 +31,13 @@ namespace Catalyst {
 		Behaviour& operator=(const Behaviour&) = default;
 		virtual ~Behaviour() = default;
 
-		// Unity: Awake.
+		// Nesne oyuna girince bir kez (oyun başında ya da oyun sırasında oluşunca); alanlar okunmuştur.
 		virtual void onCreate() {}
-		// Unity: Start.
+		// İlk onUpdate'ten hemen önce bir kez (bütün onCreate'lerden sonra: diğer nesneler hazır).
 		virtual void onStart() {}
-		// Unity: Update. ts: bu frame'in süresi (saniye); hareketi frame hızından bağımsız yapmak için çarpın.
+		// Her frame. ts: bu frame'in süresi (saniye); hareketi frame hızından bağımsız yapmak için çarpın.
 		virtual void onUpdate(Timestep /*ts*/) {}
-		// Unity: FixedUpdate. Her fizik adımında bir kez, sabit aralıkla (saniyede 60; ts hep aynı). Sürekli kuvvetler
+		// Her fizik adımında bir kez, sabit aralıkla (saniyede 60; ts hep aynı). Sürekli kuvvetler
 		// (RigidBody::addForce) burada uygulanır. Bir frame'de hiç ya da birden fazla kez çağrılabilir.
 		virtual void onFixedUpdate(Timestep /*ts*/) {}
 
@@ -51,10 +51,10 @@ namespace Catalyst {
 		virtual void onTriggerEnter(Entity /*other*/) {}
 		virtual void onTriggerStay(Entity /*other*/) {}
 		virtual void onTriggerExit(Entity /*other*/) {}
-		// Unity: OnDestroy.
+		// Nesne silinince, Behaviour kaldırılınca ya da oyun durunca (onCreate'i çağrılmışsa).
 		virtual void onDestroy() {}
 
-		// Üzerinde bulunduğu entity (Unity: gameObject) ve onun bileşenleri.
+		// Üzerinde bulunduğu entity ve onun bileşenleri.
 		Entity getEntity() const { return m_entity; }
 		Transform& getTransform() const { return m_entity.getTransform(); }
 		Scene& getScene() const { return *m_entity.getScene(); }
@@ -65,7 +65,7 @@ namespace Catalyst {
 		template<typename T>
 		bool hasComponent() const { return m_entity.hasComponent<T>(); }
 
-		// Devre dışı bir Behaviour'un onUpdate'i çağrılmaz (Unity: enabled).
+		// Devre dışı bir Behaviour'un onUpdate'i ve onFixedUpdate'i çağrılmaz (Inspector'daki "Etkin" kutusu).
 		bool isEnabled() const { return m_enabled; }
 		void setEnabled(bool enabled) { m_enabled = enabled; }
 	private:

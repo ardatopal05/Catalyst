@@ -8,7 +8,7 @@
 #include <string_view>
 
 namespace Catalyst {
-	// Oyunun girdisi (Unity'deki Input sınıfının karşılığı). Editörde oyun girdiyi yalnızca Play'de ve Oyun görünümü odaktayken
+	// Oyunun girdisi: klavye, fare, gamepad ve action'lar. Editörde oyun girdiyi yalnızca Play'de ve Oyun görünümü odaktayken
 	// görür (Inspector'da yazarken tuşlar oyuna gitmez); fare konumu Oyun görünümünün sol üst köşesine göredir.
 	//
 	// Action'lar (önerilen): tuşlar yerine anlamlar. Proje Ayarları > Girdi'de tanımlanır; aynı action'ı klavye ve gamepad

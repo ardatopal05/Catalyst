@@ -62,7 +62,7 @@ namespace Catalyst {
 	inline constexpr Color Color::red{ 1.0f, 0.0f, 0.0f, 1.0f };
 	inline constexpr Color Color::green{ 0.0f, 1.0f, 0.0f, 1.0f };
 	inline constexpr Color Color::blue{ 0.0f, 0.0f, 1.0f, 1.0f };
-	inline constexpr Color Color::yellow{ 1.0f, 0.92f, 0.016f, 1.0f };	// Unity'deki tonu
+	inline constexpr Color Color::yellow{ 1.0f, 0.92f, 0.016f, 1.0f };	// göze daha hoş gelen, hafif sıcak sarı
 	inline constexpr Color Color::cyan{ 0.0f, 1.0f, 1.0f, 1.0f };
 	inline constexpr Color Color::magenta{ 1.0f, 0.0f, 1.0f, 1.0f };
 	inline constexpr Color Color::orange{ 1.0f, 0.5f, 0.0f, 1.0f };

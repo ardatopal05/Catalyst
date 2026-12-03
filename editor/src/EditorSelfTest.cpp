@@ -3,6 +3,7 @@
 #include "EditorActions.h"
 #include "Panels/ContentBrowserPanel.h"
 #include "Panels/ViewportPanels.h"
+#include "Asset/MaterialFile.h"
 #include "Audio/AudioClipData.h"
 #include "Audio/AudioEngine.h"
 #include "Audio/AudioWorld.h"
@@ -22,6 +23,67 @@ using namespace Catalyst;
 using namespace Catalyst::Editor;
 
 namespace {
+	// Kılavuzun örnek sahnesi: kısa, iki tonlu, sönümlenen bir "toplama" sesi (dalga formu görünsün).
+	void writeCoinWav(const std::filesystem::path& path) {
+		constexpr uint32_t SampleRate = 22050;
+		const uint32_t frames = SampleRate * 6 / 10;
+		std::string out;
+		const auto u32 = [&](uint32_t value) {
+			for (int i = 0; i < 4; ++i)
+				out.push_back(static_cast<char>((value >> (8 * i)) & 0xFFu));
+		};
+		const auto u16 = [&](uint32_t value) {
+			out.push_back(static_cast<char>(value & 0xFFu));
+			out.push_back(static_cast<char>((value >> 8) & 0xFFu));
+		};
+		out += "RIFF";
+		u32(36 + frames * 2);
+		out += "WAVEfmt ";
+		u32(16);
+		u16(1);
+		u16(1);
+		u32(SampleRate);
+		u32(SampleRate * 2);
+		u16(2);
+		u16(16);
+		out += "data";
+		u32(frames * 2);
+		for (uint32_t i = 0; i < frames; ++i) {
+			const float t = static_cast<float>(i) / static_cast<float>(SampleRate);
+			const float frequency = t < 0.08f ? 988.0f : 1319.0f;
+			const float envelope = std::exp(-t * (t < 0.08f ? 6.0f : 7.5f)) * std::min(1.0f, t * 400.0f);
+			const float value = 0.6f * envelope * std::sin(2.0f * Mathf::PI * frequency * t);
+			u16(static_cast<uint32_t>(static_cast<int16_t>(value * 32767.0f)) & 0xFFFFu);
+		}
+		std::error_code ec;
+		std::filesystem::create_directories(path.parent_path(), ec);
+		std::ofstream(path, std::ios::binary | std::ios::trunc) << out;
+	}
+
+	void writeMaterial(const std::filesystem::path& path, const Vector4& baseColor, float specular, float shininess) {
+		MaterialDefinition definition;
+		definition.parameters["BaseColor"] = baseColor;
+		definition.parameters["Specular"] = Vector4(specular, 0.0f, 0.0f, 0.0f);
+		definition.parameters["Shininess"] = Vector4(shininess, 0.0f, 0.0f, 0.0f);
+		std::error_code ec;
+		std::filesystem::create_directories(path.parent_path(), ec);
+		std::ofstream(path, std::ios::binary | std::ios::trunc) << MaterialFile::serialize(definition);
+	}
+
+	// Düzenlenen sahnedeki bir script alanı (reflection'la, Inspector gibi).
+	void* editField(Entity entity, std::string_view typeName, std::string_view fieldName) {
+		const Reflection::TypeInfo* type = Reflection::findType(typeName);
+		const Reflection::FieldInfo* field = type ? type->findField(fieldName) : nullptr;
+		if (!entity || !field)
+			return nullptr;
+		for (size_t i = 0; i < SceneHost::getBehaviourCount(entity); ++i) {
+			const Catalyst::Detail::BehaviourType* behaviourType = SceneHost::getBehaviourType(entity, i);
+			if (behaviourType && behaviourType->name == typeName)
+				return field->getAddress(SceneHost::getBehaviour(entity, i));
+		}
+		return nullptr;
+	}
+
 	// Tek kanallı 16 bit WAV: düşük frekanslı ve kısık (test sırasında hoparlörden duyulmasın).
 	void writeTestWav(const std::filesystem::path& path, float seconds, uint32_t sampleRate) {
 		std::string out;
@@ -1353,6 +1415,126 @@ void EditorSelfTest::update() {
 		check(text.find("SkinnedMeshRenderer:") != std::string::npos && text.find("bones:") != std::string::npos && text.find("Animator:") != std::string::npos,
 			"sahne dosyasında SkinnedMeshRenderer (kemikleriyle) ve Animator");
 		m_context.selection.select(m_body);	// iskelet sahne görünümünde (ekran görüntüsü için)
+		m_step = 100;
+		return;
+	}
+	// --- Kılavuzun örnek sahnesi; Models/Lantern.glb ve Models/Worm.gltf'i test eden betik kopyalar ---
+	case 1200: {
+		if (m_frames < 30)
+			return;
+		const std::filesystem::path assets = m_context.project.getAssetsDirectory();
+		const std::filesystem::path scripts = m_context.project.getScriptsDirectory() / "Scripts";
+		std::error_code ec;
+		std::filesystem::create_directories(scripts, ec);
+		std::ofstream(scripts / "Spinner.h", std::ios::binary | std::ios::trunc)
+			<< "#pragma once\n#include <Catalyst/Script.h>\nusing namespace Catalyst;\n\n"
+			<< "// Nesneyi kendi ekseni etrafında döndürür.\n"
+			<< "class Spinner : public Behaviour {\npublic:\n"
+			<< "\tCATALYST_RANGE(0, 360)\n\tCATALYST_TOOLTIP(\"Derece/saniye\")\n\tfloat speed = 90.0f;\n\n"
+			<< "\tvoid onUpdate(Timestep ts) override {\n\t\tgetTransform().rotate(Vector3::up, speed * ts);\n\t}\n};\n";
+		std::ofstream(scripts / "Coin.h", std::ios::binary | std::ios::trunc)
+			<< "#pragma once\n#include <Catalyst/Script.h>\nusing namespace Catalyst;\n\n"
+			<< "// Toplanabilir altın: yavaşça inip çıkar; oyuncu değince ses çalar, puan yazar ve kaybolur.\n"
+			<< "class Coin : public Behaviour {\npublic:\n"
+			<< "\tint value = 10;\n\tAudioClip pickupSound;\n"
+			<< "\tAnimationCurve bob = AnimationCurve::easeInOut(0.0f, 0.0f, 1.0f, 0.25f);\n\n"
+			<< "\tvoid onStart() override {\n\t\tbob.wrapMode = CurveWrapMode::PingPong;\n\t\tbaseHeight = getTransform().position.y;\n\t}\n"
+			<< "\tvoid onUpdate(Timestep) override {\n\t\tgetTransform().position.y = baseHeight + bob.evaluate(Time::getElapsedTime());\n\t}\n"
+			<< "\tvoid onTriggerEnter(Entity other) override {\n"
+			<< "\t\tAudio::playClipAtPoint(pickupSound, getTransform().getWorldPosition());\n"
+			<< "\t\tDebug::log(\"{} altını topladı: +{}\", other.getName(), value);\n"
+			<< "\t\tgetScene().destroy(getEntity());\n\t}\n"
+			<< "private:\n\tfloat baseHeight = 0.0f;\n};\n";
+		writeCoinWav(assets / "Sounds" / "Coin.wav");
+		writeMaterial(assets / "Materials" / "Kirmizi.cmat", Vector4(0.8f, 0.16f, 0.1f, 1.0f), 0.4f, 24.0f);
+		writeMaterial(assets / "Materials" / "Altin.cmat", Vector4(1.0f, 0.78f, 0.2f, 1.0f), 0.9f, 64.0f);
+		m_scriptsStarted = std::chrono::steady_clock::now();
+		m_reloadsBefore = m_hooks.scripting ? m_hooks.scripting->getReloadCount() : 0;
+		m_step = 1201;
+		return;
+	}
+	case 1201: {
+		AssetManager& assets = *m_context.assets;
+		const UUID lantern = assets.findByPath("Models/Lantern.glb");
+		const UUID worm = assets.findByPath("Models/Worm.gltf");
+		const UUID coinSound = assets.findByPath("Sounds/Coin.wav");
+		const UUID red = assets.findByPath("Materials/Kirmizi.cmat");
+		const UUID gold = assets.findByPath("Materials/Altin.cmat");
+		const bool ready = lantern.isValid() && worm.isValid() && coinSound.isValid() && red.isValid() && gold.isValid()
+			&& assets.getModel(lantern) && assets.getModel(worm) && ComponentRegistry::findBehaviourType("Coin")
+			&& ComponentRegistry::findBehaviourType("Spinner");
+		if (!ready && std::chrono::steady_clock::now() - m_scriptsStarted < std::chrono::seconds(120))
+			return;
+		check(ready, "örnek sahnenin asset'leri ve script'leri hazır");
+		if (!ready) {
+			m_step = 100;
+			return;
+		}
+		assets.waitForLoads();
+		Scene& scene = *m_context.editScene;
+
+		// Fener: ~2 birim boyunda, tabanı zeminde
+		if (const ModelAsset* model = assets.getModel(lantern)) {
+			const Entity root = instantiateModel(assets, scene, lantern);
+			const glm::vec3 size = model->bounds.max - model->bounds.min;
+			const float scale = 2.0f / std::max({ size.x, size.y, size.z, 1.0e-4f });
+			const glm::vec3 center = model->bounds.getCenter();
+			root.getTransform().scale = Vector3(scale);
+			root.getTransform().position = Vector3(-2.4f - center.x * scale, -model->bounds.min.y * scale, -0.6f - center.z * scale);
+		}
+		const Entity wormRoot = instantiateModel(assets, scene, worm);
+		wormRoot.getTransform().position = Vector3(2.4f, 0.0f, -0.4f);
+
+		const Entity box = scene.createPrimitive(PrimitiveType::Cube);
+		box.setName("Kutu");
+		box.getTransform().position = Vector3(0.3f, 3.0f, -1.4f);
+		box.getTransform().rotation = Quaternion::euler(20.0f, 35.0f, 10.0f);
+		box.addComponent<RigidBody>().mass = 2.0f;
+
+		const Entity ball = scene.createPrimitive(PrimitiveType::Sphere);
+		ball.setName("Top");
+		ball.getTransform().position = Vector3(-0.7f, 0.5f, 1.2f);
+		ball.getComponent<MeshRenderer>()->materials = { Material(red) };
+		ball.addComponent<RigidBody>().bounciness = 0.6f;
+
+		const Entity lamp = scene.createEntity("Lamba");
+		lamp.getTransform().position = Vector3(0.6f, 1.9f, 1.6f);
+		Light& light = lamp.addComponent<Light>();
+		light.type = LightType::Point;
+		light.color = Color(1.0f, 0.62f, 0.25f);
+		light.intensity = 3.0f;
+		light.range = 6.0f;
+
+		const Entity speaker = scene.createEntity("Hoparlör");
+		speaker.getTransform().position = Vector3(1.4f, 0.4f, 1.8f);
+		AudioSource& source = speaker.addComponent<AudioSource>();
+		source.clip = AudioClip(coinSound);
+		source.spatial = true;
+		source.playOnStart = false;
+		source.maxDistance = 6.0f;
+
+		// Altın: dönen, inip çıkan, tetikleyicili; prefab'ı ve ikinci örneği
+		const Entity coin = scene.createPrimitive(PrimitiveType::Sphere);
+		coin.setName("Altın");
+		coin.getTransform().position = Vector3(-0.2f, 0.6f, 2.4f);
+		coin.getTransform().scale = Vector3(0.45f, 0.45f, 0.14f);
+		coin.getComponent<MeshRenderer>()->materials = { Material(gold) };
+		coin.getComponent<SphereCollider>()->isTrigger = true;
+		SceneHost::addBehaviour(coin, *ComponentRegistry::findBehaviourType("Spinner"));
+		SceneHost::addBehaviour(coin, *ComponentRegistry::findBehaviourType("Coin"));
+		if (auto* sound = static_cast<AudioClip*>(editField(coin, "Coin", "pickupSound")))
+			*sound = AudioClip(coinSound);
+		const UUID prefab = Actions::createPrefab(m_context, coin, m_context.project.getAssetsDirectory() / "Prefabs");
+		check(prefab.isValid(), "altın prefab'ı oluşturulur");
+		const Vector3 second(0.7f, 0.6f, 2.6f);
+		Actions::instantiatePrefab(m_context, prefab, {}, &second);
+
+		// Kamera: sahneyi önden, biraz yukarıdan görsün
+		if (const Entity camera = scene.findByName("Ana Kamera")) {
+			camera.getTransform().position = Vector3(0.0f, 2.8f, 7.6f);
+			camera.getTransform().lookAt(Vector3(0.0f, 0.8f, 0.0f));
+		}
+		check(m_hooks.save && m_hooks.save(), "örnek sahne kaydedilir");
 		m_step = 100;
 		return;
 	}

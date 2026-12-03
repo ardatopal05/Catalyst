@@ -5,7 +5,7 @@
 #include <cstdint>
 
 namespace Catalyst {
-	// Unity'deki Time sınıfının karşılığı. Motor her frame başında günceller.
+	// Zaman: frame süresi, geçen süre, frame sayısı. Motor her frame başında günceller.
 	class CATALYST_API Time {
 	public:
 		// Son frame'in süresi (saniye). Hareketi frame hızından bağımsız yapmak için çarpılır:

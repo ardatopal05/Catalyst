@@ -34,7 +34,7 @@ namespace Catalyst {
 		};
 	}
 
-	// Sahnedeki bir nesne (Unity'deki GameObject). Bileşenler taşır: her entity'de bir Transform vardır, diğerleri
+	// Sahnedeki bir nesne. Bileşenler taşır: her entity'de bir Transform vardır, diğerleri
 	// (Camera, Light, MeshRenderer, kendi Behaviour'larınız) addComponent ile eklenir.
 	// Entity küçük bir tanıtıcıdır: kopyalamak ucuzdur, kopyalar aynı nesneyi gösterir.
 	//
@@ -55,17 +55,17 @@ namespace Catalyst {
 		void setName(std::string_view name) const;
 		const std::string& getTag() const;
 		void setTag(std::string_view tag) const;
-		// Katman (0..31; Unity: layer). Fizikte hangi nesnelerin çarpıştığını ve sorguların neyi gördüğünü belirler
+		// Katman (0..31). Fizikte hangi nesnelerin çarpıştığını ve sorguların neyi gördüğünü belirler
 		// (bkz. LayerMask). Ad için LayerMask::nameToLayer("Player").
 		int getLayer() const;
 		void setLayer(int layer) const;
 		// Kalıcı kimlik: sahne kopyalansa da kaydedilip açılsa da aynı kalır.
 		UUID getID() const;
 
-		// Pasif bir entity (ve çocukları) güncellenmez ve çizilmez (Unity: SetActive / activeSelf).
+		// Pasif bir entity (ve çocukları) güncellenmez, çizilmez ve fizikte yer almaz. isActive: kendi kutusu.
 		bool isActive() const;
 		void setActive(bool active) const;
-		// Kendisi ve bütün parent'ları aktif mi (Unity: activeInHierarchy).
+		// Kendisi ve bütün parent'ları aktif mi (gerçekten oyunda mı).
 		bool isActiveInHierarchy() const;
 
 		Transform& getTransform() const;
@@ -85,7 +85,7 @@ namespace Catalyst {
 		// Hiyerarşi: parent dönünce/hareket edince çocukları da onunla birlikte döner/hareket eder.
 		Entity getParent() const;
 		// Geçersiz bir parent, entity'yi kök yapar. keepWorldTransform: dünyadaki konumu, dönüşü ve ölçeği korunur
-		// (Unity: worldPositionStays); false ise yerel değerler aynı kalır, yeni parent'a göre yorumlanır.
+		// (yeri değişmez); false ise yerel değerler aynı kalır, yeni parent'a göre yorumlanır.
 		void setParent(Entity parent, bool keepWorldTransform = true) const;
 		size_t getChildCount() const;
 		Entity getChild(size_t index) const;

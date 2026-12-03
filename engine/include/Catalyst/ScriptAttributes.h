@@ -1,6 +1,6 @@
 #pragma once
 
-// Script alanlarının özellikleri (Unity'deki [Range], [Min], [Tooltip], [HideInInspector], [NonSerialized] karşılığı).
+// Script alanlarının özellikleri: kaydırıcı, alt sınır, açıklama, Inspector'da gizleme, kaydetmeme.
 //
 // Bir Behaviour'un public alanları kendiliğinden kaydedilir (sahneyle birlikte saklanır, Inspector'da görünür); bunun için bir şey yazmak gerekmez. İsterseniz alanın hemen üstüne:
 //

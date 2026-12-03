@@ -8,7 +8,7 @@
 #include <string_view>
 
 namespace Catalyst {
-	// Hazır şekiller (Unity: PrimitiveType).
+	// Hazır şekiller: scene.createPrimitive ve Mesh::primitive için.
 	enum class PrimitiveType : uint8_t { Cube, Sphere, Capsule, Plane, Quad };
 
 	// Asset referansları: projedeki bir dosyayı (ya da motorun hazır asset'lerini) gösterir. Küçük tanıtıcılardır,
@@ -62,7 +62,7 @@ namespace Catalyst {
 	// (varsayılan shader'da "BaseColor", "EmissiveColor", "Specular", "Shininess", "NormalScale", "AlbedoMap",
 	// "NormalMap", "EmissiveMap"). Renkler, renk seçicide görünen değerdir.
 	//
-	// Değişiklik bu materyali kullanan her nesneyi etkiler (Unity'deki sharedMaterial). Yalnızca bir nesneyi
+	// Değişiklik bu materyali kullanan her nesneyi etkiler (materyal paylaşılır). Yalnızca bir nesneyi
 	// değiştirmek için önce kopyalayın:  Material own = renderer->materials[0].clone(); own.setColor(Color::red);
 	class CATALYST_API Material {
 	public:
@@ -98,7 +98,7 @@ namespace Catalyst {
 		UUID m_id = UUID::invalid();
 	};
 
-	// Kaydedilmiş bir nesne (alt nesneleri ve bütün bileşenleriyle), sahneye istenildiği kadar konabilir (Unity: Prefab).
+	// Kaydedilmiş bir nesne (alt nesneleri ve bütün bileşenleriyle): sahneye istenildiği kadar konabilir.
 	// Editörde Hiyerarşi'den Proje paneline sürükleyerek oluşturulur; oyun kodundan scene.instantiate(prefab) ile.
 	//
 	//   Prefab bullet;   // Inspector'dan atanır
@@ -141,7 +141,7 @@ namespace Catalyst {
 		UUID m_id = UUID::invalid();
 	};
 
-	// Bir ses dosyası (.wav, .mp3, .ogg, .flac). AudioSource ile çalınır (Unity: AudioClip).
+	// Bir ses dosyası (.wav, .mp3, .ogg, .flac). AudioSource ile çalınır.
 	//
 	//   AudioClip coin;   // Inspector'dan atanır
 	//   ...

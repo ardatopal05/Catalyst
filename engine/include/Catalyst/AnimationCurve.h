@@ -33,7 +33,7 @@ namespace Catalyst {
 		bool operator==(const Keyframe&) const = default;
 	};
 
-	// Zamana bağlı bir değer (Unity'deki AnimationCurve): zıplamanın yüksekliği, kapının açılışı, bir şeyin yumuşakça
+	// Zamana bağlı bir değer: zıplamanın yüksekliği, kapının açılışı, bir şeyin yumuşakça
 	// büyüyüp küçülmesi... Script'in public alanı olarak yazılırsa Inspector'da eğri düzenleyicisiyle çizilir ve sahneyle
 	// kaydedilir.
 	//

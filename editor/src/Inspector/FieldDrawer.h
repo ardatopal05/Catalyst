@@ -49,4 +49,7 @@ namespace Catalyst::Editor {
 	EditResult drawVector3(const char* id, Vector3& value, float speed = 0.05f, float resetValue = 0.0f);
 	// Eğri: küçük önizleme; tıklayınca eğri düzenleyicisi (Inspector/CurveEditor.cpp).
 	EditResult drawCurveField(const char* id, AnimationCurve& curve);
+
+	// Materyal asset'inin Inspector'ı (Inspector/MaterialInspector.cpp): değişiklikler hemen .cmat dosyasına yazılır.
+	void drawMaterialInspector(UUID material, const FieldContext& context);
 }

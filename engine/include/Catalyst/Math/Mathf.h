@@ -4,7 +4,7 @@
 #include <limits>
 
 namespace Catalyst {
-	// Unity'deki Mathf'in karşılığı: float için sık kullanılan sabitler ve yardımcılar. Açılar derecedir.
+	// float için sık kullanılan sabitler ve yardımcılar (kısıtlama, ara değer, yumuşak geçiş, trigonometri).
 	namespace Mathf {
 		inline constexpr float PI = 3.14159265358979323846f;
 		inline constexpr float Deg2Rad = PI / 180.0f;		// derece * Deg2Rad = radyan
@@ -45,7 +45,7 @@ namespace Catalyst {
 		inline float ceil(float value) { return std::ceil(value); }
 		inline float round(float value) { return std::round(value); }
 
-		// Trigonometri, Unity'deki ve matematikteki gibi radyan alır/döner (ör. dalga: Mathf::sin(zaman * hız)).
+		// Trigonometri matematikteki gibi radyan alır/döner (ör. dalga: Mathf::sin(zaman * hız)).
 		// Dönüş ve açı alan motor API'leri (Transform::rotate, Quaternion::euler, Vector3::angle) ise derecedir.
 		inline float sin(float radians) { return std::sin(radians); }
 		inline float cos(float radians) { return std::cos(radians); }

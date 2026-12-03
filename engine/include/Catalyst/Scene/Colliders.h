@@ -4,7 +4,7 @@
 #include "Catalyst/Scene/Entity.h"
 
 namespace Catalyst {
-	// Fizik şekilleri (Unity'deki Collider'lar). Boyutlar nesnenin kendi eksenlerinde ve Transform'un ölçeğiyle çarpılır;
+	// Fizik şekilleri (collider'lar). Boyutlar nesnenin kendi eksenlerinde ve Transform'un ölçeğiyle çarpılır;
 	// center nesnenin merkezine göre kaydırmadır. RigidBody'si olmayan nesnenin collider'ı statiktir (zemin, duvar). Bir nesnede
 	// birden fazla collider olabilir (hepsi birlikte tek şekil).
 	//
@@ -31,7 +31,7 @@ namespace Catalyst {
 		bool isTrigger = false;
 	};
 
-	// Bir mesh'in şekli (Unity: MeshCollider). mesh boşsa nesnenin MeshRenderer'ındaki mesh. Düz (convex = false) mesh
+	// Bir mesh'in şekli. mesh boşsa nesnenin MeshRenderer'ındaki mesh. Düz (convex = false) mesh
 	// collider yalnızca hareket etmeyen ya da Kinematic nesnelerde olur (zemin, bina, arazi); Dynamic bir RigidBody ile
 	// convex kullanılır (verilmezse otomatik, uyarıyla). convex: mesh'i saran dışbükey şekil (en çok 256 köşe; hızlı).
 	struct MeshCollider {

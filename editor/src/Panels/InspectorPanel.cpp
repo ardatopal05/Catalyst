@@ -581,19 +581,27 @@ void InspectorPanel::drawAddComponent(EditorContext& context, Entity entity) {
 
 	entt::registry& registry = SceneHost::getRegistry(*entity.getScene());
 	const entt::entity handle = SceneHost::getHandle(entity);
-	// Yerleşik bileşenler kategorilerine göre (Render, Fizik...), kayıt sırasıyla; boş kategori başlığı çıkmaz.
-	std::string_view category;
-	for (const ComponentType& component : ComponentRegistry::getBuiltinTypes()) {
-		if (!component.removable || component.has(registry, handle) || !matches(component.name))
-			continue;
-		if (component.category != category) {
-			category = component.category;
-			ImGui::SeparatorText(std::string(category).c_str());
-		}
-		const std::string label = std::string(componentIcon(component.name)) + "  " + std::string(component.name);
-		if (ImGui::Selectable(label.c_str())) {
-			context.execute(std::make_unique<AddComponentCommand>(entity.getID(), std::string(component.name), false));
-			ImGui::CloseCurrentPopup();
+	// Yerleşik bileşenler kategorilerine göre (Render, Fizik...): kategoriler ilk görüldükleri sırayla, her biri tek başlık
+	// altında (sonradan kaydedilen bir bileşen kendi kategorisine katılır); boş kategori başlığı çıkmaz.
+	const auto& builtins = ComponentRegistry::getBuiltinTypes();
+	std::vector<std::string_view> categories;
+	for (const ComponentType& component : builtins)
+		if (std::find(categories.begin(), categories.end(), component.category) == categories.end())
+			categories.push_back(component.category);
+	for (const std::string_view category : categories) {
+		bool header = false;
+		for (const ComponentType& component : builtins) {
+			if (component.category != category || !component.removable || component.has(registry, handle) || !matches(component.name))
+				continue;
+			if (!header) {
+				ImGui::SeparatorText(std::string(category).c_str());
+				header = true;
+			}
+			const std::string label = std::string(componentIcon(component.name)) + "  " + std::string(component.name);
+			if (ImGui::Selectable(label.c_str())) {
+				context.execute(std::make_unique<AddComponentCommand>(entity.getID(), std::string(component.name), false));
+				ImGui::CloseCurrentPopup();
+			}
 		}
 	}
 	ImGui::SeparatorText("Script'ler");
@@ -653,7 +661,7 @@ void InspectorPanel::drawAsset(EditorContext& context, UUID id) {
 		break;
 	}
 	case AssetType::Material:
-		Catalyst::UI::drawMaterialEditor(*assets, id);
+		drawMaterialInspector(id, FieldContext{ context.editScene.get(), assets });
 		break;
 	case AssetType::Model: {
 		if (const ModelAsset* model = assets->getModel(id)) {

@@ -41,7 +41,10 @@ namespace Catalyst::Editor {
 		// animation: şablondan yeni projede (test eden betik Models/Worm.gltf'i kopyalar): model sahneye bırakılır (node ağacı,
 		//   kemikli SkinnedMeshRenderer, klipli Animator; undo/redo), kemik döndürülünce GPU'daki skin'li çizim seçmeyle doğrulanır,
 		//   Animator API'sini kullanan script Play'de klipler arasında geçer, bir kez oynatılan klip biter, kaydedilen sahne.
-		enum class Mode : uint8_t { Basic, Workflow, Reopen, Scripting, Ide, Criteria, Input, Physics, Prefab, Audio, Animation };
+		// tour: kullanım kılavuzunun ekran görüntüleri için örnek sahne (test eden betik Models/Lantern.glb ve Models/Worm.gltf'i
+		//   kopyalar): script'ler (Spinner, Coin: eğri ve ses alanlı), ses, iki materyal, model, skin'li model, fizikli kutu ve top,
+		//   nokta ışık, ses kaynağı, prefab ve iki örneği; sahne kaydedilir.
+		enum class Mode : uint8_t { Basic, Workflow, Reopen, Scripting, Ide, Criteria, Input, Physics, Prefab, Audio, Animation, Tour };
 		struct Hooks {
 			std::function<bool()> save;
 			std::function<void()> play, stop, simulate;
@@ -54,7 +57,7 @@ namespace Catalyst::Editor {
 			: m_context(context), m_sceneView(sceneView), m_contentBrowser(contentBrowser), m_hooks(std::move(hooks)),
 			m_step(mode == Mode::Workflow ? 200 : mode == Mode::Reopen ? 300 : mode == Mode::Scripting ? 400 : mode == Mode::Ide ? 500
 				: mode == Mode::Criteria ? 600 : mode == Mode::Input ? 700 : mode == Mode::Physics ? 800 : mode == Mode::Prefab ? 900
-				: mode == Mode::Audio ? 1000 : mode == Mode::Animation ? 1100 : 0) {}
+				: mode == Mode::Audio ? 1000 : mode == Mode::Animation ? 1100 : mode == Mode::Tour ? 1200 : 0) {}
 		// Her frame, sahne çizilmeden önce.
 		void update();
 		bool isFinished() const { return m_finished; }

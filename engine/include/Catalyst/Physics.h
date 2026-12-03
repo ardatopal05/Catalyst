@@ -11,7 +11,7 @@
 #include <vector>
 
 namespace Catalyst {
-	// Katmanlar (Unity: Layer). Her entity bir katmandadır (0..31; varsayılan 0, "Default"). Adları Proje Ayarları >
+	// Katmanlar. Her entity bir katmandadır (0..31; varsayılan 0, "Default"). Adları Proje Ayarları >
 	// Katmanlar'da verilir, hangi katmanların birbiriyle çarpıştığı Proje Ayarları > Fizik'te. Sorgular katman maskesi alır:
 	//
 	//   if (Physics::raycast(origin, Vector3::down, hit, 2.0f, LayerMask::get("Ground"))) { ... }
@@ -65,9 +65,9 @@ namespace Catalyst {
 		Vector3 relativeVelocity;	// bu nesnenin diğerine göre hızı (m/sn); çarpmanın şiddeti için boyuna bakın
 	};
 
-	// Fizik sorguları (Unity: Physics). Oyun çalışırken, çalışan sahnenin fizik dünyasında; son fizik adımının durumunu
+	// Fizik sorguları: ışın, şekil süpürme ve alan sorguları. Oyun çalışırken, çalışan sahnenin fizik dünyasında; son fizik adımının durumunu
 	// görür (bu frame taşınan nesneler bir sonraki adımda yerlerine geçer). Varsayılan olarak tetikleyicilere (isTrigger)
-	// çarpmaz; hitTriggers = true ile çarpar. Başlangıç noktası bir collider'ın içindeyse o collider görülmez (Unity gibi).
+	// çarpmaz; hitTriggers = true ile çarpar. Başlangıç noktası bir collider'ın içindeyse o collider görülmez.
 	//
 	//   RaycastHit hit;
 	//   if (Physics::raycast(getTransform().position, Vector3::down, hit, 1.1f))
