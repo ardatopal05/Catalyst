@@ -61,6 +61,9 @@
     <Filter Include="Animation">
       <UniqueIdentifier>{a1756bbf-abc1-4e7f-8da5-e9a1982aa3a4}</UniqueIdentifier>
     </Filter>
+    <Filter Include="GameUI">
+      <UniqueIdentifier>{2d7e9b41-8c35-4f0a-b6e2-5a19c4d08f73}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Audio">
       <UniqueIdentifier>{32d3016c-15ea-455b-ae68-9e912ac8023f}</UniqueIdentifier>
     </Filter>
@@ -198,6 +201,9 @@
     </ClCompile>
     <ClCompile Include="Animation\AnimationTests.cpp">
       <Filter>Animation</Filter>
+    </ClCompile>
+    <ClCompile Include="GameUI\UITests.cpp">
+      <Filter>GameUI</Filter>
     </ClCompile>
     <ClCompile Include="Audio\AudioTests.cpp">
       <Filter>Audio</Filter>

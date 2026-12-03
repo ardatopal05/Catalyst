@@ -10,6 +10,7 @@
 #include "Catalyst/Scene/Scene.h"
 #include "Catalyst/Scene/SkinnedMeshRenderer.h"
 #include "Catalyst/Scene/Transform.h"
+#include "Catalyst/Scene/UI.h"
 
 using namespace Catalyst;
 
@@ -105,4 +106,53 @@ void Reflection::registerBuiltinTypes() {
 		.field("clips", &Animator::clips, { .tooltip = "Adıyla oynatılabilen klipler (animator->play(\"Walk\")). İlki oyun başında çalar." })
 		.field("playOnStart", &Animator::playOnStart, { .tooltip = "Oyun başlayınca (ya da nesne oluşunca / etkinleşince) ilk klibi döngüde oynatır" })
 		.field("speed", &Animator::speed, { .rangeMin = -2.0f, .rangeMax = 3.0f, .hasRange = true, .tooltip = "1 normal, 2 iki kat hızlı, 0 durur, negatif geriye" });
+
+	// Oyun arayüzü
+	reflectEnum<CanvasRenderMode>({ { "ScreenSpace", CanvasRenderMode::ScreenSpace }, { "WorldSpace", CanvasRenderMode::WorldSpace } });
+	reflectEnum<CanvasScaleMode>({ { "ScaleWithScreenSize", CanvasScaleMode::ScaleWithScreenSize }, { "ConstantPixelSize", CanvasScaleMode::ConstantPixelSize } });
+	reflectEnum<TextAlignment>({ { "Left", TextAlignment::Left }, { "Center", TextAlignment::Center }, { "Right", TextAlignment::Right } });
+	reflectEnum<TextVerticalAlignment>({ { "Top", TextVerticalAlignment::Top }, { "Middle", TextVerticalAlignment::Middle }, { "Bottom", TextVerticalAlignment::Bottom } });
+
+	reflect<Canvas>("Canvas")
+		.field("renderMode", &Canvas::renderMode, { .tooltip = "ScreenSpace: ekranın üstünde. WorldSpace: sahnede, nesnenin konumunda bir yüzey." })
+		.field("scaleMode", &Canvas::scaleMode, { .tooltip = "ScaleWithScreenSize: ekranla birlikte ölçeklenir. ConstantPixelSize: sabit piksel boyutu." })
+		.field("referenceResolution", &Canvas::referenceResolution, { .tooltip = "Arayüzün tasarlandığı ekran boyutu (piksel)" })
+		.field("matchWidthOrHeight", &Canvas::matchWidthOrHeight, { .rangeMin = 0.0f, .rangeMax = 1.0f, .hasRange = true,
+			.tooltip = "0: genişliğe uyar, 1: yüksekliğe uyar" })
+		.field("scaleFactor", &Canvas::scaleFactor, { .minimum = 0.01f, .hasMinimum = true, .tooltip = "ConstantPixelSize: bir UI pikseli kaç ekran pikseli" })
+		.field("sortOrder", &Canvas::sortOrder, { .tooltip = "Büyük olan üstte çizilir ve tıklamayı önce alır" })
+		.field("pixelsPerUnit", &Canvas::pixelsPerUnit, { .minimum = 0.01f, .hasMinimum = true, .tooltip = "WorldSpace: bir dünya birimi kaç UI pikseli" });
+	reflect<RectTransform>("RectTransform")
+		.field("anchorMin", &RectTransform::anchorMin, { .tooltip = "Parent'ın hangi noktasına yapışık: (0, 0) sol üst, (1, 1) sağ alt" })
+		.field("anchorMax", &RectTransform::anchorMax, { .tooltip = "anchorMin'den farklıysa öğe o eksende parent'la birlikte esner" })
+		.field("pivot", &RectTransform::pivot, { .tooltip = "Öğenin dayanak noktası (0..1): konum, döndürme ve ölçek buna göre" })
+		.field("position", &RectTransform::position, { .tooltip = "Pivot'un anchor noktasından uzaklığı (UI pikseli, +Y aşağı)" })
+		.field("size", &RectTransform::size, { .tooltip = "Boyut (UI pikseli). Esneyen eksende esneyen alana eklenir: 0 tam kaplar, -20 kenarlardan 10'ar boşluk." })
+		.field("rotation", &RectTransform::rotation, { .tooltip = "Derece, saat yönünde" })
+		.field("scale", &RectTransform::scale);
+	reflect<UIImage>("UIImage")
+		.field("color", &UIImage::color)
+		.field("texture", &UIImage::texture, { .tooltip = "Boşsa düz renk" })
+		.field("preserveAspect", &UIImage::preserveAspect, { .tooltip = "Resim oranı bozulmadan sığdırılır" })
+		.field("cornerRadius", &UIImage::cornerRadius, { .minimum = 0.0f, .hasMinimum = true, .tooltip = "Yuvarlak köşeler (UI pikseli)" })
+		.field("fillAmount", &UIImage::fillAmount, { .rangeMin = 0.0f, .rangeMax = 1.0f, .hasRange = true, .tooltip = "Soldan sağa ne kadarı çizilir (can barı)" })
+		.field("raycastTarget", &UIImage::raycastTarget, { .tooltip = "Fareyi yakalar: arkasındaki butonlara tıklanmaz" });
+	reflect<UIText>("UIText")
+		.field("text", &UIText::text, { .multiline = true })
+		.field("font", &UIText::font, { .tooltip = "Boşsa hazır yazı tipi (Inter)" })
+		.field("fontSize", &UIText::fontSize, { .minimum = 1.0f, .hasMinimum = true, .tooltip = "UI pikseli" })
+		.field("color", &UIText::color)
+		.field("alignment", &UIText::alignment)
+		.field("verticalAlignment", &UIText::verticalAlignment)
+		.field("wrap", &UIText::wrap, { .tooltip = "Genişliğe sığmayan satırlar alta kayar" })
+		.field("lineSpacing", &UIText::lineSpacing, { .minimum = 0.0f, .hasMinimum = true, .tooltip = "Satır aralığı çarpanı" })
+		.field("outlineWidth", &UIText::outlineWidth, { .minimum = 0.0f, .hasMinimum = true, .tooltip = "Dış çizgi kalınlığı (UI pikseli; en fazla yazı boyunun ~%8'i)" })
+		.field("outlineColor", &UIText::outlineColor)
+		.field("raycastTarget", &UIText::raycastTarget, { .tooltip = "Fareyi yakalar" });
+	reflect<UIButton>("UIButton")
+		.field("interactable", &UIButton::interactable, { .tooltip = "Kapalıysa tıklanmaz ve disabledColor ile çizilir" })
+		.field("normalColor", &UIButton::normalColor, { .tooltip = "Bu renkler aynı nesnedeki UIImage'ın rengiyle çarpılır" })
+		.field("hoverColor", &UIButton::hoverColor, { .tooltip = "Fare üstünde ya da klavye / gamepad ile seçili" })
+		.field("pressedColor", &UIButton::pressedColor)
+		.field("disabledColor", &UIButton::disabledColor);
 }

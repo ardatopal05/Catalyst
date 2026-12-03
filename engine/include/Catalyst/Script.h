@@ -26,7 +26,7 @@
 // Zamana bağlı değerler (AnimationCurve)
 #include "Catalyst/AnimationCurve.h"
 
-// Asset'ler (Mesh, Material, Texture) ve script alanlarının özellikleri (CATALYST_RANGE...)
+// Asset'ler (Mesh, Material, Texture, Font...) ve script alanlarının özellikleri (CATALYST_RANGE...)
 #include "Catalyst/Asset.h"
 #include "Catalyst/ScriptAttributes.h"
 
@@ -49,12 +49,14 @@
 #include "Catalyst/Scene/Scene.h"
 #include "Catalyst/Scene/SkinnedMeshRenderer.h"
 #include "Catalyst/Scene/Transform.h"
+#include "Catalyst/Scene/UI.h"
 
-// Zaman, girdi, log ve debug çizimi
+// Zaman, girdi, ekran boyutu, log ve debug çizimi
 #include "Catalyst/Debug.h"
 #include "Catalyst/Input.h"
 #include "Catalyst/KeyCodes.h"
 #include "Catalyst/MouseCodes.h"
+#include "Catalyst/Screen.h"
 #include "Catalyst/Time.h"
 #include "Catalyst/Timestep.h"
 #include "Catalyst/UUID.h"

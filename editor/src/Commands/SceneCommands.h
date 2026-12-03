@@ -182,6 +182,7 @@ namespace Catalyst::Editor {
 		std::string m_type;
 		bool m_behaviour;
 		size_t m_index = 0;	// eklenen Behaviour'un sırası
+		bool m_addedRect = false;	// arayüz bileşeni için RectTransform da eklendi
 	};
 
 	class RemoveComponentCommand final : public Command {

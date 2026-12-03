@@ -8,7 +8,7 @@
 #include <vector>
 
 namespace Catalyst {
-	enum class AssetType : uint8_t { None, Texture, Mesh, Material, Shader, Model, Scene, Prefab, AudioClip, AnimationClip };
+	enum class AssetType : uint8_t { None, Texture, Mesh, Material, Shader, Model, Scene, Prefab, AudioClip, AnimationClip, Font };
 
 	CATALYST_API const char* assetTypeName(AssetType type);
 	CATALYST_API AssetType assetTypeFromString(std::string_view text);
@@ -73,6 +73,7 @@ namespace Catalyst {
 		inline constexpr UUID QuadMesh{ 0xCA7A11570000B005ull };
 		inline constexpr UUID DefaultMaterial{ 0xCA7A11570000C001ull };
 		inline constexpr UUID LitShader{ 0xCA7A11570000D001ull };
+		inline constexpr UUID DefaultFont{ 0xCA7A11570000E001ull };	// engine://fonts/Inter.ttf
 	}
 
 	// Alt asset kimliği: modelin kimliğinden ve alt asset'in sırasından türetilir (aynı model için hep aynı).

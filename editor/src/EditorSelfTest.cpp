@@ -7,7 +7,11 @@
 #include "Audio/AudioClipData.h"
 #include "Audio/AudioEngine.h"
 #include "Audio/AudioWorld.h"
+#include "Core/FileSystem/FileSystem.h"
 #include "Core/Input/GameInput.h"
+#include "GameUI/FontAtlas.h"
+#include "GameUI/UIRenderer.h"
+#include "Renderer/SceneRenderer.h"
 #include "Scene/ComponentRegistry.h"
 #include "Scene/Prefab.h"
 #include "Serialization/SceneSerializer.h"
@@ -259,6 +263,14 @@ void* EditorSelfTest::runtimeField(UUID id, std::string_view typeName, std::stri
 			return field->getAddress(SceneHost::getBehaviour(entity, i));
 	}
 	return nullptr;
+}
+
+void EditorSelfTest::beforeRuntimeUpdate() {
+	if (!m_beforeRuntime)
+		return;
+	const std::function<void()> action = std::move(m_beforeRuntime);
+	m_beforeRuntime = nullptr;
+	action();
 }
 
 void EditorSelfTest::update() {
@@ -1529,12 +1541,294 @@ void EditorSelfTest::update() {
 		const Vector3 second(0.7f, 0.6f, 2.6f);
 		Actions::instantiatePrefab(m_context, prefab, {}, &second);
 
+		// Oyun arayüzü (menüdeki öğelerle): sol üstte puan paneli, altta ortada buton
+		const Entity scorePanel = Actions::createEntity(m_context, Actions::CreateKind::UIPanel);
+		check(scorePanel && scorePanel.getParent().hasComponent<Canvas>(), "arayüz paneli (canvas'ıyla)");
+		if (scorePanel) {
+			scorePanel.setName("Puan Paneli");
+			scorePanel.getParent().setName("Arayüz");
+			RectTransform& rect = *scorePanel.getComponent<RectTransform>();
+			rect.setAnchors({ 0.0f, 0.0f });
+			rect.position = { 32.0f, 32.0f };
+			rect.size = { 420.0f, 120.0f };
+			const Entity scoreText = scene.createEntity("Puan", scorePanel);
+			RectTransform& textRect = scoreText.addComponent<RectTransform>();
+			textRect.setAnchors({ 0.0f, 0.0f }, { 1.0f, 1.0f });
+			textRect.size = { -48.0f, 0.0f };
+			UIText& text = scoreText.addComponent<UIText>();
+			text.text = "Puan: 0";
+			text.fontSize = 56.0f;
+			text.verticalAlignment = TextVerticalAlignment::Middle;
+			text.color = Color(1.0f, 0.85f, 0.3f, 1.0f);
+			text.outlineWidth = 3.0f;
+			text.outlineColor = Color(0.05f, 0.05f, 0.1f, 1.0f);
+		}
+		if (const Entity startButton = Actions::createEntity(m_context, Actions::CreateKind::UIButton)) {
+			startButton.setName("Başla Butonu");
+			RectTransform& rect = *startButton.getComponent<RectTransform>();
+			rect.setAnchors({ 0.5f, 1.0f });
+			rect.position = { 0.0f, -48.0f };
+			if (const Entity label = startButton.findChild("Yazı"))
+				label.getComponent<UIText>()->text = "Başla";
+		}
+
 		// Kamera: sahneyi önden, biraz yukarıdan görsün
 		if (const Entity camera = scene.findByName("Ana Kamera")) {
 			camera.getTransform().position = Vector3(0.0f, 2.8f, 7.6f);
 			camera.getTransform().lookAt(Vector3(0.0f, 0.8f, 0.0f));
 		}
 		check(m_hooks.save && m_hooks.save(), "örnek sahne kaydedilir");
+		m_step = 100;
+		return;
+	}
+	// --- Oyun arayüzü (roadmap 9.6), şablondan yeni projede ---
+	case 1300: {
+		if (m_frames < 30)
+			return;
+		Scene& scene = *m_context.editScene;
+		const size_t count = scene.getEntityCount();
+		const Entity button = Actions::createEntity(m_context, Actions::CreateKind::UIButton);
+		const Entity canvas = button ? button.getParent() : Entity();
+		check(button && button.hasComponent<RectTransform>() && button.hasComponent<UIImage>() && button.hasComponent<UIButton>(),
+			"menüden buton (RectTransform, UIImage, UIButton)");
+		check(canvas && canvas.hasComponent<Canvas>() && canvas.hasComponent<RectTransform>(), "canvas yoksa butonla birlikte oluşturulur");
+		const Entity label = button ? button.findChild("Yazı") : Entity();
+		check(label && label.hasComponent<UIText>() && label.getComponent<UIText>()->text == "Buton", "butonun yazısı (çocuk nesne)");
+		check(button && m_context.selection.getPrimary() == button.getID(), "oluşturulan buton seçilir");
+		if (!button || !canvas) {
+			m_step = 100;
+			return;
+		}
+		m_created = button.getID();
+		m_root = canvas.getID();
+		m_context.history.undo(m_context);
+		check(!scene.findByID(m_root) && !scene.findByID(m_created) && scene.getEntityCount() == count, "undo canvas'ı ve butonu birlikte geri alır");
+		m_context.history.redo(m_context);
+		check(scene.findByID(m_root) && scene.findByID(m_created), "redo ikisini aynı kimliklerle geri getirir");
+
+		const Entity text = Actions::createEntity(m_context, Actions::CreateKind::UIText);
+		check(text && text.hasComponent<UIText>() && text.getParent().getID() == m_root, "yeni yazı var olan canvas'ın altına");
+		const Entity holder = Actions::createEntity(m_context, Actions::CreateKind::Empty);
+		m_context.execute(std::make_unique<AddComponentCommand>(holder.getID(), "UIImage", false));
+		check(holder.hasComponent<UIImage>() && holder.hasComponent<RectTransform>(), "UIImage eklenince RectTransform da eklenir");
+		m_context.history.undo(m_context);
+		check(!holder.hasComponent<UIImage>() && !holder.hasComponent<RectTransform>(), "undo ikisini birlikte kaldırır");
+
+		// Projeye yazı tipi dosyası ve butonu dinleyen script.
+		std::error_code ec;
+		const std::filesystem::path fonts = m_context.project.getAssetsDirectory() / "Fonts";
+		std::filesystem::create_directories(fonts, ec);
+		std::filesystem::copy_file(FileSystem::resolve("engine://fonts/Inter.ttf"), fonts / "Baslik.ttf", std::filesystem::copy_options::overwrite_existing, ec);
+		check(!ec, "yazı tipi dosyası projeye kopyalanır");
+		const std::filesystem::path scripts = m_context.project.getScriptsDirectory() / "Scripts";
+		std::filesystem::create_directories(scripts, ec);
+		std::ofstream(scripts / "MenuProbe.h", std::ios::binary | std::ios::trunc)
+			<< "#pragma once\n#include <Catalyst/Script.h>\n#include <string>\nusing namespace Catalyst;\n\n"
+			<< "// Butona her tıklanınca sayar ve yazısını değiştirir (test okur).\n"
+			<< "class MenuProbe : public Behaviour {\npublic:\n"
+			<< "\tFont titleFont;\n\tint clicks = 0;\n\tbool laidOut = false;\n\tbool hovered = false;\n\tint screenWidth = 0;\n\n"
+			<< "\tvoid onUpdate(Timestep ts) override {\n"
+			<< "\t\tUIButton* button = getComponent<UIButton>();\n"
+			<< "\t\tconst RectTransform* rect = getComponent<RectTransform>();\n"
+			<< "\t\tlaidOut = rect && rect->isLaidOut();\n"
+			<< "\t\thovered = button && button->isHovered();\n"
+			<< "\t\tscreenWidth = Screen::getWidth();\n"
+			<< "\t\tif (!button || !button->wasClicked())\n\t\t\treturn;\n"
+			<< "\t\t++clicks;\n"
+			<< "\t\tif (Entity child = getEntity().findChild(\"Yazı\"))\n"
+			<< "\t\t\tif (UIText* label = child.getComponent<UIText>())\n"
+			<< "\t\t\t\tlabel->text = \"Tıklandı: \" + std::to_string(clicks);\n"
+			<< "\t}\n};\n";
+		m_scriptsStarted = std::chrono::steady_clock::now();
+		m_reloadsBefore = m_hooks.scripting ? m_hooks.scripting->getReloadCount() : 0;
+		m_step = 1301;
+		return;
+	}
+	case 1301: {
+		if (!waitForScripts(m_reloadsBefore) && ComponentRegistry::findBehaviourType("MenuProbe") == nullptr)
+			return;
+		const Reflection::TypeInfo* type = Reflection::findType("MenuProbe");
+		const Reflection::FieldInfo* field = type ? type->findField("titleFont") : nullptr;
+		check(field && field->kind == Reflection::FieldKind::Font, "script'teki Font alanı kaydedilir (Inspector'da asset alanı)");
+		m_context.execute(std::make_unique<AddComponentCommand>(m_created, "MenuProbe", true));
+		m_stepFrames = 0;
+		m_step = 1302;
+		return;
+	}
+	case 1302: {
+		const UUID font = m_context.assets->findByPath("Fonts/Baslik.ttf");
+		if (!font.isValid() && ++m_stepFrames < 300)
+			return;
+		const AssetMetadata* metadata = font.isValid() ? m_context.assets->getMetadata(font) : nullptr;
+		check(metadata && metadata->type == AssetType::Font, ".ttf dosyası Font asset'i olur");
+		const Entity button = m_context.editScene->findByID(m_created);
+		if (metadata) {
+			m_context.assets->getFont(font);	// yüklemeyi başlatır (atlas ilk seferde oluşturulur, sonra Library'den)
+			m_context.assets->waitForLoads();
+			const FontAsset* asset = m_context.assets->getFont(font);
+			check(asset && asset->data && asset->data->glyphs.size() > 300 && asset->texture.isValid(), "yazı tipi yüklenir (atlas ve harfler)");
+			const Entity label = button.findChild("Yazı");
+			if (UIText* text = label ? label.getComponent<UIText>() : nullptr)
+				text->font = Font(font);
+			if (auto* titleFont = static_cast<Font*>(editField(button, "MenuProbe", "titleFont")))
+				*titleFont = Font(font);
+		}
+		m_font = font;
+		m_context.selection.select(m_created);
+		m_stepFrames = 0;
+		m_step = 1303;
+		return;
+	}
+	case 1303: {
+		if (++m_stepFrames < 4)
+			return;
+		check(m_sceneView.isUIMode(), "arayüz öğesi seçilince sahne görünümü 2D arayüz görünümüne geçer");
+		check(m_context.renderer && m_context.renderer->getUIRenderer().getLastQuads() > 0, "arayüz çizilir");
+		const Entity camera = SceneHost::findMainCamera(*m_context.editScene);
+		if (camera)
+			m_context.selection.select(camera.getID());
+		m_stepFrames = 0;
+		m_step = 1304;
+		return;
+	}
+	case 1304: {
+		if (++m_stepFrames < 4)
+			return;
+		check(!m_sceneView.isUIMode(), "3D nesne seçilince 3D görünüme döner");
+		m_hooks.play();
+		m_stepFrames = 0;
+		m_step = 1305;
+		return;
+	}
+	case 1305: {
+		if (!GameInput::isEnabled() && ++m_stepFrames < 120)
+			return;
+		if (++m_stepFrames < 130)
+			return;	// birkaç frame: yerleşim ve script'ler çalışsın
+		check(GameInput::isEnabled(), "Play'de Oyun görünümü odağa gelir");
+		const Entity button = m_context.runtimeScene ? m_context.runtimeScene->findByID(m_created) : Entity();
+		const RectTransform* rect = button ? button.getComponent<RectTransform>() : nullptr;
+		const auto* laidOut = static_cast<const bool*>(runtimeField(m_created, "MenuProbe", "laidOut"));
+		const auto* screenWidth = static_cast<const int32_t*>(runtimeField(m_created, "MenuProbe", "screenWidth"));
+		check(rect && rect->isLaidOut() && laidOut && *laidOut, "butonun ekrandaki yeri hesaplanır (script RectTransform'dan okur)");
+		check(Screen::getWidth() > 0 && Screen::getWidth() == static_cast<int>(GameInput::getScreenSize().x) && screenWidth
+			&& *screenWidth == Screen::getWidth(), "Screen: Oyun görünümünün boyutu");
+		if (!rect) {
+			m_hooks.stop();
+			m_step = 100;
+			return;
+		}
+		m_buttonPoint = rect->getScreenCenter();
+		const glm::vec2 point = GameInput::getViewportOrigin() + glm::vec2(m_buttonPoint.x, m_buttonPoint.y);
+		m_beforeRuntime = [point] { InputState::getGlobal().moveMouse(point); };
+		m_stepFrames = 0;
+		m_step = 1306;
+		return;
+	}
+	case 1306: {
+		if (++m_stepFrames < 3)
+			return;
+		const Entity button = m_context.runtimeScene->findByID(m_created);
+		const auto* hovered = static_cast<const bool*>(runtimeField(m_created, "MenuProbe", "hovered"));
+		check(button.getComponent<UIButton>()->isHovered() && hovered && *hovered, "fare butonun üstünde: hover");
+		const glm::vec2 point = GameInput::getViewportOrigin() + glm::vec2(m_buttonPoint.x, m_buttonPoint.y);
+		m_beforeRuntime = [point] {
+			InputState::getGlobal().moveMouse(point);
+			InputState::getGlobal().pressMouseButton(Mouse::ButtonLeft);
+		};
+		m_step = 1307;
+		return;
+	}
+	case 1307: {
+		check(m_context.runtimeScene->findByID(m_created).getComponent<UIButton>()->isPressed(), "fareyle basılınca buton basılı");
+		m_beforeRuntime = [] { InputState::getGlobal().releaseMouseButton(Mouse::ButtonLeft); };
+		m_step = 1308;
+		return;
+	}
+	case 1308: {
+		const auto* clicks = static_cast<const int32_t*>(runtimeField(m_created, "MenuProbe", "clicks"));
+		check(clicks && *clicks == 1, "fareyle tıklanınca wasClicked (bir kez)");
+		// Fare boşluğa; klavyeyle gezilip Enter'la tıklanır.
+		const glm::vec2 corner = GameInput::getViewportOrigin() + glm::vec2(2.0f, 2.0f);
+		m_beforeRuntime = [corner] {
+			InputState::getGlobal().moveMouse(corner);
+			InputState::getGlobal().pressKey(Key::Down);
+		};
+		m_step = 1309;
+		return;
+	}
+	case 1309: {
+		const UIButton* button = m_context.runtimeScene->findByID(m_created).getComponent<UIButton>();
+		check(button->isHovered() && !button->isPressed(), "ok tuşuyla buton seçilir");
+		m_beforeRuntime = [] {
+			InputState::getGlobal().releaseKey(Key::Down);
+			InputState::getGlobal().pressKey(Key::Enter);
+		};
+		m_step = 1310;
+		return;
+	}
+	case 1310: {
+		check(m_context.runtimeScene->findByID(m_created).getComponent<UIButton>()->isPressed(), "Enter'a basılınca seçili buton basılı");
+		m_beforeRuntime = [] { InputState::getGlobal().releaseKey(Key::Enter); };
+		m_step = 1311;
+		return;
+	}
+	case 1311: {
+		const auto* clicks = static_cast<const int32_t*>(runtimeField(m_created, "MenuProbe", "clicks"));
+		check(clicks && *clicks == 2, "Enter bırakılınca tıklanır");
+		m_beforeRuntime = [] {
+			InputState& input = InputState::getGlobal();
+			input.setGamepadSimulated(0, true);
+			InputState::GamepadButtons buttons{};
+			buttons[GamepadButton::A] = true;
+			input.setGamepad(0, true, buttons, {});
+		};
+		m_step = 1312;
+		return;
+	}
+	case 1312: {
+		m_beforeRuntime = [] { InputState::getGlobal().setGamepad(0, true, {}, {}); };
+		m_step = 1313;
+		return;
+	}
+	case 1313: {
+		const auto* clicks = static_cast<const int32_t*>(runtimeField(m_created, "MenuProbe", "clicks"));
+		check(clicks && *clicks == 3, "gamepad'in A tuşuyla tıklanır");
+		const Entity button = m_context.runtimeScene->findByID(m_created);
+		const Entity label = button.findChild("Yazı");
+		const UIText* text = label ? label.getComponent<UIText>() : nullptr;
+		check(text && text->text == "Tıklandı: 3", "script butonun yazısını değiştirir");
+		check(m_context.renderer && m_context.renderer->getUIRenderer().getLastQuads() > 0 && m_context.renderer->getUIRenderer().getLastDrawCalls() > 0,
+			"Oyun görünümünde arayüz çizilir");
+		button.getComponent<UIButton>()->interactable = false;
+		m_beforeRuntime = [] { InputState::getGlobal().pressKey(Key::Enter); };
+		m_step = 1314;
+		return;
+	}
+	case 1314: {
+		m_beforeRuntime = [] { InputState::getGlobal().releaseKey(Key::Enter); };
+		m_step = 1315;
+		return;
+	}
+	case 1315: {
+		const auto* clicks = static_cast<const int32_t*>(runtimeField(m_created, "MenuProbe", "clicks"));
+		check(clicks && *clicks == 3, "etkileşime kapalı buton tıklanmaz");
+		InputState::getGlobal().setGamepad(0, false);
+		InputState::getGlobal().setGamepadSimulated(0, false);
+		m_hooks.stop();
+		const Entity button = m_context.editScene->findByID(m_created);
+		const Entity label = button ? button.findChild("Yazı") : Entity();
+		const UIText* text = label ? label.getComponent<UIText>() : nullptr;
+		check(!m_context.runtimeScene && text && text->text == "Buton" && button.getComponent<UIButton>()->interactable,
+			"Stop'ta düzenlenen sahne Play öncesi halinde");
+		check(m_hooks.save && m_hooks.save(), "sahne kaydedilir");
+		std::ifstream file(m_context.project.getAssetsDirectory() / "Scenes" / "Main.cscene", std::ios::binary);
+		const std::string scene((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+		check(scene.find("Canvas:") != std::string::npos && scene.find("RectTransform:") != std::string::npos && scene.find("UIButton:") != std::string::npos
+			&& scene.find("UIText:") != std::string::npos && scene.find("MenuProbe") != std::string::npos,
+			"sahne dosyasında arayüz bileşenleri ve script");
+		check(m_font.isValid() && scene.find(std::format("{:016X}", m_font.getValue())) != std::string::npos, "sahne dosyasında yazı tipinin kimliği");
+		m_context.selection.select(m_created);
 		m_step = 100;
 		return;
 	}

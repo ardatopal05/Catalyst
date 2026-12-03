@@ -16,12 +16,15 @@ void Editor::Gui::loadFonts(const std::filesystem::path& resources, float scale)
 		return;
 	}
 	io.Fonts->Clear();
-	ImFontConfig config;
-	config.OversampleH = 2;
-	ImFont* font = io.Fonts->AddFontFromFileTTF(text.string().c_str(), 15.0f * scale, &config);
-
 	// İkonlar metin yazı tipine katılır: "ICON_FA_CUBE \" Küp\"" tek bir dizgi olarak yazılır.
 	static const ImWchar iconRanges[] = { ICON_MIN_FA, ICON_MAX_FA, 0 };
+	ImFontConfig config;
+	config.OversampleH = 2;
+	// Inter'in de özel kullanım alanında (PUA) harfleri var: ikonların aralığı ondan alınmaz, yoksa bazı ikonların
+	// (ör. ICON_FA_DISPLAY) yerine Inter'in küçük harfleri çizilir.
+	config.GlyphExcludeRanges = iconRanges;
+	ImFont* font = io.Fonts->AddFontFromFileTTF(text.string().c_str(), 15.0f * scale, &config);
+
 	ImFontConfig iconConfig;
 	iconConfig.MergeMode = true;
 	iconConfig.PixelSnapH = true;
@@ -162,6 +165,11 @@ namespace {
 bool Editor::Gui::inputText(const char* id, std::string& value, ImGuiInputTextFlags flags) {
 	flags |= ImGuiInputTextFlags_CallbackResize;
 	return ImGui::InputText(id, value.data(), value.capacity() + 1, flags, resizeCallback, &value);
+}
+
+bool Editor::Gui::inputTextMultiline(const char* id, std::string& value, float height, ImGuiInputTextFlags flags) {
+	flags |= ImGuiInputTextFlags_CallbackResize;
+	return ImGui::InputTextMultiline(id, value.data(), value.capacity() + 1, ImVec2(-FLT_MIN, height), flags, resizeCallback, &value);
 }
 
 bool Editor::Gui::toggleButton(const char* label, bool active, const char* tooltip) {

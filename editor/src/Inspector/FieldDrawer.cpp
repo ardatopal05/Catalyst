@@ -70,6 +70,7 @@ namespace {
 		case FieldKind::Prefab: return AssetType::Prefab;
 		case FieldKind::AudioClip: return AssetType::AudioClip;
 		case FieldKind::AnimationClip: return AssetType::AnimationClip;
+		case FieldKind::Font: return AssetType::Font;
 		default: return AssetType::None;
 		}
 	}
@@ -116,7 +117,10 @@ namespace {
 			result.track(ImGui::DragScalar("##v", ImGuiDataType_Double, value, 0.05f, nullptr, nullptr, "%.4f"));
 			break;
 		case FieldKind::String:
-			result.track(Gui::inputText("##v", *static_cast<std::string*>(value)));
+			if (attributes.multiline)
+				result.track(Gui::inputTextMultiline("##v", *static_cast<std::string*>(value), ImGui::GetTextLineHeight() * 4.0f));
+			else
+				result.track(Gui::inputText("##v", *static_cast<std::string*>(value)));
 			break;
 		case FieldKind::Vector2:
 			result.track(ImGui::DragFloat2("##v", &static_cast<Vector2*>(value)->x, 0.05f, 0.0f, 0.0f, "%.3f"));
@@ -221,6 +225,15 @@ namespace {
 			result |= edit;
 			break;
 		}
+		case FieldKind::Font: {
+			auto* font = static_cast<Font*>(value);
+			UUID id = font->getID();
+			const EditResult edit = drawAssetField("##v", id, AssetType::Font, context);
+			if (edit.changed)
+				*font = Font(id);
+			result |= edit;
+			break;
+		}
 		case FieldKind::Array:
 			break;	// drawField'da
 		}
@@ -245,6 +258,7 @@ namespace {
 		case AssetType::Prefab: return ICON_FA_CUBE;
 		case AssetType::AudioClip: return ICON_FA_FILE_AUDIO;
 		case AssetType::AnimationClip: return ICON_FA_PERSON_RUNNING;
+		case AssetType::Font: return ICON_FA_FONT;
 		case AssetType::Shader: return ICON_FA_CODE;
 		default: return ICON_FA_FILE;
 		}

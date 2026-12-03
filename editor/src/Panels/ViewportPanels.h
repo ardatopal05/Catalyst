@@ -18,6 +18,8 @@ namespace Catalyst::Editor {
 	//     sonra GPU'dan okunur (senkron okuma pipeline'ı durdururdu).
 	//   - Gizmo'lar (ImGuizmo): taşı / döndür / ölçekle; bir sürükleme tek undo adımı, çoklu seçimde ortak pivot.
 	//   - Sürükle-bırak: model / mesh zemine yerleşir, materyal bırakıldığı nesneye atanır, sahne açılır.
+	//   - Arayüz görünümü (2D): ekran canvas'ları oyun görüntüsünün boyutunda; öğe tıklanarak seçilir, sürüklenerek taşınır,
+	//     kenar ve köşelerdeki tutamaçlarla boyutlandırılır. Bir arayüz öğesi seçilince kendiliğinden açılır.
 	class SceneViewPanel final : public Panel {
 	public:
 		SceneViewPanel();
@@ -39,6 +41,12 @@ namespace Catalyst::Editor {
 		// Bir asset'i görünümdeki bir piksele bırakır (sürükle-bırak): model/mesh zemine yerleşir (oluşan entity döner),
 		// materyal o pikseldeki nesneye atanır, sahne açılır.
 		Entity dropAsset(EditorContext& context, UUID asset, const ImVec2& pixel);
+
+		bool isUIMode() const { return m_uiMode; }
+		void setUIMode(bool enabled);
+		// Arayüz görünümünde: ekran pikseli (oyun görüntüsünde) -> görünümün pikseli ve tersi.
+		glm::vec2 uiScreenToView(glm::vec2 screen) const { return m_uiPan + screen * m_uiZoom; }
+		glm::vec2 uiViewToScreen(glm::vec2 view) const { return (view - m_uiPan) / m_uiZoom; }
 	private:
 		struct PickRequest {
 			uint32_t x = 0, y = 0;
@@ -64,6 +72,9 @@ namespace Catalyst::Editor {
 		glm::mat4 getProjectionMatrix() const;
 		// Görünümdeki bir pikselden çıkan ışının zeminle (y = 0) kesiştiği nokta; yoksa kameranın odak noktası.
 		Vector3 groundPoint(const ImVec2& pixel) const;
+		// Arayüz görünümü: çerçeve, seçim, tutamaçlar; tıklama, taşıma, boyutlandırma, kaydırma ve yakınlaştırma.
+		void drawUIMode(EditorContext& context, const ImVec2& imageMin);
+		void fitUIView(glm::vec2 screen);
 
 		RenderTarget m_target, m_display, m_idTarget;
 		RHI::BufferHandle m_readback;
@@ -88,6 +99,25 @@ namespace Catalyst::Editor {
 		ImVec2 m_size{ 0.0f, 0.0f };
 		bool m_visible = false, m_hovered = false;
 		bool m_showGrid = true, m_showIcons = true;
+
+		struct UIDrag {
+			UUID entity;
+			int handleX = 0, handleY = 0;		// ikisi 0: taşıma; -1 / 1: sol-üst / sağ-alt kenar
+			ImVec2 mouseStart{ 0.0f, 0.0f };
+			RectTransform start;
+			glm::vec2 startSize{ 0.0f };		// başlangıçtaki gerçek boyut
+			glm::mat2 parentToScreen{ 1.0f };	// parent'ın yerel uzayı -> ekran (doğrusal kısım)
+			std::string before;
+			bool moved = false;
+		};
+		std::optional<UIDrag> m_uiDrag;
+		bool m_uiMode = false;
+		bool m_uiFitPending = true;
+		float m_uiZoom = 1.0f;
+		glm::vec2 m_uiPan{ 0.0f };
+		glm::vec2 m_uiScreen{ 0.0f };			// son yerleşimin ekran boyutu
+		UUID m_lastSelection = UUID::invalid();
+		bool m_uiPanning = false;
 	};
 
 	// Game görünümü: sahnenin kendi kamerasından (primary), debug çizimleri olmadan. En-boy oranı seçilebilir.

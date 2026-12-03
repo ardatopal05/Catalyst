@@ -356,6 +356,11 @@ void AddComponentCommand::execute(EditorContext& context) {
 		}
 	}
 	else if (const ComponentType* type = ComponentRegistry::find(m_type)) {
+		// Arayüz bileşenleri bir dikdörtgene yerleşir: RectTransform'u yoksa o da eklenir (aynı adımda geri alınır).
+		const bool ui = m_type == "Canvas" || m_type == "UIImage" || m_type == "UIText" || m_type == "UIButton";
+		m_addedRect = ui && !entity.hasComponent<RectTransform>();
+		if (m_addedRect)
+			entity.addComponent<RectTransform>();
 		type->add(SceneHost::getRegistry(*context.editScene), SceneHost::getHandle(entity));
 	}
 }
@@ -368,6 +373,8 @@ void AddComponentCommand::undo(EditorContext& context) {
 		SceneHost::removeBehaviour(entity, m_index);
 	else if (const ComponentType* type = ComponentRegistry::find(m_type))
 		type->remove(SceneHost::getRegistry(*context.editScene), SceneHost::getHandle(entity));
+	if (m_addedRect)
+		entity.removeComponent<RectTransform>();
 }
 
 void RemoveComponentCommand::execute(EditorContext& context) {

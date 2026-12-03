@@ -88,6 +88,9 @@
     <Filter Include="src\Animation">
       <UniqueIdentifier>{1eb2f07c-8872-484e-a403-9c69c3119554}</UniqueIdentifier>
     </Filter>
+    <Filter Include="src\GameUI">
+      <UniqueIdentifier>{6f1c2a9e-3b7d-4e58-a0c4-91d2e7b35c18}</UniqueIdentifier>
+    </Filter>
     <Filter Include="src\Audio">
       <UniqueIdentifier>{1745f4fc-a03f-4e8a-bcae-30516deecf41}</UniqueIdentifier>
     </Filter>
@@ -444,6 +447,24 @@
     <ClInclude Include="src\Audio\AudioVoice.h">
       <Filter>src\Audio</Filter>
     </ClInclude>
+    <ClInclude Include="src\GameUI\FontAtlas.h">
+      <Filter>src\GameUI</Filter>
+    </ClInclude>
+    <ClInclude Include="src\GameUI\TextLayout.h">
+      <Filter>src\GameUI</Filter>
+    </ClInclude>
+    <ClInclude Include="src\GameUI\UISystem.h">
+      <Filter>src\GameUI</Filter>
+    </ClInclude>
+    <ClInclude Include="src\GameUI\UIRenderer.h">
+      <Filter>src\GameUI</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Catalyst\Scene\UI.h">
+      <Filter>include\Catalyst\Scene</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Catalyst\Screen.h">
+      <Filter>include\Catalyst</Filter>
+    </ClInclude>
     <ClInclude Include="src\Audio\AudioWorld.h">
       <Filter>src\Audio</Filter>
     </ClInclude>
@@ -654,6 +675,9 @@
     <None Include="assets\shaders\ImGui.hlsl">
       <Filter>assets\shaders</Filter>
     </None>
+    <None Include="assets\shaders\UI.hlsl">
+      <Filter>assets\shaders</Filter>
+    </None>
     <None Include="assets\shaders\Lit.hlsl">
       <Filter>assets\shaders</Filter>
     </None>
@@ -836,6 +860,18 @@
     </ClCompile>
     <ClCompile Include="src\Audio\AudioVoice.cpp">
       <Filter>src\Audio</Filter>
+    </ClCompile>
+    <ClCompile Include="src\GameUI\TextLayout.cpp">
+      <Filter>src\GameUI</Filter>
+    </ClCompile>
+    <ClCompile Include="src\GameUI\UISystem.cpp">
+      <Filter>src\GameUI</Filter>
+    </ClCompile>
+    <ClCompile Include="src\GameUI\UIRenderer.cpp">
+      <Filter>src\GameUI</Filter>
+    </ClCompile>
+    <ClCompile Include="src\GameUI\FontAtlas.cpp">
+      <Filter>src\GameUI</Filter>
     </ClCompile>
     <ClCompile Include="src\Audio\AudioWorld.cpp">
       <Filter>src\Audio</Filter>

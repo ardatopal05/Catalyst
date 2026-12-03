@@ -18,6 +18,7 @@
 namespace Catalyst {
 	struct AnimationClipData;
 	struct AudioClipData;
+	struct FontData;
 	struct PrefabData;
 	class Scene;
 	struct Image;
@@ -26,6 +27,12 @@ namespace Catalyst {
 		RHI::TextureHandle texture;
 		uint32_t width = 0;
 		uint32_t height = 0;
+	};
+
+	// Yazı tipinin oyun arayüzü hali: harf ölçüleri ve atlas texture'ı (RGBA8, linear veri).
+	struct FontAsset {
+		std::shared_ptr<const FontData> data;
+		RHI::TextureHandle texture;
 	};
 
 	// Bir glTF modelinin sahneye eklenebilir hali: alt asset'lerin (mesh, materyal, animasyon) kimlikleri + node ağacı.
@@ -75,6 +82,9 @@ namespace Catalyst {
 		// Ses dosyasının verisi (çözülmüş ya da sıkıştırılmış). Yüklenmemişse yüklemeyi başlatır (işçi thread'de) ve nullptr
 		// döner. Dosya değişince yeni veri döner; eskisini çalan sesler onu tutar.
 		virtual std::shared_ptr<const AudioClipData> getAudioClip(UUID id) = 0;
+		// Yazı tipinin atlası ve ölçüleri. Yüklenmemişse yüklemeyi başlatır (atlas işçi thread'de üretilir ya da önbellekten
+		// okunur) ve nullptr döner. Dosya değişince yeni atlas.
+		virtual const FontAsset* getFont(UUID id) = 0;
 		virtual const GpuMaterial* getMaterial(UUID id) = 0;
 		virtual const ModelAsset* getModel(UUID id) = 0;
 		virtual RHI::ShaderHandle getShader(UUID id) = 0;

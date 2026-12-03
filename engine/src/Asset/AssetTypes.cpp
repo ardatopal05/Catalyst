@@ -8,7 +8,7 @@
 using namespace Catalyst;
 
 namespace {
-	constexpr std::array<std::pair<AssetType, const char*>, 10> TypeNames = { {
+	constexpr std::array<std::pair<AssetType, const char*>, 11> TypeNames = { {
 		{ AssetType::None, "None" },
 		{ AssetType::Texture, "Texture" },
 		{ AssetType::Mesh, "Mesh" },
@@ -19,6 +19,7 @@ namespace {
 		{ AssetType::Prefab, "Prefab" },
 		{ AssetType::AudioClip, "AudioClip" },
 		{ AssetType::AnimationClip, "AnimationClip" },
+		{ AssetType::Font, "Font" },
 	} };
 }
 
@@ -55,6 +56,8 @@ AssetType Catalyst::assetTypeFromExtension(std::string_view extension) {
 		return AssetType::Prefab;
 	if (lower == ".wav" || lower == ".mp3" || lower == ".ogg" || lower == ".flac")
 		return AssetType::AudioClip;
+	if (lower == ".ttf" || lower == ".otf")
+		return AssetType::Font;
 	return AssetType::None;
 }
 

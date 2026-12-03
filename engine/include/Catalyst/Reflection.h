@@ -41,6 +41,7 @@ namespace Catalyst::Reflection {
 		AudioClip,
 		AnimationClip,
 		Curve,		// AnimationCurve
+		Font,
 	};
 
 	// Sayı alanlarının sınırları Inspector'da kesindir (yazılan değer de sınırlanır) ve dosyadan okunan değere de uygulanır.
@@ -52,6 +53,7 @@ namespace Catalyst::Reflection {
 		bool hasMinimum = false;
 		bool hideInInspector = false;
 		bool readOnly = false;
+		bool multiline = false;		// metin alanı: çok satırlı kutu
 		std::string tooltip;
 	};
 
@@ -158,6 +160,7 @@ namespace Catalyst::Reflection {
 			else if constexpr (std::is_same_v<M, AudioClip>) info.kind = FieldKind::AudioClip;
 			else if constexpr (std::is_same_v<M, AnimationClip>) info.kind = FieldKind::AnimationClip;
 			else if constexpr (std::is_same_v<M, AnimationCurve>) info.kind = FieldKind::Curve;
+			else if constexpr (std::is_same_v<M, Font>) info.kind = FieldKind::Font;
 			else
 				static_assert(AlwaysFalse<M>, "Bu alan tipi kaydedilemez (bkz. Catalyst/ScriptAttributes.h'taki liste).");
 			return true;

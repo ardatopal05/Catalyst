@@ -28,6 +28,8 @@ namespace Catalyst::Editor::Gui {
 
 	// std::string için metin kutusu (ImGui'nin kendi std::string desteği derlenmiyor).
 	bool inputText(const char* id, std::string& value, ImGuiInputTextFlags flags = 0);
+	// Çok satırlı metin kutusu (genişlik: kalan alan).
+	bool inputTextMultiline(const char* id, std::string& value, float height, ImGuiInputTextFlags flags = 0);
 	// Seçili (açık) görünen ikon düğmesi; tıklanınca true.
 	bool toggleButton(const char* label, bool active, const char* tooltip = nullptr);
 	// Soluk renkli açıklama metni (sarmalı).

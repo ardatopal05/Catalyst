@@ -52,6 +52,11 @@ namespace {
 			result[static_cast<size_t>(Detail::ComponentId::AudioListener)] = makeType<AudioListener>("AudioListener", "Ses");
 			result[static_cast<size_t>(Detail::ComponentId::SkinnedMeshRenderer)] = makeType<SkinnedMeshRenderer>("SkinnedMeshRenderer", "Render");
 			result[static_cast<size_t>(Detail::ComponentId::Animator)] = makeType<Animator>("Animator", "Animasyon");
+			result[static_cast<size_t>(Detail::ComponentId::Canvas)] = makeType<Canvas>("Canvas", "UI");
+			result[static_cast<size_t>(Detail::ComponentId::RectTransform)] = makeType<RectTransform>("RectTransform", "UI");
+			result[static_cast<size_t>(Detail::ComponentId::UIImage)] = makeType<UIImage>("UIImage", "UI");
+			result[static_cast<size_t>(Detail::ComponentId::UIText)] = makeType<UIText>("UIText", "UI");
+			result[static_cast<size_t>(Detail::ComponentId::UIButton)] = makeType<UIButton>("UIButton", "UI");
 			return result;
 		}();
 		return types;

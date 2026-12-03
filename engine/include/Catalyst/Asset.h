@@ -165,4 +165,30 @@ namespace Catalyst {
 	private:
 		UUID m_id = UUID::invalid();
 	};
+
+	// Bir yazı tipi (.ttf, .otf): oyun arayüzündeki yazıların (UIText) harf şekilleri. Her boyutta keskin çizilir.
+	// Boş bırakılan yazılar motorun hazır yazı tipini (Font::defaultFont()) kullanır.
+	//
+	//   Font title;   // Inspector'dan atanır
+	//   ...
+	//   getComponent<UIText>()->font = title;
+	class CATALYST_API Font {
+	public:
+		Font() = default;
+		explicit Font(UUID id) : m_id(id) {}
+
+		bool isValid() const;
+		explicit operator bool() const { return isValid(); }
+		UUID getID() const { return m_id; }
+		std::string getName() const;
+
+		// Asset klasörüne göre yol: Font::load("fonts/Baslik.ttf"). Bulunamazsa geçersiz Font.
+		static Font load(std::string_view path);
+		// Motorun hazır yazı tipi (Inter).
+		static Font defaultFont();
+
+		bool operator==(const Font&) const = default;
+	private:
+		UUID m_id = UUID::invalid();
+	};
 }

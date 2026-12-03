@@ -11,6 +11,7 @@
 #include "Catalyst/Scene/Scene.h"
 #include "Catalyst/Scene/SkinnedMeshRenderer.h"
 #include "Catalyst/Scene/Transform.h"
+#include "Catalyst/Scene/UI.h"
 #include "Catalyst/UUID.h"
 
 #include <entt/entt.hpp>
@@ -114,6 +115,14 @@ namespace Catalyst {
 		std::string yaml;
 	};
 
+	// Oyun arayüzünün girdi durumu (Play; UISystem): basılı tutulan ve klavye / gamepad ile seçili buton.
+	struct UIInputState {
+		entt::entity pressed = entt::null;		// fareyle basıldı (bırakılınca üstündeyse tıklanır)
+		entt::entity keyPressed = entt::null;	// Enter / Boşluk / gamepad A ile basıldı
+		entt::entity selected = entt::null;		// klavye / gamepad ile seçili
+		bool stickNeutral = true;				// sol çubuk ortada: bir sonraki itiş bir adım gezer
+	};
+
 	struct SceneData {
 		Scene* owner = nullptr;
 		entt::registry registry;
@@ -135,6 +144,7 @@ namespace Catalyst {
 		uint32_t loadDepth = 0;
 		std::vector<entt::entity> pendingDestroys;
 		std::vector<entt::entity> pendingBehaviourRemovals;
+		UIInputState ui;
 
 		// Ses dünyası: sahne çalışırken (Play). Kayıt defterine dokunmadan yok olur.
 		std::shared_ptr<AudioWorld> audio;

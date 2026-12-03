@@ -47,6 +47,7 @@ namespace Catalyst {
 		std::shared_ptr<const AnimationClipData> getAnimationClip(UUID id) override;
 		std::shared_ptr<const PrefabData> getPrefab(UUID id) override;
 		std::shared_ptr<const AudioClipData> getAudioClip(UUID id) override;
+		const FontAsset* getFont(UUID id) override;
 		const GpuMaterial* getMaterial(UUID id) override;
 		const ModelAsset* getModel(UUID id) override;
 		RHI::ShaderHandle getShader(UUID id) override;
@@ -92,6 +93,7 @@ namespace Catalyst {
 			std::unique_ptr<ModelAsset> model;
 			std::shared_ptr<const PrefabData> prefab;
 			std::shared_ptr<const AudioClipData> audio;
+			FontAsset font;
 		};
 
 		// İşçi thread'den ana thread'e: çözülmüş veri, GPU'ya yüklenmeyi bekliyor.
@@ -102,6 +104,7 @@ namespace Catalyst {
 			std::optional<Image> image;
 			std::optional<ModelData> model;
 			std::shared_ptr<const AudioClipData> audio;
+			std::shared_ptr<const FontData> font;
 			std::string error;
 		};
 
@@ -115,6 +118,7 @@ namespace Catalyst {
 		void finishTexture(LoadResult& result);
 		void finishModel(LoadResult& result);
 		void finishAudio(LoadResult& result);
+		void finishFont(LoadResult& result);
 		bool loadMaterialFile(UUID id);
 		// Prefab dosyasını okur; onu içeren (yüklü) prefab'lar da yeniden yüklenir.
 		std::shared_ptr<const PrefabData> loadPrefabFile(UUID id);
@@ -122,7 +126,8 @@ namespace Catalyst {
 		void rebuildMaterialsUsing(UUID texture);
 		void destroySlotGpu(Slot& slot);
 		void processResults();
-		std::filesystem::path getCachePath(UUID id) const;
+		// Import önbelleği: Library/Imported/<kimlik><uzantı> (proje açık değilse boş: önbellek yok).
+		std::filesystem::path getCachePath(UUID id, std::string_view extension = ".cmodel") const;
 		RHI::TextureHandle resolveTexture(UUID id);
 		void forgetMaterialDependencies(UUID material);
 

@@ -5,11 +5,16 @@ namespace Catalyst::Editor::Actions {
 	// Ses dosyasını çalan bir nesne (adı dosyanın adı, AudioSource'u o sesle); undo'lanır. Sahneye / Hiyerarşi'ye bırakınca.
 	Entity createAudioSource(EditorContext& context, UUID clip, Entity parent = {});
 
-	enum class CreateKind : uint8_t { Empty, Cube, Sphere, Capsule, Plane, Quad, DirectionalLight, PointLight, SpotLight, Camera, AudioSource };
+	enum class CreateKind : uint8_t {
+		Empty, Cube, Sphere, Capsule, Plane, Quad, DirectionalLight, PointLight, SpotLight, Camera, AudioSource,
+		Canvas, UIPanel, UIImage, UIText, UIButton,	// arayüz: öğeler bir canvas'ın altına (yoksa canvas da oluşturulur)
+	};
 
 	// Menülerden ve kısayollardan çağrılan editör işlemleri. Hepsi komutla yapılır (undo'lu); Play'de yapı değişiklikleri
 	// (oluştur, sil, taşı) kapalıdır.
 	Entity createEntity(EditorContext& context, CreateKind kind, Entity parent = {});
+	// Resmi gösteren bir arayüz öğesi (UIImage), ekran canvas'ında bırakılan noktada (ekran pikseli). Canvas yoksa oluşturulur.
+	Entity createUIImage(EditorContext& context, UUID texture, Vector2 screenPoint);
 	// Yeni sahnenin içeriği (Unity'deki gibi): bir kamera ve bir güneş.
 	void populateDefaultScene(Scene& scene);
 	// "Oluştur" menüsünün öğeleri (Hierarchy'nin sağ tık menüsü ve ana menü).

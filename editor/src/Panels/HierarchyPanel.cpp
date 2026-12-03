@@ -17,6 +17,16 @@ using namespace Catalyst::Editor;
 
 namespace {
 	const char* entityIcon(Entity entity) {
+		if (entity.hasComponent<Canvas>())
+			return ICON_FA_DISPLAY;
+		if (entity.hasComponent<UIButton>())
+			return ICON_FA_HAND_POINTER;
+		if (entity.hasComponent<UIText>())
+			return ICON_FA_FONT;
+		if (entity.hasComponent<UIImage>())
+			return ICON_FA_IMAGE;
+		if (entity.hasComponent<RectTransform>())
+			return ICON_FA_CROP_SIMPLE;
 		if (entity.hasComponent<Camera>())
 			return ICON_FA_VIDEO;
 		if (const Light* light = entity.getComponent<Light>())

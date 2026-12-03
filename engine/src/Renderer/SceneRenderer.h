@@ -6,6 +6,7 @@
 #include <glm/glm.hpp>
 
 #include <cstdint>
+#include <memory>
 #include <unordered_map>
 #include <vector>
 
@@ -22,6 +23,7 @@ namespace Catalyst {
 	struct SkinnedMeshRenderer;
 	struct Submesh;
 	struct RenderView;
+	class UIRenderer;
 
 	struct SceneRenderSettings {
 		bool wireframe = false;
@@ -78,6 +80,13 @@ namespace Catalyst {
 		// SceneHost::makeEntity(scene, id - 1) ile entity'ye çevrilir.
 		static constexpr RHI::Format EntityIdFormat = RHI::Format::R32_UInt;
 		void renderEntityIds(RHI::CommandList& commandList, Scene& scene, const RenderView& view);
+
+		// Oyun arayüzü: ekran canvas'larını output'un (composite'in çıktısı) üstüne çizer. screenSize: arayüzün yerleşim
+		// boyutu (oyun görüntüsü); screenToTarget: ekran pikseli -> hedef pikseli (editörün arayüz görünümünde kaydırma ve
+		// yakınlaştırma). Dünya canvas'ları render() içinde, sahneyle birlikte çizilir.
+		void renderUI(RHI::CommandList& commandList, Scene& scene, RHI::TextureHandle output, glm::vec2 screenSize,
+			const glm::mat3& screenToTarget = glm::mat3(1.0f));
+		UIRenderer& getUIRenderer() { return *m_ui; }
 	private:
 		// Lit.hlsl'deki `struct LocalLight` ile aynı düzen.
 		struct LocalLightData {
@@ -140,6 +149,7 @@ namespace Catalyst {
 
 		RHI::Device& m_device;
 		AssetManager& m_assets;
+		std::unique_ptr<UIRenderer> m_ui;
 		SceneRenderSettings m_settings;
 		SceneRenderStats m_stats;
 

@@ -48,7 +48,12 @@ TEST_SUITE("DllBoundary") {
 			Log::init(std::filesystem::temp_directory_path() / "CatalystDllBoundaryTests.log");
 		const uint64_t before = Log::getBuffer().getLastSequence();
 		CATALYST_CORE_INFO("DLL sınırı testi: {0}", 42);
+#ifdef CATALYST_DIST
+		// Dist'te log kapalı (CATALYST_LOG_CALL derlenir ama çalışmaz): tampona bir şey düşmez.
+		CHECK(Log::getBuffer().getLastSequence() == before);
+#else
 		CHECK(Log::getBuffer().getLastSequence() > before);
+#endif
 		if (ownsLog)
 			Log::shutdown();
 	}

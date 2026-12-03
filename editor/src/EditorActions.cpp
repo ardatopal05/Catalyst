@@ -1,6 +1,7 @@
 #include "EditorActions.h"
 #include "Asset/EditorAssetManager.h"
 #include "Commands/SceneCommands.h"
+#include "Core/Input/GameInput.h"
 #include "Scene/Prefab.h"
 #include "Serialization/Yaml.h"
 #include "UI/EditorUI.h"
@@ -26,8 +27,101 @@ namespace {
 		case Actions::CreateKind::SpotLight: return "Spot Light";
 		case Actions::CreateKind::Camera: return "Kamera";
 		case Actions::CreateKind::AudioSource: return "Ses Kaynağı";
+		case Actions::CreateKind::Canvas: return "Canvas";
+		case Actions::CreateKind::UIPanel: return "Panel";
+		case Actions::CreateKind::UIImage: return "Resim";
+		case Actions::CreateKind::UIText: return "Yazı";
+		case Actions::CreateKind::UIButton: return "Buton";
 		}
 		return "Entity";
+	}
+
+	bool isUIKind(Actions::CreateKind kind) {
+		return kind == Actions::CreateKind::Canvas || kind == Actions::CreateKind::UIPanel || kind == Actions::CreateKind::UIImage
+			|| kind == Actions::CreateKind::UIText || kind == Actions::CreateKind::UIButton;
+	}
+
+	Entity findCanvasAbove(Entity entity) {
+		for (Entity current = entity; current; current = current.getParent())
+			if (current.hasComponent<Canvas>())
+				return current;
+		return {};
+	}
+
+	Entity makeCanvas(Scene& scene, Entity parent) {
+		const Entity canvas = scene.createEntity("Canvas", parent);
+		canvas.addComponent<Canvas>();
+		// Ekran canvas'ında boyutu ekrandan gelir; dünyaya alınırsa (WorldSpace) bu boyutta bir yüzey olur.
+		canvas.addComponent<RectTransform>().size = { 800.0f, 450.0f };
+		return canvas;
+	}
+
+	UIText& addLabel(Entity entity, const char* text, float size) {
+		UIText& label = entity.addComponent<UIText>();
+		label.text = text;
+		label.fontSize = size;
+		label.alignment = TextAlignment::Center;
+		label.verticalAlignment = TextVerticalAlignment::Middle;
+		return label;
+	}
+
+	// Arayüz öğesinin parent'ı: verilen nesne bir canvas'ın altındaysa o, değilse sahnedeki ilk ekran canvas'ı (yoksa ilk
+	// canvas); hiç yoksa yeni bir canvas oluşturulur (createdCanvas).
+	Entity findOrCreateUIParent(Scene& scene, Entity parent, Entity& createdCanvas) {
+		if (findCanvasAbove(parent))
+			return parent;
+		Entity result;
+		for (const Entity canvas : scene.findEntitiesWith<Canvas>()) {
+			if (findCanvasAbove(canvas.getParent()))
+				continue;
+			const bool screen = canvas.getComponent<Canvas>()->renderMode == CanvasRenderMode::ScreenSpace;
+			if (!result || screen)
+				result = canvas;
+			if (screen)
+				break;
+		}
+		if (!result)
+			createdCanvas = result = makeCanvas(scene, parent);
+		return result;
+	}
+
+	// Arayüz öğesi: bir canvas'ın (ya da altındaki bir öğenin) altında, ortada.
+	Entity makeUIElement(Scene& scene, Actions::CreateKind kind, Entity parent) {
+		const Entity entity = scene.createEntity(createName(kind), parent);
+		RectTransform& rect = entity.addComponent<RectTransform>();
+		switch (kind) {
+		case Actions::CreateKind::UIPanel: {
+			rect.size = { 520.0f, 360.0f };
+			UIImage& image = entity.addComponent<UIImage>();
+			image.color = Color(0.11f, 0.12f, 0.16f, 0.9f);
+			image.cornerRadius = 16.0f;
+			break;
+		}
+		case Actions::CreateKind::UIImage:
+			rect.size = { 200.0f, 200.0f };
+			entity.addComponent<UIImage>();
+			break;
+		case Actions::CreateKind::UIText:
+			rect.size = { 520.0f, 80.0f };
+			addLabel(entity, "Yeni yazı", 40.0f);
+			break;
+		case Actions::CreateKind::UIButton: {
+			rect.size = { 320.0f, 80.0f };
+			UIImage& image = entity.addComponent<UIImage>();
+			image.color = Color(0.16f, 0.42f, 0.85f, 1.0f);
+			image.cornerRadius = 12.0f;
+			entity.addComponent<UIButton>();
+			// Yazısı çocukta: butonu kaplar, tıklamayı butona bırakır.
+			const Entity label = scene.createEntity("Yazı", entity);
+			label.addComponent<RectTransform>().setAnchors({ 0.0f, 0.0f }, { 1.0f, 1.0f });
+			label.getComponent<RectTransform>()->size = { 0.0f, 0.0f };
+			addLabel(label, "Buton", 34.0f);
+			break;
+		}
+		default:
+			break;
+		}
+		return entity;
 	}
 
 	// Kopyalanacak/silinecek kökler: seçili olup üst entity'si seçili olmayanlar (hiyerarşi sırasıyla).
@@ -56,6 +150,16 @@ Entity Actions::createEntity(EditorContext& context, CreateKind kind, Entity par
 		const std::vector<Entity> roots = scene.getRootEntities();
 		if (!roots.empty())
 			parent = roots.front();
+	}
+	if (isUIKind(kind)) {
+		// Arayüz öğesi bir canvas'ın altında olmalı: seçili nesne bir canvas'ın altındaysa onun altına, değilse sahnedeki ilk
+		// canvas'a; hiç yoksa yeni bir canvas oluşturulur (öğeyle aynı adımda geri alınır).
+		Entity created;
+		const Entity uiParent = kind == CreateKind::Canvas ? parent : findOrCreateUIParent(scene, parent, created);
+		const Entity entity = kind == CreateKind::Canvas ? makeCanvas(scene, parent) : makeUIElement(scene, kind, uiParent);
+		context.execute(EntityPresenceCommand::created(std::string("Oluştur: ") + createName(kind), { created ? created : entity }));
+		context.selection.select(entity.getID());
+		return entity;
 	}
 	Entity entity;
 	switch (kind) {
@@ -88,6 +192,8 @@ Entity Actions::createEntity(EditorContext& context, CreateKind kind, Entity par
 		entity = scene.createEntity(createName(kind), parent);
 		entity.addComponent<AudioSource>();
 		break;
+	default:
+		break;
 	}
 	if (entity) {
 		if (kind != CreateKind::Empty && kind != CreateKind::DirectionalLight && kind != CreateKind::PointLight && kind != CreateKind::SpotLight
@@ -108,6 +214,41 @@ Entity Actions::createAudioSource(EditorContext& context, UUID clip, Entity pare
 	const Entity entity = context.editScene->createEntity(name, parent);
 	entity.addComponent<AudioSource>().clip = AudioClip(clip);
 	context.execute(EntityPresenceCommand::created("Ses ekle: " + name, { entity }));
+	return entity;
+}
+
+Entity Actions::createUIImage(EditorContext& context, UUID texture, Vector2 screenPoint) {
+	const AssetMetadata* metadata = context.assets ? context.assets->getMetadata(texture) : nullptr;
+	if (!context.isEditing() || !metadata || metadata->type != AssetType::Texture)
+		return {};
+	Scene& scene = *context.editScene;
+	Entity createdCanvas;
+	const Entity parent = findOrCreateUIParent(scene, {}, createdCanvas);
+	std::string name = metadata->name;
+	if (const size_t dot = name.rfind('.'); dot != std::string::npos && dot > 0)
+		name.resize(dot);
+	const Entity entity = scene.createEntity(name, parent);
+	RectTransform& rect = entity.addComponent<RectTransform>();
+	UIImage& image = entity.addComponent<UIImage>();
+	image.texture = Texture(texture);
+	image.preserveAspect = true;
+	// Resmin kendi boyutunda (çok büyükse 512'ye sığdırılarak), bırakıldığı noktada (canvas'ın ortasına göre).
+	const TextureAsset* asset = context.assets->getTexture(texture);
+	Vector2 size{ 200.0f, 200.0f };
+	if (asset && asset->width > 0 && asset->height > 0) {
+		const float fit = std::min(1.0f, 512.0f / static_cast<float>(std::max(asset->width, asset->height)));
+		size = { std::round(static_cast<float>(asset->width) * fit), std::round(static_cast<float>(asset->height) * fit) };
+	}
+	rect.size = size;
+	UILayout layout;
+	UISystem::computeLayout(scene, GameInput::getScreenSize(), layout);
+	if (const UIElementLayout* canvas = layout.find(parent); canvas && !layout.canvases[canvas->canvas].worldSpace && parent.hasComponent<Canvas>()) {
+		const UICanvasLayout& canvasLayout = layout.canvases[canvas->canvas];
+		const glm::vec2 point = toGlm(screenPoint) / canvasLayout.scale - canvasLayout.size * 0.5f;
+		rect.position = { std::round(point.x), std::round(point.y) };
+	}
+	context.execute(EntityPresenceCommand::created("Arayüze resim ekle: " + name, { createdCanvas ? createdCanvas : entity }));
+	context.selection.select(entity.getID());
 	return entity;
 }
 
@@ -146,6 +287,14 @@ void Actions::drawCreateMenuItems(EditorContext& context, Entity parent) {
 		createEntity(context, CreateKind::Camera, parent);
 	if (ImGui::MenuItem(ICON_FA_VOLUME_HIGH "  Ses Kaynağı", nullptr, false, enabled))
 		createEntity(context, CreateKind::AudioSource, parent);
+	if (ImGui::BeginMenu(ICON_FA_DISPLAY "  Arayüz (UI)", enabled)) {
+		if (ImGui::MenuItem(ICON_FA_DISPLAY "  Canvas")) createEntity(context, CreateKind::Canvas, parent);
+		if (ImGui::MenuItem(ICON_FA_SQUARE "  Panel")) createEntity(context, CreateKind::UIPanel, parent);
+		if (ImGui::MenuItem(ICON_FA_IMAGE "  Resim")) createEntity(context, CreateKind::UIImage, parent);
+		if (ImGui::MenuItem(ICON_FA_FONT "  Yazı")) createEntity(context, CreateKind::UIText, parent);
+		if (ImGui::MenuItem(ICON_FA_HAND_POINTER "  Buton")) createEntity(context, CreateKind::UIButton, parent);
+		ImGui::EndMenu();
+	}
 }
 
 void Actions::deleteSelection(EditorContext& context) {

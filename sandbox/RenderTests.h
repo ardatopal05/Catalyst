@@ -32,7 +32,7 @@ private:
 	struct TestCase;
 	enum class Phase { Render, Read, Switching, Done };
 
-	static constexpr size_t SceneCount = 5;
+	static constexpr size_t SceneCount = 6;
 	static const std::array<TestCase, SceneCount>& testCases();
 	void buildScenes();
 	void renderScene(size_t index, Catalyst::RHI::CommandList& commandList);
@@ -60,6 +60,7 @@ private:
 	Catalyst::Material m_ground, m_fineGround, m_red, m_blue, m_green, m_missing;
 	Catalyst::UUID m_lantern = Catalyst::UUID::invalid();
 	Catalyst::UUID m_worm = Catalyst::UUID::invalid();
+	Catalyst::Texture m_checker;
 
 	static inline int s_exitCode = 0;
 };

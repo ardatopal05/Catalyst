@@ -18,7 +18,7 @@
 //   float timer = 0.0f;
 //
 // Kaydedilebilen tipler: bool, int, unsigned, int64_t, uint64_t, float, double, std::string, Vector2/3/4, Quaternion,
-// Color, UUID, Entity, Texture, Mesh, Material, Prefab, AudioClip, AnimationClip, AnimationCurve, enum'lar ve bunların std::vector'leri. Private alanlar kaydedilmez.
+// Color, UUID, Entity, Texture, Mesh, Material, Prefab, AudioClip, AnimationClip, AnimationCurve, Font, enum'lar ve bunların std::vector'leri. Private alanlar kaydedilmez.
 // Makrolar derleyici için boştur; script'leri tarayan araç (CatalystHeaderTool) okur.
 #define CATALYST_RANGE(minimum, maximum)
 #define CATALYST_MIN(minimum)

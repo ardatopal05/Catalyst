@@ -5,6 +5,8 @@
 #include "Core/Profiler.h"
 #include "Animation/AnimationSystem.h"
 #include "Audio/AudioWorld.h"
+#include "Core/Input/GameInput.h"
+#include "GameUI/UISystem.h"
 #include "Physics/PhysicsWorld.h"
 #include "Scene/ComponentRegistry.h"
 #include "Scene/Prefab.h"
@@ -544,6 +546,8 @@ void SceneHost::updateRuntime(Scene& scene, Timestep ts) {
 	entt::registry& registry = data.registry;
 	const PhysicsWorld::CurrentScope physicsScope(data.physics.get());
 	const AudioWorld::CurrentScope audioScope(data.audio.get());
+	// Arayüz script'lerden önce: yerleşim ve butonların durumu (wasClicked bu frame'in onUpdate'lerinde görünür).
+	UISystem::update(scene, GameInput::getScreenSize());
 
 	// Script'ler sırasında eklenen/silinen entity'ler bu listeyi bozmasın: önce bir kopya.
 	std::vector<entt::entity> entities(registry.view<ScriptComponent>().begin(), registry.view<ScriptComponent>().end());

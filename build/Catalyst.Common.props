@@ -29,6 +29,9 @@
     <!-- Jolt Physics (roadmap 9.1): bu define'lar Jolt'un yapılarının düzenini değiştirir; Jolt'u derleyen proje ile onun
          başlıklarını include eden (motor) aynı değerleri görmeli. Debug'da Jolt'un kendi denetimleri ve assert'leri açık. -->
     <CatalystJoltDefines Condition="'$(Configuration)'=='Debug'">JPH_DEBUG;JPH_ENABLE_ASSERTS</CatalystJoltDefines>
+    <!-- Yazı tipi atlası (msdf-atlas-gen + msdfgen): kütüphaneyi derleyen proje ile başlıklarını include eden motor aynı
+         değerleri görmeli. Kütüphane statik derlenir (DLL dışa açma makroları boş), SVG/PNG/Skia/Artery desteği yok. -->
+    <CatalystMsdfDefines>MSDFGEN_PUBLIC=;MSDFGEN_EXT_PUBLIC=;MSDF_ATLAS_PUBLIC=;MSDFGEN_USE_CPP11;MSDFGEN_EXTENSIONS;MSDFGEN_DISABLE_SVG;MSDFGEN_DISABLE_PNG;MSDF_ATLAS_NO_ARTERY_FONT</CatalystMsdfDefines>
     <!-- Tracy istemcisi motor DLL'inde: motor dışa açar, diğerleri içeri alır. -->
     <CatalystProfilerDefines Condition="'$(MSBuildProjectName)'=='Catalyst'">$(CatalystProfilerDefines);TRACY_EXPORTS</CatalystProfilerDefines>
     <CatalystProfilerDefines Condition="'$(MSBuildProjectName)'!='Catalyst'">$(CatalystProfilerDefines);TRACY_IMPORTS</CatalystProfilerDefines>

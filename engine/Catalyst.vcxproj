@@ -142,6 +142,12 @@
     <ClInclude Include="src\Audio\AudioSettings.h" />
     <ClInclude Include="src\Audio\AudioVoice.h" />
     <ClInclude Include="src\Audio\AudioWorld.h" />
+    <ClInclude Include="src\GameUI\FontAtlas.h" />
+    <ClInclude Include="src\GameUI\TextLayout.h" />
+    <ClInclude Include="src\GameUI\UISystem.h" />
+    <ClInclude Include="src\GameUI\UIRenderer.h" />
+    <ClInclude Include="include\Catalyst\Scene\UI.h" />
+    <ClInclude Include="include\Catalyst\Screen.h" />
     <ClInclude Include="src\Audio\Miniaudio.h" />
     <ClInclude Include="include\Catalyst\Audio.h" />
     <ClInclude Include="include\Catalyst\Scene\AudioSource.h" />
@@ -457,6 +463,14 @@
     <ClCompile Include="src\Audio\AudioSettings.cpp" />
     <ClCompile Include="src\Audio\AudioVoice.cpp" />
     <ClCompile Include="src\Audio\AudioWorld.cpp" />
+    <ClCompile Include="src\GameUI\TextLayout.cpp" />
+    <ClCompile Include="src\GameUI\UISystem.cpp" />
+    <ClCompile Include="src\GameUI\UIRenderer.cpp" />
+    <ClCompile Include="src\GameUI\FontAtlas.cpp">
+      <!-- msdf-atlas-gen / msdfgen başlıkları yalnızca bu dosyada (üçüncü parti: uyarıları susturulur); define'lar kütüphaneyle aynı. -->
+      <AdditionalOptions>/external:I "$(CatalystThirdPartyDir)src\msdfgen" /external:I "$(CatalystThirdPartyDir)src\msdf-atlas-gen" %(AdditionalOptions)</AdditionalOptions>
+      <PreprocessorDefinitions>$(CatalystMsdfDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
     <ClCompile Include="src\Audio\MiniaudioImpl.cpp">
       <!-- miniaudio ve stb_vorbis'in derlendiği dosya: üçüncü parti kod, bizim uyarı seviyemiz uygulanmaz. -->
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
@@ -513,12 +527,17 @@
     <None Include="assets\shaders\DebugLines.hlsl" />
     <None Include="assets\shaders\ImGui.hlsl" />
     <None Include="assets\shaders\Lit.hlsl" />
+    <None Include="assets\shaders\UI.hlsl" />
     <None Include="..\build\Catalyst.Common.props" />
   </ItemGroup>
   <ItemGroup>
     <!-- Fizik (roadmap 9.1): Jolt statik kütüphanesi motor DLL'ine linklenir; Jolt yalnızca motorun içinde kullanılır. -->
     <ProjectReference Include="..\third_party\projects\Jolt\Jolt.vcxproj">
       <Project>{7d3c1f2a-9b4e-4c8d-a6f1-2e5b9c0d4a17}</Project>
+    </ProjectReference>
+    <!-- Oyun arayüzü yazı tipleri: FreeType + msdfgen + msdf-atlas-gen statik kütüphanesi; yalnızca motorun içinde kullanılır. -->
+    <ProjectReference Include="..\third_party\projects\msdf\msdf.vcxproj">
+      <Project>{4b8e2c71-5d3a-4f96-b0c4-8e1a7d2f6c35}</Project>
     </ProjectReference>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

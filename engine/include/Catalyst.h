@@ -58,6 +58,8 @@
 #include "Renderer/RenderView.h"
 #include "Renderer/SceneRenderer.h"
 #include "Renderer/TextureLoader.h"
+#include "GameUI/UIRenderer.h"
+#include "GameUI/UISystem.h"
 
 // Debug UI (Dear ImGui)
 #include <imgui/imgui.h>

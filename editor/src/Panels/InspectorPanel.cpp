@@ -5,6 +5,9 @@
 #include "Animation/AnimationClipData.h"
 #include "Audio/AudioClipData.h"
 #include "Audio/AudioEngine.h"
+#include "Core/Input/GameInput.h"
+#include "GameUI/FontAtlas.h"
+#include "GameUI/UISystem.h"
 #include "Physics/PhysicsSettings.h"
 #include "Scene/Prefab.h"
 #include "UI/EditorUI.h"
@@ -37,6 +40,11 @@ namespace {
 		if (type == "AudioListener") return ICON_FA_EAR_LISTEN;
 		if (type == "SkinnedMeshRenderer") return ICON_FA_PERSON;
 		if (type == "Animator") return ICON_FA_PERSON_RUNNING;
+		if (type == "Canvas") return ICON_FA_DISPLAY;
+		if (type == "RectTransform") return ICON_FA_CROP_SIMPLE;
+		if (type == "UIImage") return ICON_FA_IMAGE;
+		if (type == "UIText") return ICON_FA_FONT;
+		if (type == "UIButton") return ICON_FA_HAND_POINTER;
 		return ICON_FA_CODE;	// script
 	}
 
@@ -49,6 +57,7 @@ namespace {
 		case AssetType::Prefab: return ICON_FA_CUBE;
 		case AssetType::AudioClip: return ICON_FA_FILE_AUDIO;
 		case AssetType::AnimationClip: return ICON_FA_PERSON_RUNNING;
+		case AssetType::Font: return ICON_FA_FONT;
 		default: return ICON_FA_FILE;
 		}
 	}
@@ -124,6 +133,102 @@ namespace {
 		if (const Reflection::FieldInfo* field = type.findField(name))
 			return drawField(*field, object, fields);
 		return {};
+	}
+
+	// Arayüz öğesinde Transform yerine RectTransform gösterilir (dünyadaki canvas'ın kendisi hariç: onun yeri Transform'da).
+	bool hidesTransform(Entity entity) {
+		if (!entity.hasComponent<RectTransform>())
+			return false;
+		const Canvas* canvas = entity.getComponent<Canvas>();
+		return !canvas || canvas->renderMode == CanvasRenderMode::ScreenSpace;
+	}
+
+	// Hazır yerleşim düğmesinin küçük resmi: parent (çerçeve) ve öğenin yapıştığı yer.
+	bool anchorPresetButton(int row, int column, bool selected) {
+		const float size = ImGui::GetFrameHeight() * 1.6f;
+		const bool clicked = ImGui::InvisibleButton("##preset", ImVec2(size, size));
+		const ImVec2 min = ImGui::GetItemRectMin(), max = ImGui::GetItemRectMax();
+		ImDrawList* draw = ImGui::GetWindowDrawList();
+		const bool hovered = ImGui::IsItemHovered();
+		draw->AddRectFilled(min, max, ImGui::GetColorU32(selected ? ImGuiCol_HeaderActive : hovered ? ImGuiCol_HeaderHovered : ImGuiCol_FrameBg), 3.0f);
+		const float inset = size * 0.2f;
+		const ImVec2 frameMin(min.x + inset, min.y + inset), frameMax(max.x - inset, max.y - inset);
+		draw->AddRect(frameMin, frameMax, ImGui::GetColorU32(ImGuiCol_TextDisabled), 0.0f, 1.0f);
+		const float extent = (frameMax.x - frameMin.x);
+		const float box = extent * 0.32f;
+		// Yatay: 0 sol, 1 orta, 2 sağ, 3 esnek. Dikey: 0 üst, 1 orta, 2 alt, 3 esnek.
+		const auto span = [&](int index, float from, float to, float& outMin, float& outMax) {
+			const float length = to - from;
+			if (index == 3) {
+				outMin = from + 1.0f;
+				outMax = to - 1.0f;
+				return;
+			}
+			const float center = from + length * (static_cast<float>(index) * 0.5f);
+			outMin = std::clamp(center - box * 0.5f, from, to - box);
+			outMax = outMin + box;
+		};
+		float x0, x1, y0, y1;
+		span(column, frameMin.x, frameMax.x, x0, x1);
+		span(row, frameMin.y, frameMax.y, y0, y1);
+		draw->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1), IM_COL32(240, 150, 50, 255), 1.0f);
+		return clicked;
+	}
+
+	// currentSize: öğenin şu anki gerçek boyutu (esneyen öğede parent'tan gelen): yapışık yerleşime geçince bu boyutta kalır.
+	EditResult drawAnchorPresets(RectTransform& rect, Vector2 currentSize) {
+		EditResult result;
+		Gui::property("Yerleşim", "Hazır yerleşimler: öğeyi bir kenara / köşeye yapıştırır ya da parent'la birlikte esnetir.");
+		const auto indexOf = [](float min, float max) {
+			if (min == 0.0f && max == 1.0f)
+				return 3;
+			if (min != max)
+				return -1;
+			return min == 0.0f ? 0 : min == 0.5f ? 1 : min == 1.0f ? 2 : -1;
+		};
+		const int currentColumn = indexOf(rect.anchorMin.x, rect.anchorMax.x), currentRow = indexOf(rect.anchorMin.y, rect.anchorMax.y);
+		static const char* columns[] = { "sol", "orta", "sağ", "yatay esnek" };
+		static const char* rows[] = { "üst", "orta", "alt", "dikey esnek" };
+		const std::string label = currentColumn >= 0 && currentRow >= 0
+			? std::format(ICON_FA_CROP_SIMPLE "  {} / {}", rows[currentRow], columns[currentColumn]) : std::string(ICON_FA_CROP_SIMPLE "  özel");
+		if (ImGui::Button(label.c_str(), ImVec2(-FLT_MIN, 0.0f)))
+			ImGui::OpenPopup("##anchorPresets");
+		if (ImGui::BeginPopup("##anchorPresets")) {
+			ImGui::TextDisabled("Öğe seçilen yere yapışır (konumu sıfırlanır; esneyen eksende parent'ı kaplar).");
+			for (int row = 0; row < 4; ++row) {
+				for (int column = 0; column < 4; ++column) {
+					if (column > 0)
+						ImGui::SameLine();
+					ImGui::PushID(row * 4 + column);
+					if (anchorPresetButton(row, column, row == currentRow && column == currentColumn)) {
+						const float values[3] = { 0.0f, 0.5f, 1.0f };
+						const Vector2 size = currentSize;
+						const auto apply = [&](int index, float& anchorMin, float& anchorMax, float& pivot, float& extent, float own) {
+							if (index == 3) {
+								anchorMin = 0.0f;
+								anchorMax = 1.0f;
+								pivot = 0.5f;
+								extent = 0.0f;
+							}
+							else {
+								anchorMin = anchorMax = pivot = values[index];
+								extent = own > 0.0f ? own : 100.0f;
+							}
+						};
+						apply(column, rect.anchorMin.x, rect.anchorMax.x, rect.pivot.x, rect.size.x, size.x);
+						apply(row, rect.anchorMin.y, rect.anchorMax.y, rect.pivot.y, rect.size.y, size.y);
+						rect.position = Vector2::zero;
+						result.changed = result.activated = result.committed = true;
+						ImGui::CloseCurrentPopup();
+					}
+					if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+						ImGui::SetTooltip("%s / %s", rows[row], columns[column]);
+					ImGui::PopID();
+				}
+			}
+			ImGui::EndPopup();
+		}
+		return result;
 	}
 }
 
@@ -293,9 +398,17 @@ void InspectorPanel::drawEntity(EditorContext& context, Entity entity) {
 	// Yerleşik bileşenler (kayıt defteri sırasıyla), sonra Behaviour'lar (eklenme sırasıyla).
 	entt::registry& registry = SceneHost::getRegistry(*entity.getScene());
 	const entt::entity handle = SceneHost::getHandle(entity);
+	const bool rectInsteadOfTransform = hidesTransform(entity);
 	for (const ComponentType& component : ComponentRegistry::getBuiltinTypes()) {
-		if (component.has(registry, handle))
-			drawComponent(context, entity, { std::string(component.name) }, componentIcon(component.name), component.removable, 0);
+		if (!component.has(registry, handle))
+			continue;
+		if (rectInsteadOfTransform && component.name == "Transform") {
+			drawComponent(context, entity, { "RectTransform" }, componentIcon("RectTransform"), true, 0);
+			continue;
+		}
+		if (rectInsteadOfTransform && component.name == "RectTransform")
+			continue;	// Transform'un yerinde çizildi
+		drawComponent(context, entity, { std::string(component.name) }, componentIcon(component.name), component.removable, 0);
 	}
 	const size_t behaviourCount = SceneHost::getBehaviourCount(entity);
 	for (size_t i = 0; i < behaviourCount; ++i) {
@@ -417,7 +530,42 @@ void InspectorPanel::drawComponent(EditorContext& context, Entity entity, const 
 }
 
 void InspectorPanel::drawComponentStatus(EditorContext& context, Entity entity, const ComponentRef& component) {
-	if (component.type == "AudioListener") {
+	if (component.type == "Canvas") {
+		const Canvas* canvas = entity.getComponent<Canvas>();
+		if (!canvas)
+			return;
+		for (Entity parent = entity.getParent(); parent; parent = parent.getParent()) {
+			if (parent.hasComponent<Canvas>()) {
+				Gui::hint(ICON_FA_CIRCLE_INFO "  Başka bir canvas'ın altında: onun bir öğesi gibi yerleşir (bu ayarlar kullanılmaz).");
+				return;
+			}
+		}
+		if (canvas->renderMode == CanvasRenderMode::ScreenSpace) {
+			const glm::vec2 screen = GameInput::getScreenSize();
+			const float scale = UISystem::computeCanvasScale(*canvas, screen);
+			ImGui::TextDisabled(ICON_FA_DISPLAY "  Oyun görüntüsü %.0f x %.0f  |  ölçek %.2f  |  %.0f x %.0f UI pikseli", screen.x, screen.y, scale,
+				screen.x / scale, screen.y / scale);
+		}
+		else {
+			ImGui::TextDisabled(ICON_FA_CUBE "  Dünyada: boyutu RectTransform'da (Size), yeri ve dönüşü Transform'da.");
+		}
+	}
+	else if (component.type == "RectTransform") {
+		bool underCanvas = false;
+		for (Entity current = entity; current && !underCanvas; current = current.getParent())
+			underCanvas = current.hasComponent<Canvas>();
+		if (!underCanvas)
+			Gui::hint(ICON_FA_TRIANGLE_EXCLAMATION "  Bir Canvas'ın altında değil: arayüz öğesi olarak çizilmez.");
+	}
+	else if (component.type == "UIButton") {
+		if (!entity.hasComponent<UIImage>())
+			Gui::hint(ICON_FA_CIRCLE_INFO "  Renkler aynı nesnedeki UIImage'a uygulanır; bu nesnede UIImage yok.");
+		if (!context.isEditing()) {
+			if (const UIButton* button = entity.getComponent<UIButton>())
+				ImGui::TextDisabled("%s", button->isPressed() ? ICON_FA_HAND_POINTER "  Basılı" : button->isHovered() ? ICON_FA_HAND_POINTER "  Üstünde" : "  Bekliyor");
+		}
+	}
+	else if (component.type == "AudioListener") {
 		ImGui::TextDisabled("Sesler bu nesnenin konumundan ve yönünden duyulur.");
 		size_t listeners = 0;
 		for (const Entity other : entity.getScene()->findEntitiesWith<AudioListener>())
@@ -505,6 +653,48 @@ EditResult InspectorPanel::drawComponentBody(EditorContext& context, Entity enti
 		return drawTransform(entity, *static_cast<Transform*>(object));
 	if (!type)
 		return result;
+	if (component.type == "RectTransform") {
+		auto& rect = *static_cast<RectTransform*>(object);
+		// Kök canvas: ekranda yeri ve boyutu oyun görüntüsünden gelir; dünyada yalnızca boyutu ve dayanak noktası kullanılır
+		// (yeri ve dönüşü Transform'da).
+		bool nested = false;
+		for (Entity parent = entity.getParent(); parent && !nested; parent = parent.getParent())
+			nested = parent.hasComponent<Canvas>();
+		if (const Canvas* canvas = entity.getComponent<Canvas>(); canvas && !nested) {
+			if (canvas->renderMode == CanvasRenderMode::ScreenSpace) {
+				Gui::hint(ICON_FA_DISPLAY "  Ekran canvas'ı: oyun görüntüsünü kaplar; yeri ve boyutu ekrandan gelir.");
+				return result;
+			}
+			result |= drawNamedField(*type, object, "size", fields);
+			result |= drawNamedField(*type, object, "pivot", fields);
+			return result;
+		}
+		UILayout layout;
+		UISystem::computeLayout(*entity.getScene(), GameInput::getScreenSize(), layout);
+		const UIElementLayout* element = layout.find(entity);
+		result |= drawAnchorPresets(rect, element ? fromGlm(element->size) : rect.size);
+		result |= drawFields(*type, object, fields);
+		return result;
+	}
+	if (component.type == "Canvas") {
+		const auto& canvas = *static_cast<const Canvas*>(object);
+		result |= drawNamedField(*type, object, "renderMode", fields);
+		if (canvas.renderMode == CanvasRenderMode::ScreenSpace) {
+			result |= drawNamedField(*type, object, "scaleMode", fields);
+			if (canvas.scaleMode == CanvasScaleMode::ScaleWithScreenSize) {
+				result |= drawNamedField(*type, object, "referenceResolution", fields);
+				result |= drawNamedField(*type, object, "matchWidthOrHeight", fields);
+			}
+			else {
+				result |= drawNamedField(*type, object, "scaleFactor", fields);
+			}
+			result |= drawNamedField(*type, object, "sortOrder", fields);
+		}
+		else {
+			result |= drawNamedField(*type, object, "pixelsPerUnit", fields);
+		}
+		return result;
+	}
 	if (component.type == "Light") {
 		// Yalnızca ışığın türüne uyan alanlar.
 		const auto& light = *static_cast<const Light*>(object);
@@ -684,6 +874,17 @@ void InspectorPanel::drawAsset(EditorContext& context, UUID id) {
 		if (ImGui::Button(ICON_FA_FOLDER_OPEN "  Sahneyi aç"))
 			context.requestedScene = id;
 		break;
+	case AssetType::Font: {
+		const FontAsset* font = assets->getFont(id);
+		if (!font || !font->data) {
+			ImGui::TextDisabled(assets->isLoading(id) ? "Hazırlanıyor (ilk kullanımda harf atlası üretilir)..." : "Yazı tipi okunamadı (ayrıntı Konsol'da).");
+			break;
+		}
+		ImGui::Text("%zu harf  |  atlas %u x %u", font->data->glyphs.size(), font->data->atlasWidth, font->data->atlasHeight);
+		ImGui::TextWrapped("Bir UIText'in Font alanına sürükleyin; script'ten Font::load(\"%s\").", metadata->path.c_str());
+		Gui::hint("Türkçe dahil Latin harfleri, noktalama, para birimleri (€, ₺) ve oklar atlasa konur; olmayan harfler '?' çizilir.");
+		break;
+	}
 	case AssetType::AnimationClip: {
 		const std::shared_ptr<const AnimationClipData> clip = assets->getAnimationClip(id);
 		if (!clip) {

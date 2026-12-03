@@ -1,4 +1,5 @@
 #include "Catalyst/Input.h"
+#include "Catalyst/Screen.h"
 #include "Core/Input/GameInput.h"
 #include "Core/Input/InputActions.h"
 #include "Core/Input/InputState.h"
@@ -10,6 +11,7 @@ namespace {
 	struct Routing {
 		bool enabled = true;
 		glm::vec2 viewportOrigin{ 0.0f };
+		glm::vec2 screenSize{ 1280.0f, 720.0f };	// biri ayarlayana kadar
 	};
 
 	Routing s_routing;
@@ -36,6 +38,19 @@ bool GameInput::isEnabled() {
 glm::vec2 GameInput::getViewportOrigin() {
 	return s_routing.viewportOrigin;
 }
+
+void GameInput::setScreenSize(glm::vec2 size) {
+	if (size.x >= 1.0f && size.y >= 1.0f)
+		s_routing.screenSize = size;
+}
+
+glm::vec2 GameInput::getScreenSize() {
+	return s_routing.screenSize;
+}
+
+int Screen::getWidth() { return static_cast<int>(s_routing.screenSize.x); }
+int Screen::getHeight() { return static_cast<int>(s_routing.screenSize.y); }
+Vector2 Screen::getSize() { return fromGlm(s_routing.screenSize); }
 
 // --- Action'lar (InputActions her frame, yönlendirmeye göre günceller) ---
 

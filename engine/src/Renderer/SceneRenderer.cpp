@@ -14,6 +14,7 @@
 #include "Core/Log/EngineLog.h"
 #include "Core/FileSystem/FileSystem.h"
 #include "Core/Profiler.h"
+#include "GameUI/UIRenderer.h"
 #include "RHI/CommandList.h"
 #include "RHI/RHIDevice.h"
 #include "Scene/SceneHost.h"
@@ -87,6 +88,7 @@ namespace {
 
 SceneRenderer::SceneRenderer(RHI::Device& device, AssetManager& assets) : m_device(device), m_assets(assets) {
 	CATALYST_PROFILE_FUNCTION();
+	m_ui = std::make_unique<UIRenderer>(device, assets);
 	m_compositeSampler = device.createSampler({
 		.mipFilter = RHI::Filter::Nearest,
 		.addressU = RHI::AddressMode::ClampToEdge, .addressV = RHI::AddressMode::ClampToEdge, .addressW = RHI::AddressMode::ClampToEdge,
@@ -562,6 +564,9 @@ void SceneRenderer::render(RHI::CommandList& commandList, Scene& scene, const Re
 	const uint32_t slot = m_device.getFrameIndex();
 	m_device.updateBuffer(m_frameBuffers[slot][m_viewIndex], uniforms);
 
+	// Dünyadaki arayüzlerin (WorldSpace canvas) geometrisi pass'ten önce hazırlanır.
+	const bool worldUI = m_ui->prepareWorld(scene, glm::vec2(static_cast<float>(target.getWidth()), static_cast<float>(target.getHeight())));
+
 	// Submit
 	const glm::vec3 clear = linearColor(view.backgroundColor);
 	commandList.beginLabel("Scene");
@@ -602,9 +607,16 @@ void SceneRenderer::render(RHI::CommandList& commandList, Scene& scene, const Re
 	}
 	if (m_settings.debugDraw && view.debugDraw)
 		drawDebugLines(commandList);
+	// Saydam yüzey: sahnenin derinliğiyle sınanır, derinlik yazmaz (kendi pipeline'ı ve resource set'leri).
+	if (worldUI)
+		m_ui->drawWorld(commandList, view.getViewProjection());
 	commandList.endRendering();
 	commandList.endLabel();
 	++m_viewIndex;
+}
+
+void SceneRenderer::renderUI(RHI::CommandList& commandList, Scene& scene, RHI::TextureHandle output, glm::vec2 screenSize, const glm::mat3& screenToTarget) {
+	m_ui->renderScreen(commandList, scene, output, screenSize, screenToTarget);
 }
 
 void SceneRenderer::drawDebugLines(RHI::CommandList& commandList) {

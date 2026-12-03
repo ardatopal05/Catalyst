@@ -1,4 +1,5 @@
 #include "Asset/EditorAssetManager.h"
+#include "Core/FileSystem/FileSystem.h"
 #include "Core/FileSystem/PathText.h"
 #include "Asset/MaterialFile.h"
 #include "Asset/ModelImporter.h"
@@ -11,6 +12,7 @@
 #include "Core/JobSystem.h"
 #include "Core/Log/EngineLog.h"
 #include "Core/Profiler.h"
+#include "GameUI/FontAtlas.h"
 #include "Math/MathInterop.h"
 #include "Renderer/Image.h"
 #include "Renderer/TextureLoader.h"
@@ -105,6 +107,9 @@ void EditorAssetManager::createBuiltins() {
 	addBuiltin(QuadMesh, AssetType::Mesh, "Quad");
 	addBuiltin(LitShader, AssetType::Shader, "Lit");
 	addBuiltin(DefaultMaterial, AssetType::Material, "Default");
+	// Hazır yazı tipi ilk kullanıldığında yüklenir (atlası üretmek / önbellekten okumak zaman alır).
+	addBuiltin(DefaultFont, AssetType::Font, "Inter");
+	getSlot(DefaultFont).state = State::NotLoaded;
 	// Fizik kopyaları (MeshCollider) GPU olmadan da: testler ve sunucu benzeri kullanımlar.
 	getSlot(CubeMesh).collision = CollisionMesh::fromMeshData(Primitives::cube());
 	getSlot(SphereMesh).collision = CollisionMesh::fromMeshData(Primitives::sphere());
@@ -153,8 +158,8 @@ void EditorAssetManager::openProject(const std::filesystem::path& assetRoot, con
 	++m_generation;
 }
 
-std::filesystem::path EditorAssetManager::getCachePath(UUID id) const {
-	return m_libraryDirectory.empty() ? std::filesystem::path() : m_libraryDirectory / "Imported" / (Yaml::formatUUID(id) + ".cmodel");
+std::filesystem::path EditorAssetManager::getCachePath(UUID id, std::string_view extension) const {
+	return m_libraryDirectory.empty() ? std::filesystem::path() : m_libraryDirectory / "Imported" / (Yaml::formatUUID(id) + std::string(extension));
 }
 
 const AssetMetadata* EditorAssetManager::getMetadata(UUID id) const {
@@ -206,6 +211,7 @@ void EditorAssetManager::requestLoad(UUID id) {
 	case AssetType::Texture:
 	case AssetType::Model:
 	case AssetType::AudioClip:
+	case AssetType::Font:
 		startFileLoad(id, *metadata);
 		break;
 	case AssetType::Material:
@@ -230,8 +236,10 @@ void EditorAssetManager::startFileLoad(UUID id, const AssetMetadata& metadata) {
 		slot.state = State::Loading;
 	const uint64_t token = slot.loadToken = m_nextToken++;
 	const AssetType type = metadata.type;
-	const std::filesystem::path source = m_registry.getAbsolutePath(metadata);
-	const std::filesystem::path cache = getCachePath(id);
+	// Hazır yazı tipinin dosyası motorun kendi asset'lerinde.
+	const std::filesystem::path source = metadata.builtin && type == AssetType::Font ? FileSystem::resolve("engine://fonts/Inter.ttf")
+		: m_registry.getAbsolutePath(metadata);
+	const std::filesystem::path cache = getCachePath(id, type == AssetType::Font ? ".cfont" : ".cmodel");
 	const AudioLoadType audioLoadType = metadata.audio.loadType;
 	auto job = [this, id, token, type, source, cache, audioLoadType] {
 		LoadResult result;
@@ -247,6 +255,9 @@ void EditorAssetManager::startFileLoad(UUID id, const AssetMetadata& metadata) {
 				result.audio = AudioClipData::decode(std::vector<uint8_t>(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()), audioLoadType, &result.error);
 			else
 				result.error = "dosya açılamadı";
+		}
+		else if (type == AssetType::Font) {
+			result.font = FontAtlas::import(source, cache, &result.error);
 		}
 		else {
 			result.model = ModelImporter::import(source, cache, &result.error);
@@ -275,6 +286,8 @@ void EditorAssetManager::processResults() {
 			finishTexture(result);
 		else if (result.type == AssetType::AudioClip)
 			finishAudio(result);
+		else if (result.type == AssetType::Font)
+			finishFont(result);
 		else
 			finishModel(result);
 	}
@@ -341,6 +354,36 @@ void EditorAssetManager::finishAudio(LoadResult& result) {
 	++m_generation;
 	CATALYST_CORE_TRACE("Ses yüklendi: {0} ({1:.2f} sn, {2} kanal, {3} Hz{4})", metadata->path, slot.audio->getLength(), slot.audio->channels,
 		slot.audio->sampleRate, slot.audio->compressed ? ", sıkıştırılmış" : "");
+}
+
+void EditorAssetManager::finishFont(LoadResult& result) {
+	Slot& slot = getSlot(result.id);
+	const AssetMetadata* metadata = m_registry.get(result.id);
+	const std::string name = metadata ? (metadata->path.empty() ? metadata->name : metadata->path) : Yaml::formatUUID(result.id);
+	if (!result.font || !metadata) {
+		CATALYST_CORE_ERROR("Yazı tipi yüklenemedi ({0}): {1}", name, result.error);
+		if (slot.state != State::Loaded)
+			slot.state = State::Failed;
+		++m_generation;
+		return;
+	}
+	const FontData& font = *result.font;
+	if (m_device) {
+		// Atlas küçük ve kodda üretiliyor: cihaz yeniden kurulunca RHI kendi kopyasından geri yükler.
+		const RHI::TextureHandle previous = slot.font.texture;
+		slot.font.texture = m_device->createTexture({
+			.width = font.atlasWidth,
+			.height = font.atlasHeight,
+			.format = RHI::Format::R8G8B8A8_UNorm,
+			.usage = RHI::TextureUsage::Sampled,
+			.debugName = std::format("Font.{}", metadata->name),
+		}, std::as_bytes(std::span(font.pixels)));
+		m_device->destroyTexture(previous);	// ertelenmiş: GPU'nun kullanımı bitince
+	}
+	slot.font.data = std::move(result.font);
+	slot.state = State::Loaded;
+	++m_generation;
+	CATALYST_CORE_TRACE("Yazı tipi yüklendi: {0} ({1} harf, atlas {2}x{3})", name, font.glyphs.size(), font.atlasWidth, font.atlasHeight);
 }
 
 void EditorAssetManager::finishModel(LoadResult& result) {
@@ -567,7 +610,9 @@ void EditorAssetManager::destroySlotGpu(Slot& slot) {
 		slot.material->gpu.destroy(*m_device);
 	slot.mesh.destroy(*m_device);
 	m_device->destroyTexture(slot.texture.texture);
+	m_device->destroyTexture(slot.font.texture);
 	m_device->destroyShader(slot.shader);
+	slot.font.texture = {};
 	slot.texture = {};
 	slot.shader = {};
 }
@@ -679,6 +724,17 @@ std::shared_ptr<const PrefabData> EditorAssetManager::loadPrefabFile(UUID id) {
 		}
 	}
 	return data;
+}
+
+const FontAsset* EditorAssetManager::getFont(UUID id) {
+	if (const Slot* slot = findSlot(id); slot && slot->state == State::Loaded && slot->font.data)
+		return &slot->font;
+	const AssetMetadata* metadata = m_registry.get(id);
+	if (!metadata || metadata->type != AssetType::Font)
+		return nullptr;
+	requestLoad(id);
+	const Slot* slot = findSlot(id);
+	return slot && slot->state == State::Loaded && slot->font.data ? &slot->font : nullptr;
 }
 
 std::shared_ptr<const AudioClipData> EditorAssetManager::getAudioClip(UUID id) {
@@ -1003,6 +1059,7 @@ void EditorAssetManager::onFilesChanged(std::span<const FileChange> changes) {
 		case AssetType::Texture:
 		case AssetType::Model:
 		case AssetType::AudioClip:
+		case AssetType::Font:
 			startFileLoad(id, *metadata);
 			break;
 		case AssetType::Material:

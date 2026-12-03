@@ -13,5 +13,8 @@ namespace Catalyst {
 		static void setRouting(bool enabled, glm::vec2 viewportOrigin = glm::vec2(0.0f));
 		static bool isEnabled();
 		static glm::vec2 getViewportOrigin();
+		// Oyun görüntüsünün boyutu (Screen::getSize). Oyunda pencere, editörde Oyun görünümü her frame ayarlar.
+		static void setScreenSize(glm::vec2 size);
+		static glm::vec2 getScreenSize();
 	};
 }

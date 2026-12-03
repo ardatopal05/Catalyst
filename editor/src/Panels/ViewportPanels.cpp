@@ -17,6 +17,8 @@
 #include <cstring>
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <format>
 
 using namespace Catalyst;
@@ -66,6 +68,35 @@ namespace {
 			}
 		}
 		return handles;
+	}
+
+	// Ekran canvas'ındaki bir arayüz öğesi (ya da canvas'ın kendisi): Scene görünümünün arayüz modunda düzenlenir.
+	bool isScreenUIElement(Entity entity) {
+		if (!entity || (!entity.hasComponent<RectTransform>() && !entity.hasComponent<Canvas>()))
+			return false;
+		Entity root;
+		for (Entity current = entity; current; current = current.getParent())
+			if (current.hasComponent<Canvas>())
+				root = current;
+		return root && root.getComponent<Canvas>()->renderMode == CanvasRenderMode::ScreenSpace;
+	}
+
+	glm::mat2 linearPart(const glm::mat3& matrix) {
+		return glm::mat2(glm::vec2(matrix[0]), glm::vec2(matrix[1]));
+	}
+
+	// Öğenin parent'ının (RectTransform'u olan ilk üstü ya da canvas) yerel uzayından ekrana doğrusal dönüşüm.
+	glm::mat2 parentToScreen(const UILayout& layout, Entity entity) {
+		for (Entity parent = entity.getParent(); parent; parent = parent.getParent())
+			if (const UIElementLayout* element = layout.find(parent))
+				return linearPart(layout.canvases[element->canvas].toScreen * element->toCanvas);
+		return glm::mat2(1.0f);
+	}
+
+	glm::mat2 rotationScale(const RectTransform& rect) {
+		const float radians = glm::radians(rect.rotation);
+		const float c = std::cos(radians), s = std::sin(radians);
+		return glm::mat2(glm::vec2(c, s), glm::vec2(-s, c)) * glm::mat2(glm::vec2(rect.scale.x, 0.0f), glm::vec2(0.0f, rect.scale.y));
 	}
 
 	RenderTarget::Desc hdrDesc(const char* name) {
@@ -189,10 +220,248 @@ void SceneViewPanel::focusSelection(EditorContext& context) {
 
 void SceneViewPanel::update(EditorContext& context, float deltaTime) {
 	if (context.focusRequested) {
-		focusSelection(context);
+		if (m_uiMode)
+			m_uiFitPending = true;	// arayüz görünümünde F: oyun görüntüsü görünüme sığar
+		else
+			focusSelection(context);
 		context.focusRequested = false;
 	}
-	m_camera.update(deltaTime, m_hovered);
+	m_camera.update(deltaTime, m_hovered && !m_uiMode);
+}
+
+void SceneViewPanel::setUIMode(bool enabled) {
+	if (enabled && !m_uiMode)
+		m_uiFitPending = true;
+	m_uiMode = enabled;
+	m_uiDrag.reset();
+	m_uiPanning = false;
+}
+
+void SceneViewPanel::fitUIView(glm::vec2 screen) {
+	const glm::vec2 view(m_size.x, m_size.y);
+	if (screen.x < 1.0f || screen.y < 1.0f || view.x < 1.0f || view.y < 1.0f)
+		return;
+	const float margin = 48.0f;
+	m_uiZoom = std::max(std::min((view.x - margin) / screen.x, (view.y - margin) / screen.y), 0.02f);
+	m_uiPan = (view - screen * m_uiZoom) * 0.5f;
+}
+
+void SceneViewPanel::drawUIMode(EditorContext& context, const ImVec2& imageMin) {
+	Scene& scene = context.getActiveScene();
+	const glm::vec2 screen = GameInput::getScreenSize();
+	if (m_uiFitPending || screen != m_uiScreen) {
+		fitUIView(screen);
+		m_uiFitPending = false;
+	}
+	m_uiScreen = screen;
+	UILayout layout;
+	UISystem::computeLayout(scene, screen, layout);
+
+	ImDrawList* draw = ImGui::GetWindowDrawList();
+	const ImGuiIO& io = ImGui::GetIO();
+	const glm::vec2 origin(imageMin.x, imageMin.y);
+	const auto toView = [&](glm::vec2 point) {
+		const glm::vec2 view = origin + uiScreenToView(point);
+		return ImVec2(view.x, view.y);
+	};
+	const glm::vec2 mouseView = glm::vec2(io.MousePos.x, io.MousePos.y) - origin;
+	const glm::vec2 mouseScreen = uiViewToScreen(mouseView);
+
+	// Çerçevenin dışı karartılır: oyunda görünen alan belli olsun (koyu paneller de arka plandan ayrılır).
+	{
+		const ImVec2 viewMin = imageMin, viewMax(imageMin.x + m_size.x, imageMin.y + m_size.y);
+		const ImVec2 frameMin = toView({ 0.0f, 0.0f }), frameMax = toView(screen);
+		const float left = std::clamp(frameMin.x, viewMin.x, viewMax.x), right = std::clamp(frameMax.x, viewMin.x, viewMax.x);
+		const float top = std::clamp(frameMin.y, viewMin.y, viewMax.y), bottom = std::clamp(frameMax.y, viewMin.y, viewMax.y);
+		const ImU32 shade = IM_COL32(0, 0, 0, 100);
+		draw->AddRectFilled(viewMin, ImVec2(viewMax.x, top), shade);
+		draw->AddRectFilled(ImVec2(viewMin.x, bottom), viewMax, shade);
+		draw->AddRectFilled(ImVec2(viewMin.x, top), ImVec2(left, bottom), shade);
+		draw->AddRectFilled(ImVec2(right, top), ImVec2(viewMax.x, bottom), shade);
+	}
+	// Oyun görüntüsünün çerçevesi.
+	draw->AddRect(toView({ 0.0f, 0.0f }), toView(screen), IM_COL32(190, 195, 210, 170), 0.0f, 1.5f);
+	const std::string frameLabel = std::format("{} x {}  (Oyun görünümü)", static_cast<int>(screen.x), static_cast<int>(screen.y));
+	const ImVec2 labelPosition = toView({ 0.0f, 0.0f });
+	draw->AddText(ImVec2(labelPosition.x, std::max(labelPosition.y - ImGui::GetTextLineHeight() - 2.0f, imageMin.y + 2.0f)), IM_COL32(190, 195, 210, 200),
+		frameLabel.c_str());
+
+	// Yakınlaştırma (tekerlek, imlecin olduğu nokta sabit) ve kaydırma (orta ya da sağ tuşla sürükle).
+	if (m_hovered && io.MouseWheel != 0.0f && !m_uiDrag) {
+		const float zoom = std::clamp(m_uiZoom * std::pow(1.15f, io.MouseWheel), 0.02f, 16.0f);
+		m_uiPan = mouseView - mouseScreen * zoom;
+		m_uiZoom = zoom;
+	}
+	if (m_hovered && (ImGui::IsMouseClicked(ImGuiMouseButton_Middle) || ImGui::IsMouseClicked(ImGuiMouseButton_Right)))
+		m_uiPanning = true;
+	if (m_uiPanning) {
+		if (ImGui::IsMouseDown(ImGuiMouseButton_Middle) || ImGui::IsMouseDown(ImGuiMouseButton_Right))
+			m_uiPan += glm::vec2(io.MouseDelta.x, io.MouseDelta.y);
+		else
+			m_uiPanning = false;
+	}
+
+	const auto outline = [&](const std::array<glm::vec2, 4>& corners, ImU32 color, float thickness) {
+		for (int i = 0; i < 4; ++i)
+			draw->AddLine(toView(corners[i]), toView(corners[(i + 1) % 4]), color, thickness);
+	};
+
+	// Fare altındaki öğe (ince çerçeve).
+	const Entity selected = context.getPrimarySelection();
+	const Entity hovered = m_hovered && !m_uiDrag && !m_uiPanning ? UISystem::hitTest(layout, mouseScreen, UISystem::PickMode::AnyGraphic) : Entity();
+	if (hovered && hovered != selected) {
+		if (const UIElementLayout* element = layout.find(hovered))
+			if (const auto corners = UISystem::getScreenCorners(layout, *element))
+				outline(*corners, IM_COL32(120, 180, 255, 150), 1.0f);
+	}
+
+	// Seçili öğe: çerçeve, anchor'lar, pivot ve boyut tutamaçları.
+	struct Handle {
+		int x, y;
+		glm::vec2 position;
+	};
+	std::vector<Handle> handles;
+	const UIElementLayout* selectedElement = selected ? layout.find(selected) : nullptr;
+	if (selectedElement && layout.canvases[selectedElement->canvas].worldSpace)
+		selectedElement = nullptr;
+	if (selectedElement) {
+		const auto corners = UISystem::getScreenCorners(layout, *selectedElement);
+		outline(*corners, IM_COL32(255, 160, 50, 255), 2.0f);
+		const RectTransform* rect = selected.getComponent<RectTransform>();
+		if (rect && !selected.hasComponent<Canvas>()) {
+			const glm::vec2 edges[4] = { (corners->at(0) + corners->at(1)) * 0.5f, (corners->at(1) + corners->at(2)) * 0.5f,
+				(corners->at(2) + corners->at(3)) * 0.5f, (corners->at(3) + corners->at(0)) * 0.5f };
+			handles = { { -1, -1, corners->at(0) }, { 1, -1, corners->at(1) }, { 1, 1, corners->at(2) }, { -1, 1, corners->at(3) },
+				{ 0, -1, edges[0] }, { 1, 0, edges[1] }, { 0, 1, edges[2] }, { -1, 0, edges[3] } };
+			// Pivot (daire) ve anchor'lar (parent'ın üstündeki küçük üçgenler).
+			const glm::mat3 toScreen = layout.canvases[selectedElement->canvas].toScreen * selectedElement->toCanvas;
+			const glm::vec2 pivot = UISystem::transformPoint(toScreen, toGlm(rect->pivot) * selectedElement->size);
+			draw->AddCircle(toView(pivot), 5.0f, IM_COL32(80, 200, 255, 255), 12, 2.0f);
+			for (Entity parent = selected.getParent(); parent; parent = parent.getParent()) {
+				const UIElementLayout* parentElement = layout.find(parent);
+				if (!parentElement)
+					continue;
+				const glm::mat3 parentMatrix = layout.canvases[parentElement->canvas].toScreen * parentElement->toCanvas;
+				for (const glm::vec2 anchor : { glm::vec2(rect->anchorMin.x, rect->anchorMin.y), glm::vec2(rect->anchorMax.x, rect->anchorMin.y),
+					glm::vec2(rect->anchorMax.x, rect->anchorMax.y), glm::vec2(rect->anchorMin.x, rect->anchorMax.y) }) {
+					const ImVec2 point = toView(UISystem::transformPoint(parentMatrix, anchor * parentElement->size));
+					draw->AddTriangleFilled(ImVec2(point.x, point.y - 6.0f), ImVec2(point.x - 5.0f, point.y + 4.0f), ImVec2(point.x + 5.0f, point.y + 4.0f),
+						IM_COL32(240, 240, 245, 220));
+				}
+				break;
+			}
+			for (const Handle& handle : handles) {
+				const ImVec2 point = toView(handle.position);
+				draw->AddRectFilled(ImVec2(point.x - 4.0f, point.y - 4.0f), ImVec2(point.x + 4.0f, point.y + 4.0f), IM_COL32(255, 255, 255, 255));
+				draw->AddRect(ImVec2(point.x - 4.0f, point.y - 4.0f), ImVec2(point.x + 4.0f, point.y + 4.0f), IM_COL32(255, 140, 30, 255));
+			}
+		}
+	}
+
+	// Tutamaç altında imleç: boyutlandırma okları.
+	int hoveredHandle = -1;
+	for (size_t i = 0; i < handles.size(); ++i) {
+		const ImVec2 point = toView(handles[i].position);
+		if (std::abs(io.MousePos.x - point.x) <= 7.0f && std::abs(io.MousePos.y - point.y) <= 7.0f)
+			hoveredHandle = static_cast<int>(i);
+	}
+	const auto resizeCursor = [](int x, int y) {
+		if (x == 0)
+			return ImGuiMouseCursor_ResizeNS;
+		if (y == 0)
+			return ImGuiMouseCursor_ResizeEW;
+		return x == y ? ImGuiMouseCursor_ResizeNWSE : ImGuiMouseCursor_ResizeNESW;
+	};
+	if (m_hovered && hoveredHandle >= 0 && context.isEditing())
+		ImGui::SetMouseCursor(resizeCursor(handles[hoveredHandle].x, handles[hoveredHandle].y));
+
+	// Tıklama: tutamaçta boyutlandırma, öğede seçim (ve sürükleyince taşıma), boşlukta seçimi bırakma.
+	const auto beginDrag = [&](Entity entity, int handleX, int handleY) {
+		const RectTransform* rect = entity.getComponent<RectTransform>();
+		const UIElementLayout* element = layout.find(entity);
+		if (!rect || !element || entity.hasComponent<Canvas>() || !context.isEditing())
+			return;
+		UIDrag drag;
+		drag.entity = entity.getID();
+		drag.handleX = handleX;
+		drag.handleY = handleY;
+		drag.mouseStart = io.MousePos;
+		drag.start = *rect;
+		drag.startSize = element->size;
+		drag.parentToScreen = parentToScreen(layout, entity);
+		drag.before = captureComponent(entity, { "RectTransform" });
+		m_uiDrag = drag;
+	};
+	if (m_hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !m_uiPanning) {
+		if (hoveredHandle >= 0) {
+			beginDrag(selected, handles[hoveredHandle].x, handles[hoveredHandle].y);
+		}
+		else if (hovered) {
+			if (io.KeyCtrl) {
+				context.selection.toggle(hovered.getID());
+			}
+			else {
+				if (hovered != selected)
+					context.selection.select(hovered.getID());
+				beginDrag(hovered, 0, 0);
+			}
+		}
+		else if (!io.KeyCtrl) {
+			context.selection.clear();
+		}
+	}
+
+	if (!m_uiDrag)
+		return;
+	const Entity entity = scene.findByID(m_uiDrag->entity);
+	RectTransform* rect = entity ? entity.getComponent<RectTransform>() : nullptr;
+	if (!rect || !context.isEditing()) {
+		m_uiDrag.reset();
+		return;
+	}
+	UIDrag& drag = *m_uiDrag;
+	if (ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+		const glm::vec2 deltaView(io.MousePos.x - drag.mouseStart.x, io.MousePos.y - drag.mouseStart.y);
+		if (!drag.moved && glm::length(deltaView) < 3.0f)
+			return;	// tıklama sürükleme değil
+		drag.moved = true;
+		if (drag.handleX != 0 || drag.handleY != 0)
+			ImGui::SetMouseCursor(resizeCursor(drag.handleX, drag.handleY));
+		// Fare hareketi parent'ın uzayına (canvas ölçeği ve üstlerin dönüşü / ölçeği hesaba katılır).
+		const glm::mat2 toParent = std::abs(glm::determinant(drag.parentToScreen)) > 1.0e-8f ? glm::inverse(drag.parentToScreen) : glm::mat2(1.0f);
+		const glm::vec2 deltaParent = toParent * (deltaView / m_uiZoom);
+		if (drag.handleX == 0 && drag.handleY == 0) {
+			rect->position = { std::round(drag.start.position.x + deltaParent.x), std::round(drag.start.position.y + deltaParent.y) };
+		}
+		else {
+			// Boyutlandırma öğenin kendi eksenlerinde; tutulan kenarın karşısı yerinde kalır (pivot ona göre kayar).
+			const glm::mat2 own = rotationScale(drag.start);
+			const glm::vec2 local = std::abs(glm::determinant(own)) > 1.0e-8f ? glm::inverse(own) * deltaParent : deltaParent;
+			glm::vec2 grow(static_cast<float>(drag.handleX) * local.x, static_cast<float>(drag.handleY) * local.y);
+			grow = glm::round(glm::max(grow, -drag.startSize + 1.0f));
+			glm::vec2 shift(0.0f);
+			const glm::vec2 pivot = toGlm(drag.start.pivot);
+			for (int axis = 0; axis < 2; ++axis) {
+				const int side = axis == 0 ? drag.handleX : drag.handleY;
+				if (side > 0)
+					shift[axis] = pivot[axis] * grow[axis];
+				else if (side < 0)
+					shift[axis] = -(1.0f - pivot[axis]) * grow[axis];
+			}
+			const glm::vec2 moved = own * shift;
+			rect->size = { drag.start.size.x + grow.x, drag.start.size.y + grow.y };
+			rect->position = { drag.start.position.x + moved.x, drag.start.position.y + moved.y };
+		}
+		return;
+	}
+	// Bırakıldı: tek undo adımı.
+	if (drag.moved) {
+		const std::string after = captureComponent(entity, { "RectTransform" });
+		if (after != drag.before)
+			context.execute(std::make_unique<ComponentDataCommand>(drag.handleX == 0 && drag.handleY == 0 ? "Arayüz: taşı" : "Arayüz: boyutlandır",
+				entity.getID(), ComponentRef{ "RectTransform" }, drag.before, after));
+	}
+	m_uiDrag.reset();
 }
 
 void SceneViewPanel::drawColliders(EditorContext& context, Entity entity) {
@@ -446,6 +715,20 @@ void SceneViewPanel::addSceneGizmos(EditorContext& context) {
 void SceneViewPanel::render(EditorContext& context, RHI::Device& device, RHI::CommandList& commandList) {
 	if (!open || !m_visible || m_size.x < 1.0f || m_size.y < 1.0f || !context.renderer)
 		return;
+	if (m_uiMode) {
+		// Arayüz görünümü: düz gri zemin, üstünde ekran canvas'ları (kaydırma ve yakınlaştırmayla).
+		m_display.resize(device, static_cast<uint32_t>(m_size.x), static_cast<uint32_t>(m_size.y));
+		RHI::RenderingInfo rendering;
+		rendering.colorAttachments = { { .texture = m_display.getColor(), .loadOp = RHI::LoadOp::Clear, .clearColor = { 0.2f, 0.21f, 0.235f, 1.0f } } };
+		commandList.beginRendering(rendering);
+		commandList.endRendering();
+		glm::mat3 view(1.0f);
+		view[0][0] = view[1][1] = m_uiZoom;
+		view[2] = glm::vec3(m_uiPan, 1.0f);
+		const glm::vec2 screen = m_uiScreen.x >= 1.0f ? m_uiScreen : GameInput::getScreenSize();
+		context.renderer->renderUI(commandList, context.getActiveScene(), m_display.getColor(), screen, view);
+		return;
+	}
 	addSceneGizmos(context);
 	const uint32_t width = static_cast<uint32_t>(m_size.x), height = static_cast<uint32_t>(m_size.y);
 	m_target.resize(device, width, height);
@@ -658,6 +941,11 @@ Entity SceneViewPanel::dropAsset(EditorContext& context, UUID asset, const ImVec
 	{
 		if (metadata && context.isEditing()) {
 			switch (metadata->type) {
+			case AssetType::Texture:
+				// Arayüz görünümünde: bırakılan yerde resim öğesi.
+				if (m_uiMode)
+					created = Actions::createUIImage(context, metadata->id, fromGlm(uiViewToScreen(glm::vec2(pixel.x, pixel.y))));
+				break;
 			case AssetType::Model:
 				if (const Entity root = instantiateModel(*context.assets, *context.editScene, metadata->id)) {
 					root.getTransform().position = groundPoint(pixel);
@@ -706,6 +994,17 @@ Entity SceneViewPanel::dropAsset(EditorContext& context, UUID asset, const ImVec
 }
 
 void SceneViewPanel::drawToolbar(EditorContext& context) {
+	if (Gui::toggleButton(ICON_FA_DISPLAY "  2D", m_uiMode, "Arayüz görünümü: ekran canvas'larını oyun görüntüsünün boyutunda düzenle\n"
+		"(tıkla: seç, sürükle: taşı, tutamaçlar: boyutlandır, tekerlek: yakınlaştır, sağ / orta tuş: kaydır, F: sığdır)"))
+		setUIMode(!m_uiMode);
+	ImGui::SameLine();
+	if (m_uiMode) {
+		if (ImGui::Button(ICON_FA_EXPAND "  Sığdır"))
+			m_uiFitPending = true;
+		ImGui::SameLine();
+		ImGui::TextDisabled("%%%.0f", m_uiZoom * 100.0f);
+		return;
+	}
 	const auto modeButton = [&](const char* icon, GizmoMode mode, const char* tooltip) {
 		if (Gui::toggleButton(icon, context.gizmoMode == mode, tooltip))
 			context.gizmoMode = context.gizmoMode == mode ? GizmoMode::None : mode;
@@ -794,6 +1093,11 @@ void SceneViewPanel::onImGuiRender(EditorContext& context) {
 		ImGui::End();
 		return;
 	}
+	// Seçim bir arayüz öğesine geçince arayüz görünümü, başka bir nesneye geçince 3D görünüm.
+	if (const Entity primary = context.getPrimarySelection(); primary && primary.getID() != m_lastSelection) {
+		m_lastSelection = primary.getID();
+		setUIMode(isScreenUIElement(primary));
+	}
 	drawToolbar(context);
 	const ImVec2 available = ImGui::GetContentRegionAvail();
 	m_size = ImVec2(std::max(available.x, 1.0f), std::max(available.y, 1.0f));
@@ -806,10 +1110,15 @@ void SceneViewPanel::onImGuiRender(EditorContext& context) {
 	// Kamera hareketi başladıysa fare görünümün dışına çıksa da sürer (EditorCamera).
 	m_hovered = ImGui::IsItemHovered();
 	handleDrop(context, imageMin);
-	drawOverlay(context, imageMin, m_size);
-	drawGizmo(context, imageMin);
-	drawColliderHandles(context, imageMin);
-	handleClicks(context, imageMin);
+	if (m_uiMode) {
+		drawUIMode(context, imageMin);
+	}
+	else {
+		drawOverlay(context, imageMin, m_size);
+		drawGizmo(context, imageMin);
+		drawColliderHandles(context, imageMin);
+		handleClicks(context, imageMin);
+	}
 
 	// Bilgi: sağ altta kamera hızı / kontroller
 	const std::string info = context.playState == PlayState::Simulate ? std::string(ICON_FA_FLASK "  Simulate: yalnızca fizik")
@@ -842,6 +1151,8 @@ void GameViewPanel::render(EditorContext& context, RHI::Device& device, RHI::Com
 	view.debugDraw = false;
 	context.renderer->render(commandList, context.getActiveScene(), view);
 	context.renderer->composite(commandList, m_target.getColor(), m_display.getColor());
+	// Oyun arayüzü (ekran canvas'ları) görüntünün üstüne.
+	context.renderer->renderUI(commandList, context.getActiveScene(), m_display.getColor(), glm::vec2(static_cast<float>(width), static_cast<float>(height)));
 }
 
 bool GameViewPanel::isReceivingInput(const EditorContext& context) const {
@@ -886,6 +1197,8 @@ void GameViewPanel::onImGuiRender(EditorContext& context) {
 	}
 	m_size = size;
 	m_visible = true;
+	// Oyunun ekran boyutu (Screen::getSize, arayüzün ölçeği) bu görünümün boyutudur.
+	GameInput::setScreenSize(glm::vec2(std::floor(size.x), std::floor(size.y)));
 	if (!SceneHost::findMainCamera(context.getActiveScene())) {
 		ImGui::Dummy(size);
 		const ImVec2 min = ImGui::GetItemRectMin();

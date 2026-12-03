@@ -1,0 +1,156 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Oyun arayüzünün yazı tipleri: msdf-atlas-gen 1.4 + msdfgen 1.13 + FreeType 2.15.0 (third_party/src).
+  Bir yazı tipi dosyasından (.ttf/.otf) MSDF atlası (her boyutta keskin metin) üretir. Motorla aynı ortak ayarlarla
+  (Catalyst.Common.props) statik kütüphane olarak derlenir ve motor DLL'ine linklenir; yalnızca motorun içinde kullanılır.
+  Glif üretimi ağır hesap olduğundan Debug'da da optimize edilir (CRT ve STL ayarları motorla aynı kalır).
+  FreeType kaynak listesi FreeType'ın kendi builds/windows/vc2010 projesindekidir. msdfgen'in SVG/PNG/Skia kodu derlenmez
+  (define'lar Catalyst.Common.props'ta: CatalystMsdfDefines).
+-->
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Dist|x64">
+      <Configuration>Dist</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>17.0</VCProjectVersion>
+    <Keyword>Win32Proj</Keyword>
+    <ProjectGuid>{4b8e2c71-5d3a-4f96-b0c4-8e1a7d2f6c35}</ProjectGuid>
+    <RootNamespace>msdf</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>v143</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v143</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Dist|x64'" Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v143</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="PropertySheets">
+    <Import Project="$(MSBuildThisFileDirectory)..\..\..\build\Catalyst.Common.props" />
+  </ImportGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <!-- Üçüncü parti kaynak: kendi uyarıları bizi ilgilendirmez. -->
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <AdditionalIncludeDirectories>$(CatalystThirdPartyDir)src\freetype\include;$(CatalystThirdPartyDir)src\msdfgen;$(CatalystThirdPartyDir)src\msdf-atlas-gen;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>FT2_BUILD_LIBRARY;_CRT_SECURE_NO_WARNINGS;$(CatalystMsdfDefines);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)'=='Debug'">
+    <ClCompile>
+      <Optimization>MaxSpeed</Optimization>
+      <BasicRuntimeChecks>Default</BasicRuntimeChecks>
+      <InlineFunctionExpansion>AnySuitable</InlineFunctionExpansion>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="..\..\src\freetype\src\autofit\autofit.c" />
+    <ClCompile Include="..\..\src\freetype\src\base\ftbase.c" />
+    <ClCompile Include="..\..\src\freetype\src\base\ftbbox.c" />
+    <ClCompile Include="..\..\src\freetype\src\base\ftbdf.c" />
+    <ClCompile Include="..\..\src\freetype\src\base\ftbitmap.c" />
+    <ClCompile Include="..\..\src\freetype\src\base\ftcid.c" />
+    <ClCompile Include="..\..\src\freetype\src\base\ftfstype.c" />
+    <ClCompile Include="..\..\src\freetype\src\base\ftgasp.c" />
+    <ClCompile Include="..\..\src\freetype\src\base\ftglyph.c" />
+    <ClCompile Include="..\..\src\freetype\src\base\ftgxval.c" />
+    <ClCompile Include="..\..\src\freetype\src\base\ftinit.c" />
+    <ClCompile Include="..\..\src\freetype\src\base\ftmm.c" />
+    <ClCompile Include="..\..\src\freetype\src\base\ftotval.c" />
+    <ClCompile Include="..\..\src\freetype\src\base\ftpatent.c" />
+    <ClCompile Include="..\..\src\freetype\src\base\ftpfr.c" />
+    <ClCompile Include="..\..\src\freetype\src\base\ftstroke.c" />
+    <ClCompile Include="..\..\src\freetype\src\base\ftsynth.c" />
+    <ClCompile Include="..\..\src\freetype\src\base\fttype1.c" />
+    <ClCompile Include="..\..\src\freetype\src\base\ftwinfnt.c" />
+    <ClCompile Include="..\..\src\freetype\src\bdf\bdf.c" />
+    <ClCompile Include="..\..\src\freetype\src\cache\ftcache.c" />
+    <ClCompile Include="..\..\src\freetype\src\cff\cff.c" />
+    <ClCompile Include="..\..\src\freetype\src\cid\type1cid.c" />
+    <ClCompile Include="..\..\src\freetype\src\dlg\dlgwrap.c" />
+    <ClCompile Include="..\..\src\freetype\src\gzip\ftgzip.c" />
+    <ClCompile Include="..\..\src\freetype\src\hvf\hvf.c" />
+    <ClCompile Include="..\..\src\freetype\src\lzw\ftlzw.c" />
+    <ClCompile Include="..\..\src\freetype\src\pcf\pcf.c" />
+    <ClCompile Include="..\..\src\freetype\src\pfr\pfr.c" />
+    <ClCompile Include="..\..\src\freetype\src\psaux\psaux.c" />
+    <ClCompile Include="..\..\src\freetype\src\pshinter\pshinter.c" />
+    <ClCompile Include="..\..\src\freetype\src\psnames\psmodule.c" />
+    <ClCompile Include="..\..\src\freetype\src\raster\raster.c" />
+    <ClCompile Include="..\..\src\freetype\src\sfnt\sfnt.c" />
+    <ClCompile Include="..\..\src\freetype\src\smooth\smooth.c" />
+    <ClCompile Include="..\..\src\freetype\src\sdf\sdf.c" />
+    <ClCompile Include="..\..\src\freetype\src\svg\svg.c" />
+    <ClCompile Include="..\..\src\freetype\src\truetype\truetype.c" />
+    <ClCompile Include="..\..\src\freetype\src\type1\type1.c" />
+    <ClCompile Include="..\..\src\freetype\src\type42\type42.c" />
+    <ClCompile Include="..\..\src\freetype\src\winfonts\winfnt.c" />
+    <ClCompile Include="..\..\src\freetype\builds\windows\ftdebug.c" />
+    <ClCompile Include="..\..\src\freetype\builds\windows\ftsystem.c" />
+    <ClCompile Include="..\..\src\msdfgen\core\Contour.cpp" />
+    <ClCompile Include="..\..\src\msdfgen\core\DistanceMapping.cpp" />
+    <ClCompile Include="..\..\src\msdfgen\core\EdgeHolder.cpp" />
+    <ClCompile Include="..\..\src\msdfgen\core\MSDFErrorCorrection.cpp" />
+    <ClCompile Include="..\..\src\msdfgen\core\Projection.cpp" />
+    <ClCompile Include="..\..\src\msdfgen\core\Scanline.cpp" />
+    <ClCompile Include="..\..\src\msdfgen\core\Shape.cpp" />
+    <ClCompile Include="..\..\src\msdfgen\core\contour-combiners.cpp" />
+    <ClCompile Include="..\..\src\msdfgen\core\convergent-curve-ordering.cpp" />
+    <ClCompile Include="..\..\src\msdfgen\core\edge-coloring.cpp" />
+    <ClCompile Include="..\..\src\msdfgen\core\edge-segments.cpp" />
+    <ClCompile Include="..\..\src\msdfgen\core\edge-selectors.cpp" />
+    <ClCompile Include="..\..\src\msdfgen\core\equation-solver.cpp" />
+    <ClCompile Include="..\..\src\msdfgen\core\export-svg.cpp" />
+    <ClCompile Include="..\..\src\msdfgen\core\msdf-error-correction.cpp" />
+    <ClCompile Include="..\..\src\msdfgen\core\msdfgen.cpp" />
+    <ClCompile Include="..\..\src\msdfgen\core\rasterization.cpp" />
+    <ClCompile Include="..\..\src\msdfgen\core\render-sdf.cpp" />
+    <ClCompile Include="..\..\src\msdfgen\core\save-bmp.cpp" />
+    <ClCompile Include="..\..\src\msdfgen\core\save-fl32.cpp" />
+    <ClCompile Include="..\..\src\msdfgen\core\save-rgba.cpp" />
+    <ClCompile Include="..\..\src\msdfgen\core\save-tiff.cpp" />
+    <ClCompile Include="..\..\src\msdfgen\core\sdf-error-estimation.cpp" />
+    <ClCompile Include="..\..\src\msdfgen\core\shape-description.cpp" />
+    <ClCompile Include="..\..\src\msdfgen\ext\import-font.cpp" />
+    <ClCompile Include="..\..\src\msdfgen\ext\resolve-shape-geometry.cpp" />
+    <ClCompile Include="..\..\src\msdf-atlas-gen\msdf-atlas-gen\Charset.cpp" />
+    <ClCompile Include="..\..\src\msdf-atlas-gen\msdf-atlas-gen\FontGeometry.cpp" />
+    <ClCompile Include="..\..\src\msdf-atlas-gen\msdf-atlas-gen\GlyphGeometry.cpp" />
+    <ClCompile Include="..\..\src\msdf-atlas-gen\msdf-atlas-gen\GridAtlasPacker.cpp" />
+    <ClCompile Include="..\..\src\msdf-atlas-gen\msdf-atlas-gen\Padding.cpp" />
+    <ClCompile Include="..\..\src\msdf-atlas-gen\msdf-atlas-gen\RectanglePacker.cpp" />
+    <ClCompile Include="..\..\src\msdf-atlas-gen\msdf-atlas-gen\TightAtlasPacker.cpp" />
+    <ClCompile Include="..\..\src\msdf-atlas-gen\msdf-atlas-gen\Workload.cpp" />
+    <ClCompile Include="..\..\src\msdf-atlas-gen\msdf-atlas-gen\bitmap-blit.cpp" />
+    <ClCompile Include="..\..\src\msdf-atlas-gen\msdf-atlas-gen\charset-parser.cpp" />
+    <ClCompile Include="..\..\src\msdf-atlas-gen\msdf-atlas-gen\glyph-generators.cpp" />
+    <ClCompile Include="..\..\src\msdf-atlas-gen\msdf-atlas-gen\size-selectors.cpp" />
+    <ClCompile Include="..\..\src\msdf-atlas-gen\msdf-atlas-gen\utf8.cpp" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>

@@ -44,7 +44,10 @@ namespace Catalyst::Editor {
 		// tour: kullanım kılavuzunun ekran görüntüleri için örnek sahne (test eden betik Models/Lantern.glb ve Models/Worm.gltf'i
 		//   kopyalar): script'ler (Spinner, Coin: eğri ve ses alanlı), ses, iki materyal, model, skin'li model, fizikli kutu ve top,
 		//   nokta ışık, ses kaynağı, prefab ve iki örneği; sahne kaydedilir.
-		enum class Mode : uint8_t { Basic, Workflow, Reopen, Scripting, Ide, Criteria, Input, Physics, Prefab, Audio, Animation, Tour };
+		// ui: şablondan yeni projede: menüden buton (canvas'ıyla; undo/redo), yazı, bileşenle gelen RectTransform, projeye
+		//   kopyalanan yazı tipi (Font asset'i ve atlası), Font alanlı ve butonu dinleyen script, arayüz öğesi seçilince 2D
+		//   görünüm; Play'de fare, klavye ve gamepad ile tıklama, etkileşime kapalı buton, Stop'ta düzenlenen sahne değişmez.
+		enum class Mode : uint8_t { Basic, Workflow, Reopen, Scripting, Ide, Criteria, Input, Physics, Prefab, Audio, Animation, Tour, UI };
 		struct Hooks {
 			std::function<bool()> save;
 			std::function<void()> play, stop, simulate;
@@ -57,7 +60,10 @@ namespace Catalyst::Editor {
 			: m_context(context), m_sceneView(sceneView), m_contentBrowser(contentBrowser), m_hooks(std::move(hooks)),
 			m_step(mode == Mode::Workflow ? 200 : mode == Mode::Reopen ? 300 : mode == Mode::Scripting ? 400 : mode == Mode::Ide ? 500
 				: mode == Mode::Criteria ? 600 : mode == Mode::Input ? 700 : mode == Mode::Physics ? 800 : mode == Mode::Prefab ? 900
-				: mode == Mode::Audio ? 1000 : mode == Mode::Animation ? 1100 : mode == Mode::Tour ? 1200 : 0) {}
+				: mode == Mode::Audio ? 1000 : mode == Mode::Animation ? 1100 : mode == Mode::Tour ? 1200 : mode == Mode::UI ? 1300 : 0) {}
+		// Her frame, oyun sahnesi güncellenmeden önce: bir önceki update'in sıraya koyduğu simüle girdi (tuşun ve fare
+		// tuşunun "bu frame basıldı" bayrakları frame başında sıfırlanır; oyunun görmesi için aynı frame'de basılmalı).
+		void beforeRuntimeUpdate();
 		// Her frame, sahne çizilmeden önce.
 		void update();
 		bool isFinished() const { return m_finished; }
@@ -105,5 +111,8 @@ namespace Catalyst::Editor {
 		std::string m_rotatorSource;
 		Vector3 m_startPosition;
 		float m_playSeconds = 0.0f;
+		UUID m_font = UUID::invalid();
+		Vector2 m_buttonPoint;
+		std::function<void()> m_beforeRuntime;
 	};
 }

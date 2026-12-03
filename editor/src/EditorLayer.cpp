@@ -100,7 +100,8 @@ void EditorLayer::onAttach() {
 			: argument == "--self-test=prefab" ? EditorSelfTest::Mode::Prefab
 			: argument == "--self-test=audio" ? EditorSelfTest::Mode::Audio
 			: argument == "--self-test=animation" ? EditorSelfTest::Mode::Animation
-			: argument == "--self-test=tour" ? EditorSelfTest::Mode::Tour : EditorSelfTest::Mode::Basic;
+			: argument == "--self-test=tour" ? EditorSelfTest::Mode::Tour
+			: argument == "--self-test=ui" ? EditorSelfTest::Mode::UI : EditorSelfTest::Mode::Basic;
 		EditorSelfTest::Hooks hooks;
 		hooks.save = [this] { return saveScene(); };
 		hooks.play = [this] { play(); };
@@ -416,6 +417,8 @@ void EditorLayer::onUpdate(Timestep ts) {
 		m_preferences.muteGameAudio = AudioEngine::isMuted();
 		m_preferences.save();
 	}
+	if (m_selfTest)
+		m_selfTest->beforeRuntimeUpdate();
 	if (m_context.runtimeScene) {
 		if (m_context.playState == PlayState::Play) {
 			SceneHost::updateRuntime(*m_context.runtimeScene, ts);

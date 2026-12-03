@@ -108,6 +108,13 @@ float AudioClip::getLength() const {
 	return data ? data->getLength() : 0.0f;
 }
 
+// --- Font ---
+
+bool Font::isValid() const { return isOfType(m_id, AssetType::Font); }
+std::string Font::getName() const { return nameOf(m_id); }
+Font Font::load(std::string_view path) { return Font(findByPath(path, AssetType::Font, "Font::load")); }
+Font Font::defaultFont() { return Font(BuiltinAssets::DefaultFont); }
+
 // --- Prefab ---
 
 bool Prefab::isValid() const { return isOfType(m_id, AssetType::Prefab); }

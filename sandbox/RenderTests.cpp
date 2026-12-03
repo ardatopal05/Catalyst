@@ -141,6 +141,7 @@ void RenderTestLayer::onAttach() {
 	m_sphere = Mesh::primitive(PrimitiveType::Sphere);
 	m_capsule = Mesh(assets.createMesh(Primitives::capsule(0.35f, 1.4f), "RenderTest.Capsule"));
 	const UUID checker = assets.createTexture(Image::createCheckerboard(256, 2, { 190, 190, 190, 255 }, { 140, 140, 140, 255 }), true, "RenderTest.Checker");
+	m_checker = Texture(assets.createTexture(Image::createCheckerboard(64, 4, { 255, 210, 60, 255 }, { 40, 40, 40, 255 }), true, "RenderTest.UIChecker"));
 
 	const auto material = [&](const char* name, std::initializer_list<std::pair<const char*, Vector4>> parameters, UUID albedo = UUID::invalid()) {
 		MaterialDefinition definition;
@@ -164,7 +165,8 @@ void RenderTestLayer::onAttach() {
 	if (!m_worm.isValid())
 		CATALYST_ERROR("Render testleri: Worm bulunamadı (sandbox/assets/models/Worm/Worm.gltf).");
 	buildScenes();
-	// Her şey yüklensin: testler ilk frame'den itibaren tam sahneyi çizer.
+	// Her şey yüklensin: testler ilk frame'den itibaren tam sahneyi çizer (arayüz yazılarının hazır yazı tipi dahil).
+	assets.getFont(BuiltinAssets::DefaultFont);
 	assets.waitForLoads();
 
 	CATALYST_INFO("Render testleri: {0} sahne, {1}x{2}, API'ler: {3}{4}{5}", testCases().size(), Width, Height, toString(m_apis.front()),
@@ -260,6 +262,106 @@ const std::array<RenderTestLayer::TestCase, RenderTestLayer::SceneCount>& Render
 			layer.addShape(scene, layer.m_sphere, layer.m_blue, { -0.8f, 0.6f, 0.0f });
 			layer.addShape(scene, layer.m_capsule, layer.m_green, { 0.8f, 0.8f, 0.0f });
 		}, nullptr },
+		// Oyun arayüzü: ekran canvas'ı (ekrana göre ölçek, çapalar, pivot, döndürme, yuvarlak köşe, doluluk, MSDF yazı,
+		// dış çizgi, kelime kaydırma, hizalama, Türkçe harfler) ve sahnenin derinliğiyle çizilen dünya canvas'ı (önündeki küp
+		// bir kısmını örter).
+		{ "ui", { 0.0f, 1.5f, 4.5f }, { 0.0f, 0.9f, 0.0f }, false, [](RenderTestLayer& layer, Scene& scene) {
+			layer.addShape(scene, layer.m_plane, layer.m_ground, Vector3::zero);
+			layer.addShape(scene, layer.m_cube, layer.m_blue, { -0.7f, 0.5f, 1.0f });
+
+			const auto rect = [](Entity entity, Vector2 anchor, Vector2 pivot, Vector2 position, Vector2 size) -> RectTransform& {
+				RectTransform& transform = entity.addComponent<RectTransform>();
+				transform.setAnchors(anchor);
+				transform.pivot = pivot;
+				transform.position = position;
+				transform.size = size;
+				return transform;
+			};
+			const auto label = [&](Entity parent, const char* text, float fontSize) -> UIText& {
+				const Entity entity = scene.createEntity("Yazı", parent);
+				RectTransform& transform = entity.addComponent<RectTransform>();
+				transform.setAnchors({ 0.0f, 0.0f }, { 1.0f, 1.0f });
+				transform.size = { 0.0f, 0.0f };
+				UIText& uiText = entity.addComponent<UIText>();
+				uiText.text = text;
+				uiText.fontSize = fontSize;
+				uiText.alignment = TextAlignment::Center;
+				uiText.verticalAlignment = TextVerticalAlignment::Middle;
+				return uiText;
+			};
+
+			// Dünya canvas'ı: 2 x 1.1 birim pano.
+			const Entity board = scene.createEntity("Pano");
+			board.getTransform().position = { 0.3f, 1.2f, 0.0f };
+			board.getTransform().rotation = Quaternion::angleAxis(-12.0f, Vector3::up);
+			Canvas& boardCanvas = board.addComponent<Canvas>();
+			boardCanvas.renderMode = CanvasRenderMode::WorldSpace;
+			board.addComponent<RectTransform>().size = { 200.0f, 110.0f };
+			UIImage& boardImage = board.addComponent<UIImage>();
+			boardImage.color = { 0.08f, 0.1f, 0.18f, 0.9f };
+			boardImage.cornerRadius = 14.0f;
+			UIText& boardText = label(board, "Dünya\nCanvas'ı", 34.0f);
+			boardText.color = { 1.0f, 0.85f, 0.3f, 1.0f };
+
+			// Ekran canvas'ı: 768x432 için tasarlandı (çıktı 384x216: ölçek 0.5).
+			const Entity hud = scene.createEntity("HUD");
+			Canvas& canvas = hud.addComponent<Canvas>();
+			canvas.referenceResolution = { 768.0f, 432.0f };
+			hud.addComponent<RectTransform>();
+
+			// Sol üst: yarı saydam panel, içinde dış çizgili yazı ve yarısı dolu can çubuğu.
+			const Entity panel = scene.createEntity("Panel", hud);
+			rect(panel, { 0.0f, 0.0f }, { 0.0f, 0.0f }, { 20.0f, 20.0f }, { 300.0f, 130.0f });
+			UIImage& panelImage = panel.addComponent<UIImage>();
+			panelImage.color = { 0.05f, 0.06f, 0.1f, 0.75f };
+			panelImage.cornerRadius = 18.0f;
+			const Entity score = scene.createEntity("Skor", panel);
+			rect(score, { 0.0f, 0.0f }, { 0.0f, 0.0f }, { 18.0f, 12.0f }, { 270.0f, 56.0f });
+			UIText& scoreText = score.addComponent<UIText>();
+			scoreText.text = "Skor: 1250";
+			scoreText.fontSize = 44.0f;
+			scoreText.outlineWidth = 3.0f;
+			scoreText.outlineColor = { 0.8f, 0.2f, 0.1f, 1.0f };
+			const Entity barBack = scene.createEntity("Can", panel);
+			rect(barBack, { 0.0f, 0.0f }, { 0.0f, 0.0f }, { 18.0f, 82.0f }, { 264.0f, 30.0f });
+			UIImage& barBackImage = barBack.addComponent<UIImage>();
+			barBackImage.color = { 0.25f, 0.25f, 0.28f, 1.0f };
+			barBackImage.cornerRadius = 8.0f;
+			const Entity bar = scene.createEntity("Dolu", barBack);
+			rect(bar, { 0.0f, 0.0f }, { 0.0f, 0.0f }, { 0.0f, 0.0f }, { 264.0f, 30.0f });
+			UIImage& barImage = bar.addComponent<UIImage>();
+			barImage.color = { 0.2f, 0.85f, 0.35f, 1.0f };
+			barImage.cornerRadius = 8.0f;
+			barImage.fillAmount = 0.6f;
+
+			// Sağ üst: döndürülmüş, resimli (sRGB texture) kare.
+			const Entity icon = scene.createEntity("Simge", hud);
+			RectTransform& iconRect = rect(icon, { 1.0f, 0.0f }, { 0.5f, 0.5f }, { -90.0f, 90.0f }, { 100.0f, 100.0f });
+			iconRect.rotation = 20.0f;
+			UIImage& iconImage = icon.addComponent<UIImage>();
+			iconImage.texture = layer.m_checker;
+			iconImage.cornerRadius = 12.0f;
+
+			// Sağ kenar ortası: sağa hizalı, kaydırılan uzun yazı.
+			const Entity note = scene.createEntity("Not", hud);
+			rect(note, { 1.0f, 0.5f }, { 1.0f, 0.5f }, { -20.0f, 10.0f }, { 260.0f, 120.0f });
+			UIText& noteText = note.addComponent<UIText>();
+			noteText.text = "Uzun bir cümle kutuya sığmayınca alt satıra kayar.";
+			noteText.fontSize = 26.0f;
+			noteText.alignment = TextAlignment::Right;
+			noteText.color = { 0.9f, 0.95f, 1.0f, 1.0f };
+			noteText.outlineWidth = 2.0f;
+			noteText.outlineColor = { 0.05f, 0.05f, 0.1f, 1.0f };
+
+			// Alt orta: buton (UIImage + UIButton) ve yazısı.
+			const Entity button = scene.createEntity("Buton", hud);
+			rect(button, { 0.5f, 1.0f }, { 0.5f, 1.0f }, { 0.0f, -24.0f }, { 300.0f, 76.0f });
+			UIImage& buttonImage = button.addComponent<UIImage>();
+			buttonImage.color = { 0.16f, 0.42f, 0.85f, 1.0f };
+			buttonImage.cornerRadius = 14.0f;
+			button.addComponent<UIButton>();
+			label(button, "Başla ĞÜŞİÖÇ", 34.0f);
+		}, nullptr },
 	} };
 	return list;
 }
@@ -293,6 +395,8 @@ void RenderTestLayer::renderScene(size_t index, RHI::CommandList& commandList) {
 
 	m_renderer->render(commandList, scene, RenderView::fromEntity(m_sceneTarget, SceneHost::findMainCamera(scene)));
 	m_renderer->composite(commandList, m_sceneTarget.getColor(), m_displayTarget.getColor());
+	// Ekran arayüzü (canvas'ı olmayan sahnelerde bir şey çizmez).
+	m_renderer->renderUI(commandList, scene, m_displayTarget.getColor(), { static_cast<float>(Width), static_cast<float>(Height) });
 	commandList.copyTextureToBuffer(m_displayTarget.getColor(), 0, {}, m_readbacks[index]);
 	// İlerleme ekranda da görünsün.
 	m_renderer->composite(commandList, m_sceneTarget.getColor());

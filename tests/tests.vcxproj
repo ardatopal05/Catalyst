@@ -92,6 +92,7 @@
     <ClCompile Include="Animation\AnimationCurveTests.cpp" />
     <ClCompile Include="Animation\AnimationTests.cpp" />
     <ClCompile Include="Audio\AudioTests.cpp" />
+    <ClCompile Include="GameUI\UITests.cpp" />
     <ClCompile Include="Physics\PhysicsQueryTests.cpp" />
     <ClCompile Include="Physics\PhysicsTests.cpp" />
     <ClCompile Include="Reflection\ReflectionTests.cpp" />
