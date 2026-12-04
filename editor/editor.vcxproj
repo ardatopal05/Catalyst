@@ -50,10 +50,8 @@
     <Import Project="$(MSBuildThisFileDirectory)..\build\Catalyst.Common.props" />
   </ImportGroup>
   <PropertyGroup Label="UserMacros">
-    <!-- C string literal'i olarak gömülecek yollar (düz bölü). Dağıtılan editörde kaynaklar exe'nin yanına kopyalanacak (Faz 12). -->
-    <CatalystEditorResourcesDir>$(MSBuildThisFileDirectory.Replace('\', '/'))resources</CatalystEditorResourcesDir>
-    <CatalystEditorTemplatesDir>$(CatalystRoot.Replace('\', '/'))templates</CatalystEditorTemplatesDir>
-    <!-- Projelerin script'leri (GameModule) bu motora karşı, editörle aynı konfigürasyonda derlenir (aynı CRT/STL). -->
+    <!-- Motorun kökü, C string literal'i olarak (düz bölü). Editör kökü önce exe'nin yerinden arar (src/EditorPaths.cpp); bu yalnızca
+         yedek. Projelerin script'leri (GameModule) bu motora karşı, editörle aynı konfigürasyonda derlenir (aynı CRT/STL). -->
     <CatalystEngineRootDir>$(CatalystRoot.Replace('\', '/'))</CatalystEngineRootDir>
   </PropertyGroup>
   <PropertyGroup>
@@ -63,7 +61,6 @@
   <ItemDefinitionGroup>
     <ClCompile>
       <AdditionalIncludeDirectories>$(MSBuildThisFileDirectory)src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-      <PreprocessorDefinitions>CATALYST_EDITOR_RESOURCES_DIR="$(CatalystEditorResourcesDir)";CATALYST_EDITOR_TEMPLATES_DIR="$(CatalystEditorTemplatesDir)";%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <PreprocessorDefinitions>CATALYST_ENGINE_ROOT_DIR="$(CatalystEngineRootDir)";CATALYST_BUILD_CONFIGURATION="$(Configuration)";%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <Link>
@@ -79,6 +76,7 @@
     <ClCompile Include="src\EditorCamera.cpp" />
     <ClCompile Include="src\EditorInstance.cpp" />
     <ClCompile Include="src\EditorLayer.cpp" />
+    <ClCompile Include="src\EditorPaths.cpp" />
     <ClCompile Include="src\EditorPreferences.cpp" />
     <ClCompile Include="src\EditorSelfTest.cpp" />
     <ClCompile Include="src\SampleGame.cpp" />
@@ -110,6 +108,7 @@
     <ClInclude Include="src\EditorContext.h" />
     <ClInclude Include="src\EditorInstance.h" />
     <ClInclude Include="src\EditorLayer.h" />
+    <ClInclude Include="src\EditorPaths.h" />
     <ClInclude Include="src\EditorPreferences.h" />
     <ClInclude Include="src\EditorSelfTest.h" />
     <ClInclude Include="src\SampleGame.h" />

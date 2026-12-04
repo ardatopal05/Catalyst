@@ -1,4 +1,5 @@
 #include "Scripting/ScriptingSystem.h"
+#include "EditorPaths.h"
 #include "Core/FileSystem/PathText.h"
 
 #include <Catalyst.h>
@@ -40,7 +41,7 @@ namespace {
 }
 
 ScriptingSystem::ScriptingSystem(const Project& project) {
-	m_paths.engineRoot = fs::path(CATALYST_ENGINE_ROOT_DIR).lexically_normal();
+	m_paths.engineRoot = EditorPaths::getEngineRoot();
 	m_paths.projectRoot = project.getRoot();
 	m_paths.scriptsDirectory = project.getScriptsDirectory().lexically_normal();
 	m_paths.buildDirectory = project.getLibraryDirectory() / "ScriptBuild";

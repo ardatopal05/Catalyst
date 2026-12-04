@@ -1,6 +1,7 @@
 #include "Core/FileSystem/FileSystem.h"
 #include "Core/FileSystem/PathText.h"
 #include "Core/Log/EngineLog.h"
+#include "Platform/SharedLibrary.h"
 
 #include <fstream>
 #include <sstream>
@@ -16,31 +17,44 @@ namespace {
 
 	constexpr std::string_view SchemeSeparator = "://";
 
-	// Motorun asset klasörünü bulur: önce derleme sırasında gömülen yol, sonra çalışma dizininden yukarı doğru arama.
-	std::filesystem::path findEngineAssetRoot() {
-#ifdef CATALYST_ENGINE_ASSET_DIR
-		std::filesystem::path fromDefine = CATALYST_ENGINE_ASSET_DIR;
-		if (std::filesystem::exists(fromDefine))
-			return fromDefine;
-		CATALYST_CORE_WARN("CATALYST_ENGINE_ASSET_DIR ('{0}') bulunamadı, çalışma dizinine göre aranacak.", fromDefine.string());
-#endif
-		std::filesystem::path dir = std::filesystem::current_path();
-		for (int i = 0; i < 6; ++i) {
+	// "engine/assets" klasörünü dir'den başlayıp yukarı doğru arar.
+	std::filesystem::path searchUpward(std::filesystem::path dir) {
+		for (int i = 0; i < 6 && !dir.empty(); ++i) {
+			std::error_code ec;
 			std::filesystem::path candidate = dir / "engine" / "assets";
-			if (std::filesystem::exists(candidate))
+			if (std::filesystem::is_directory(candidate, ec))
 				return candidate;
-			if (!dir.has_parent_path() || dir == dir.parent_path())
+			if (dir == dir.parent_path())
 				break;
 			dir = dir.parent_path();
 		}
+		return {};
+	}
 
-		CATALYST_CORE_ERROR("Engine asset kök dizini bulunamadı! CATALYST_ENGINE_ASSET_DIR tanımını kontrol et.");
+	// Motorun asset klasörünü bulur: önce motorun DLL'inin bulunduğu klasörden yukarı doğru (repo'da bin/<konfigürasyon>/<proje>/,
+	// dağıtılan editörde paketin içi; klasör taşınsa da bulunur), sonra derleme sırasında gömülen yol, sonra çalışma dizini.
+	std::filesystem::path findEngineAssetRoot() {
+		const void* engineCode = reinterpret_cast<const void*>(&findEngineAssetRoot);
+		if (std::filesystem::path found = searchUpward(Platform::getModulePath(Platform::getModuleOfAddress(engineCode)).parent_path()); !found.empty())
+			return found;
+#ifdef CATALYST_ENGINE_ASSET_DIR
+		std::filesystem::path fromDefine = CATALYST_ENGINE_ASSET_DIR;
+		std::error_code ec;
+		if (std::filesystem::is_directory(fromDefine, ec))
+			return fromDefine;
+#endif
+		if (std::filesystem::path found = searchUpward(std::filesystem::current_path()); !found.empty())
+			return found;
+
+		CATALYST_CORE_ERROR("Motorun asset klasörü (engine/assets) bulunamadı: editörün klasörüyle birlikte taşınmalı.");
 		return std::filesystem::path("engine/assets");
 	}
 }
 
 void FileSystem::init(const std::filesystem::path& projectRoot) {
-	mount(EngineScheme, findEngineAssetRoot());
+	const std::filesystem::path engineRoot = findEngineAssetRoot();
+	CATALYST_CORE_INFO("FileSystem: motorun asset'leri {0}", PathText::toUtf8(std::filesystem::absolute(engineRoot).lexically_normal()));
+	mount(EngineScheme, engineRoot);
 	// TODO(Faz 7): proje sistemi geldiğinde project:// açılan projenin klasörüne bağlanacak.
 	std::error_code ec;
 	if (!projectRoot.empty() && std::filesystem::is_directory(projectRoot, ec)) {

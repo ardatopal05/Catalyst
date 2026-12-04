@@ -3,6 +3,7 @@
 
 #include "EditorInstance.h"
 #include "EditorLayer.h"
+#include "EditorPaths.h"
 #include "EditorPreferences.h"
 #include "Hub/HubLayer.h"
 
@@ -34,7 +35,7 @@ namespace {
 		specification.logFile = directory / "Hub.log";
 		specification.commandLineArgs = args;
 		Application app(specification);
-		app.emplaceLayer<Editor::HubLayer>(std::filesystem::path(CATALYST_EDITOR_RESOURCES_DIR), std::filesystem::path(CATALYST_EDITOR_TEMPLATES_DIR));
+		app.emplaceLayer<Editor::HubLayer>(Editor::EditorPaths::getResourcesDirectory(), Editor::EditorPaths::getTemplatesDirectory());
 		app.run();
 		return 0;
 	}
@@ -63,7 +64,7 @@ int main(int argc, char** argv) {
 	if (!newProject.empty()) {
 		std::string error;
 		const std::optional<Project> created = Editor::createProjectFromTemplate(newProject.parent_path(), PathText::toUtf8(newProject.filename()),
-			std::filesystem::path(CATALYST_EDITOR_TEMPLATES_DIR) / templateName, &error);
+			Editor::EditorPaths::getTemplatesDirectory() / templateName, &error);
 		if (!created) {
 			std::fprintf(stderr, "Proje oluşturulamadı (%s): %s\n", newProject.string().c_str(), error.c_str());
 			return 1;
@@ -95,7 +96,7 @@ int main(int argc, char** argv) {
 	specification.commandLineArgs = args;
 
 	Application app(specification);
-	app.emplaceLayer<Editor::EditorLayer>(std::move(*project), std::filesystem::path(CATALYST_EDITOR_RESOURCES_DIR));
+	app.emplaceLayer<Editor::EditorLayer>(std::move(*project), Editor::EditorPaths::getResourcesDirectory());
 	app.run();
 	return Editor::EditorLayer::getExitCode();
 }
