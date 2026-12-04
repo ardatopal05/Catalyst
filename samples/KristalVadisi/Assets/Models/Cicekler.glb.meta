@@ -1,0 +1,11 @@
+# Catalyst asset dosyası: kaynak dosyayla birlikte taşıyın ve git'e ekleyin.
+formatVersion: 1
+id: "9EB65C0B3EBD413D"
+type: Model
+subAssets:
+  - {id: "CA5641B8307074C0", type: Mesh, name: Çiçekler, index: 0}
+  - {id: "851C71FFA2800842", type: Material, name: Ot, index: 0}
+  - {id: "DA01D67737376FD4", type: Material, name: Pembe Taç, index: 1}
+  - {id: "4B1034023B8A1964", type: Material, name: Çiçek Ortası, index: 2}
+  - {id: "D25BF1B1B9018157", type: Material, name: Sarı Taç, index: 3}
+  - {id: "B39F27E59A669C4E", type: Material, name: Beyaz Taç, index: 4}

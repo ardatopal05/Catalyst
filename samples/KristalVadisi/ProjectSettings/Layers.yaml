@@ -1,0 +1,5 @@
+# Catalyst katman adları (Proje Ayarları > Katmanlar). Oyun kodu: LayerMask::get("Player")
+formatVersion: 1
+layers:
+  2: "Oyuncu"
+  3: "Toplanabilir"

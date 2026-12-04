@@ -5,6 +5,7 @@
 #include "Serialization/Yaml.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cctype>
 #include <system_error>
 
@@ -219,6 +220,8 @@ void AssetRegistry::remove(UUID id) {
 //     generateMips: true
 //   audio:                  (ses dosyalarında)
 //     loadType: Auto
+//   font:                   (yazı tiplerinde)
+//     weight: 0
 //   subAssets:
 //     - { id: "...", type: Mesh, name: Lantern, index: 0 }
 
@@ -247,6 +250,11 @@ bool AssetRegistry::readMeta(const std::filesystem::path& metaPath, AssetMetadat
 		if (Yaml::readKey(audio, "loadType", loadType))
 			metadata.audio.loadType = loadType == "Decompressed" ? AudioLoadType::Decompressed : loadType == "Compressed" ? AudioLoadType::Compressed
 				: AudioLoadType::Auto;
+	}
+	if (const YAML::Node font = (*root)["font"]; font && font.IsMap()) {
+		double weight = 0.0;
+		if (Yaml::readKey(font, "weight", weight))
+			metadata.font.weight = std::isfinite(weight) ? static_cast<float>(std::clamp(weight, 0.0, 1000.0)) : 0.0f;
 	}
 	if (const YAML::Node subAssets = (*root)["subAssets"]; subAssets && subAssets.IsSequence()) {
 		for (const YAML::Node& node : subAssets) {
@@ -286,6 +294,11 @@ bool AssetRegistry::writeMeta(const AssetMetadata& metadata) const {
 		out << YAML::Key << "audio" << YAML::Value << YAML::BeginMap;
 		out << YAML::Key << "loadType" << YAML::Value
 			<< (loadType == AudioLoadType::Decompressed ? "Decompressed" : loadType == AudioLoadType::Compressed ? "Compressed" : "Auto");
+		out << YAML::EndMap;
+	}
+	if (metadata.type == AssetType::Font) {
+		out << YAML::Key << "font" << YAML::Value << YAML::BeginMap;
+		out << YAML::Key << "weight" << YAML::Value << metadata.font.weight;
 		out << YAML::EndMap;
 	}
 	if (!metadata.subAssets.empty()) {

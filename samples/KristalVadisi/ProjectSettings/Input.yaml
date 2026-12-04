@@ -1,0 +1,29 @@
+# Catalyst girdi ayarları (Proje Ayarları > Girdi). Oyun kodu: Input::isActionDown("Jump"), Input::getActionVector("Move")
+formatVersion: 1
+actions:
+  - name: "Move"
+    type: Vector2
+    bindings:
+      - {keys: [W, S, A, D]}
+      - {keys: [Up, Down, Left, Right]}
+      - {stick: Left}
+  - name: "Look"
+    type: Vector2
+    bindings:
+      - {stick: Right}
+  - name: "Jump"
+    type: Button
+    bindings:
+      - {key: Space}
+      - {gamepadButton: A}
+  - name: "Sprint"
+    type: Button
+    bindings:
+      - {key: LeftShift}
+      - {gamepadButton: LeftThumb}
+  - name: "Pause"
+    type: Button
+    bindings:
+      - {key: Escape}
+      - {key: P}
+      - {gamepadButton: Start}

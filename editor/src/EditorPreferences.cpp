@@ -2,6 +2,8 @@
 #include "Project/Project.h"
 #include "Serialization/Yaml.h"
 
+#include <Log.h>
+
 #include <yaml-cpp/yaml.h>
 
 #define WIN32_LEAN_AND_MEAN
@@ -76,6 +78,8 @@ EditorPreferences EditorPreferences::load() {
 }
 
 void EditorPreferences::save() const {
+	if (!persistent)
+		return;
 	YAML::Emitter out;
 	out << YAML::Comment("Catalyst Editor tercihleri (kullanıcıya özel)");
 	out << YAML::BeginMap;
@@ -114,35 +118,56 @@ void EditorPreferences::removeRecent(const fs::path& file) {
 
 // --- Windows yardımcıları ---
 
-std::optional<fs::path> Platform::pickFolder(const wchar_t* title, const fs::path& start) {
-	const HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
-	std::optional<fs::path> result;
-	IFileOpenDialog* dialog = nullptr;
-	if (SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_ALL, IID_PPV_ARGS(&dialog)))) {
-		DWORD options = 0;
-		dialog->GetOptions(&options);
-		dialog->SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
-		dialog->SetTitle(title);
-		IShellItem* folder = nullptr;
-		if (!start.empty() && SUCCEEDED(SHCreateItemFromParsingName(start.c_str(), nullptr, IID_PPV_ARGS(&folder)))) {
-			dialog->SetFolder(folder);
-			folder->Release();
+namespace {
+	// Windows'un dosya/klasör seçme penceresi. COM tek iş parçacıklı (STA) olmalı: motor ana thread'i başlarken öyle açar
+	// (Platform/ComApartment). Çok iş parçacıklı (MTA) bir thread'de pencere açılmadan donar: o durumda açılmaz, boş döner.
+	std::optional<fs::path> showOpenDialog(const wchar_t* title, const fs::path& start, bool folders, const wchar_t* filterName,
+		const wchar_t* filterPattern) {
+		const HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+		if (init == RPC_E_CHANGED_MODE) {
+			CATALYST_ERROR("Seçme penceresi açılamadı: bu thread'de COM çok iş parçacıklı (MTA) açılmış.");
+			return std::nullopt;
 		}
-		if (SUCCEEDED(dialog->Show(GetActiveWindow()))) {
-			IShellItem* item = nullptr;
-			if (SUCCEEDED(dialog->GetResult(&item))) {
-				PWSTR path = nullptr;
-				if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path)))
-					result = fs::path(path);
-				CoTaskMemFree(path);
-				item->Release();
+		std::optional<fs::path> result;
+		IFileOpenDialog* dialog = nullptr;
+		if (SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_ALL, IID_PPV_ARGS(&dialog)))) {
+			DWORD options = 0;
+			dialog->GetOptions(&options);
+			dialog->SetOptions(options | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | (folders ? FOS_PICKFOLDERS : FOS_FILEMUSTEXIST));
+			dialog->SetTitle(title);
+			if (!folders && filterName && filterPattern) {
+				const COMDLG_FILTERSPEC filter{ filterName, filterPattern };
+				dialog->SetFileTypes(1, &filter);
 			}
+			IShellItem* folder = nullptr;
+			if (!start.empty() && SUCCEEDED(SHCreateItemFromParsingName(start.c_str(), nullptr, IID_PPV_ARGS(&folder)))) {
+				dialog->SetFolder(folder);
+				folder->Release();
+			}
+			if (SUCCEEDED(dialog->Show(GetActiveWindow()))) {
+				IShellItem* item = nullptr;
+				if (SUCCEEDED(dialog->GetResult(&item))) {
+					PWSTR path = nullptr;
+					if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path)))
+						result = fs::path(path);
+					CoTaskMemFree(path);
+					item->Release();
+				}
+			}
+			dialog->Release();
 		}
-		dialog->Release();
+		if (SUCCEEDED(init))
+			CoUninitialize();
+		return result;
 	}
-	if (SUCCEEDED(init))
-		CoUninitialize();
-	return result;
+}
+
+std::optional<fs::path> Platform::pickFolder(const wchar_t* title, const fs::path& start) {
+	return showOpenDialog(title, start, true, nullptr, nullptr);
+}
+
+std::optional<fs::path> Platform::pickFile(const wchar_t* title, const wchar_t* filterName, const wchar_t* filterPattern, const fs::path& start) {
+	return showOpenDialog(title, start, false, filterName, filterPattern);
 }
 
 bool Platform::launchEditor(const fs::path& project, const std::string& extraArguments) {

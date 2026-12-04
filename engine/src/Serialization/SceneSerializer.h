@@ -72,6 +72,11 @@ namespace Catalyst {
 		// değerini alır, silinmiş alanlar atlanır). Modül yüklendikten sonra; sahne dosyası modülden önce açıldıysa da.
 		// Kaç Behaviour oluşturulduğu döner.
 		CATALYST_API size_t resolveBehaviours(Scene& scene);
+		// Sahnede hâlâ bağlanamamış script tiplerinin adları (tekrarsız, sırayla).
+		CATALYST_API std::vector<std::string> getUnresolvedBehaviourTypes(const Scene& scene);
+		// Oyun kodu (script'ler) henüz yüklenmedi ama yüklenecek (editör: ilk derleme sürüyor). Bu sırada açılan sahnelerde
+		// script'lerin bulunamaması beklenir: her biri için uyarı yazılmaz (verileri korunur, modül yüklenince bağlanır).
+		CATALYST_API void setScriptsPending(bool pending);
 
 		// Bir bileşen ya da script tipinin şema sürümü arttığında eski dosyaları yükselten fonksiyon (roadmap 6.2): eski
 		// sürümdeki YAML map'ini yerinde yeni biçime getirir (ör. alan adı değişikliği). Sürüm sürüm zincirlenir.

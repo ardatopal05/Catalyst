@@ -1,6 +1,7 @@
 #include "Catalyst/Scene/Scene.h"
 #include "Catalyst/Physics.h"
 #include "Catalyst/Reflection.h"
+#include "Catalyst/Time.h"
 #include "Core/Log/EngineLog.h"
 #include "Core/Profiler.h"
 #include "Animation/AnimationSystem.h"
@@ -473,6 +474,8 @@ void SceneHost::startRuntime(Scene& scene) {
 		return;
 	CATALYST_PROFILE_FUNCTION();
 	data.running = true;
+	// Her oyun normal hızla başlar (önceki oyunun duraklatması kalmasın).
+	Time::setTimeScale(1.0f);
 	// Fizik dünyası script'lerden önce: onCreate'te RigidBody'nin gövdesi var (ve Physics:: sorguları çalışır).
 	if (!data.physics) {
 		data.physics = std::make_shared<PhysicsWorld>(scene);
@@ -538,11 +541,13 @@ void SceneHost::stopRuntime(Scene& scene) {
 	data.audio.reset();	// sahnenin bütün sesleri durur
 }
 
-void SceneHost::updateRuntime(Scene& scene, Timestep ts) {
+void SceneHost::updateRuntime(Scene& scene, Timestep unscaled) {
 	CATALYST_PROFILE_FUNCTION();
 	SceneData& data = *scene.m_data;
 	if (!data.running)
 		startRuntime(scene);
+	// Oyun zamanı: script'ler, fizik ve animasyonlar ölçekli süreyle (0: durur); arayüz ve girdi her frame çalışır.
+	const Timestep ts(unscaled.getSeconds() * Time::getTimeScale());
 	entt::registry& registry = data.registry;
 	const PhysicsWorld::CurrentScope physicsScope(data.physics.get());
 	const AudioWorld::CurrentScope audioScope(data.audio.get());

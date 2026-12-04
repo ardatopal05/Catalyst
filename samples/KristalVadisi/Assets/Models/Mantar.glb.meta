@@ -1,0 +1,9 @@
+# Catalyst asset dosyası: kaynak dosyayla birlikte taşıyın ve git'e ekleyin.
+formatVersion: 1
+id: "873C1C1B4ACA55F7"
+type: Model
+subAssets:
+  - {id: "D63886499D8C6EF7", type: Mesh, name: Mantar, index: 0}
+  - {id: "0FD72D8B90710D51", type: Material, name: Mantar Sapı, index: 0}
+  - {id: "CC91D9C9A37B9C8B", type: Material, name: Mantar Şapkası, index: 1}
+  - {id: "ABD010E2F04FB082", type: Material, name: Benekler, index: 2}

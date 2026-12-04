@@ -43,6 +43,14 @@ void EditorLayer::onAttach() {
 	Application& app = Application::get();
 	// Kullanıcının tercihleri (arayüz ölçeği vb.); proje Hub'ın son projeler listesine girer.
 	m_preferences = EditorPreferences::load();
+#ifndef CATALYST_DIST
+	// Self-test'ler kullanıcının son projeler listesini ve tercihlerini değiştirmez (geçici projeler listeye girmesin).
+	const ApplicationCommandLineArgs& startArgs = app.getSpecification().commandLineArgs;
+	for (int i = 1; i < startArgs.count; ++i) {
+		if (std::string_view(startArgs[i]).starts_with("--self-test"))
+			m_preferences.persistent = false;
+	}
+#endif
 	m_preferences.addRecent(m_context.project);
 	m_preferences.save();
 	m_console.clearOnPlay = m_preferences.clearConsoleOnPlay;
@@ -101,7 +109,11 @@ void EditorLayer::onAttach() {
 			: argument == "--self-test=audio" ? EditorSelfTest::Mode::Audio
 			: argument == "--self-test=animation" ? EditorSelfTest::Mode::Animation
 			: argument == "--self-test=tour" ? EditorSelfTest::Mode::Tour
-			: argument == "--self-test=ui" ? EditorSelfTest::Mode::UI : EditorSelfTest::Mode::Basic;
+			: argument == "--self-test=ui" ? EditorSelfTest::Mode::UI
+			: argument == "--self-test=sample-build" ? EditorSelfTest::Mode::SampleBuild
+			: argument == "--self-test=sample" ? EditorSelfTest::Mode::Sample
+			: argument == "--self-test=sample-tour" ? EditorSelfTest::Mode::SampleTour
+			: argument == "--self-test=sample-bench" ? EditorSelfTest::Mode::SampleBench : EditorSelfTest::Mode::Basic;
 		EditorSelfTest::Hooks hooks;
 		hooks.save = [this] { return saveScene(); };
 		hooks.play = [this] { play(); };

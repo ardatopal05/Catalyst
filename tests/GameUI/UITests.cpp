@@ -145,6 +145,24 @@ TEST_SUITE("GameUI") {
 		CHECK(outside > 100);
 	}
 
+	TEST_CASE("değişken yazı tipi: kalınlık ekseni ve aralığı; kalın harfler daha geniş") {
+		const std::vector<uint8_t> bytes = readInter();
+		const std::vector<uint32_t> codepoints = { 'H', 'm', 'o' };
+		const std::shared_ptr<FontData> regular = FontAtlas::generate(bytes, nullptr, codepoints);
+		const std::shared_ptr<FontData> bold = FontAtlas::generate(bytes, nullptr, codepoints, 800.0f);
+		const std::shared_ptr<FontData> clamped = FontAtlas::generate(bytes, nullptr, codepoints, 5000.0f);
+		REQUIRE(regular);
+		REQUIRE(bold);
+		REQUIRE(clamped);
+		CHECK(regular->weightMin == 100.0f);
+		CHECK(regular->weightMax == 900.0f);
+		CHECK(regular->weight == regular->weightDefault);
+		CHECK(bold->weight == 800.0f);
+		CHECK(clamped->weight == 900.0f);
+		CHECK(bold->findGlyph('m')->advance > regular->findGlyph('m')->advance + 0.02f);
+		CHECK(clamped->findGlyph('o')->advance > bold->findGlyph('o')->advance);
+	}
+
 	TEST_CASE("yazı tipi: bozuk ya da bulunamayan dosya hata verir") {
 		std::string error;
 		const std::vector<uint8_t> garbage(64, 0x5A);

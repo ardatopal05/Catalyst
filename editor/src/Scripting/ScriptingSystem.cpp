@@ -77,6 +77,8 @@ void ScriptingSystem::initialize() {
 		CATALYST_WARN("Oyun modülü yüklenemedi ({0}); yeniden derleniyor.", error);
 	}
 	m_compileRequested = true;
+	// İlk derleme bitene kadar açılan sahnelerin script'leri bekler (her biri için uyarı yazılmaz); yüklenince bağlanır.
+	SceneSerializer::setScriptsPending(true);
 }
 
 void ScriptingSystem::update(Scene& editScene, bool canReload) {
@@ -249,6 +251,7 @@ void ScriptingSystem::onBuildFinished(const ScriptBuilder::Result& result) {
 		return;
 	}
 	m_status = Status::Failed;
+	SceneSerializer::setScriptsPending(false);	// bundan sonra açılan sahnelerde bulunamayan script'ler uyarılır
 	if (getErrorCount() == 0) {
 		// Ayrıştırılamayan bir hata (ör. MSBuild'in kendisi): çıktının sonu.
 		const std::string& output = result.output;
@@ -290,6 +293,7 @@ void ScriptingSystem::reload(Scene& scene) {
 
 	// 1) Modülün tiplerindeki Behaviour'lar veriye (sahnenin içinde, sırası ve alanlarıyla)
 	const ScriptModule& module = m_module;
+	SceneSerializer::setScriptsPending(false);
 	size_t detached = 0;
 	if (m_module.isLoaded())
 		detached = SceneSerializer::detachBehaviours(scene, [&](const Catalyst::Detail::BehaviourType& type) { return module.owns(type); });
@@ -317,6 +321,13 @@ void ScriptingSystem::reload(Scene& scene) {
 	m_status = Status::Ready;
 	cleanOldPdbs();
 	CATALYST_INFO("Script'ler yüklendi: {0} script tipi, sahnede {1} script.", m_module.getBehaviourTypeCount(), resolved);
+	// Modül yüklendiği halde bağlanamayanlar gerçekten yok: bir kez, hepsi birlikte söylenir.
+	if (const std::vector<std::string> missing = SceneSerializer::getUnresolvedBehaviourTypes(scene); !missing.empty()) {
+		std::string list;
+		for (const std::string& name : missing)
+			list += (list.empty() ? "" : ", ") + name;
+		CATALYST_WARN("Sahnede bulunamayan script'ler: {0} (adı değişmiş ya da silinmiş olabilir); verileri korunuyor.", list);
+	}
 	const bool fromVisualStudio = library == m_paths.getVisualStudioOutputLibrary();
 	notify(Notification::Kind::Success, fromVisualStudio ? std::string("Visual Studio'da derlendi, yüklendi")
 		: ownBuild ? std::format("Derlendi ve yüklendi ({:.1f} sn)", m_lastCompileSeconds) : std::string("Script'ler yüklendi"));

@@ -1,0 +1,7 @@
+# Catalyst asset dosyası: kaynak dosyayla birlikte taşıyın ve git'e ekleyin.
+formatVersion: 1
+id: "6EC60C9111A8AC6A"
+type: Model
+subAssets:
+  - {id: "B1175A1A637529D9", type: Mesh, name: Kaya, index: 0}
+  - {id: "1989F085C284BC7B", type: Material, name: Kaya, index: 0}

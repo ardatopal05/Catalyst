@@ -92,6 +92,8 @@ namespace {
 
 void ContentBrowserPanel::refresh(EditorContext& context) {
 	m_root = context.project.getAssetsDirectory();
+	if (!m_watcher || m_watcher->getDirectory() != m_root)
+		m_watcher = std::make_unique<FileWatcher>(m_root);
 	std::error_code ec;
 	const std::string root = toUtf8(m_root);
 	if (m_current.empty() || !fs::is_directory(m_current, ec) || toUtf8(m_current).rfind(root, 0) != 0)
@@ -130,8 +132,21 @@ void ContentBrowserPanel::refresh(EditorContext& context) {
 			return a.directory;
 		return toLower(a.name) < toLower(b.name);
 	});
+	m_tree = Folder{ m_root, toUtf8(m_root.filename()), toUtf8(m_root), {} };
+	scanFolders(m_tree);
 	m_dirty = false;
 	m_refreshTimer = 0.0f;
+}
+
+void ContentBrowserPanel::scanFolders(Folder& folder) {
+	std::error_code ec;
+	for (const auto& entry : fs::directory_iterator(folder.path, ec)) {
+		if (entry.is_directory(ec))
+			folder.children.push_back(Folder{ entry.path(), toUtf8(entry.path().filename()), toUtf8(entry.path()), {} });
+	}
+	std::sort(folder.children.begin(), folder.children.end(), [](const Folder& a, const Folder& b) { return a.path < b.path; });
+	for (Folder& child : folder.children)
+		scanFolders(child);
 }
 
 void ContentBrowserPanel::registerFile(EditorContext& context, const fs::path& path, bool select) {
@@ -262,35 +277,21 @@ void ContentBrowserPanel::acceptDrops(EditorContext& context, const fs::path& fo
 	}
 }
 
-void ContentBrowserPanel::drawTree(EditorContext& context, const fs::path& directory) {
-	std::error_code ec;
-	std::vector<fs::path> children;
-	for (const auto& entry : fs::directory_iterator(directory, ec)) {
-		if (entry.is_directory(ec))
-			children.push_back(entry.path());
-	}
-	std::sort(children.begin(), children.end());
-	for (const fs::path& child : children) {
-		bool hasSubfolders = false;
-		for (const auto& entry : fs::directory_iterator(child, ec)) {
-			if (entry.is_directory(ec)) {
-				hasSubfolders = true;
-				break;
-			}
-		}
+void ContentBrowserPanel::drawTree(EditorContext& context, const Folder& folder) {
+	for (const Folder& child : folder.children) {
+		const bool current = child.path == m_current;
 		ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth;
-		if (!hasSubfolders)
+		if (child.children.empty())
 			flags |= ImGuiTreeNodeFlags_Leaf;
-		if (child == m_current)
+		if (current)
 			flags |= ImGuiTreeNodeFlags_Selected;
-		const std::string label = std::string(child == m_current ? ICON_FA_FOLDER_OPEN : ICON_FA_FOLDER) + "  " + toUtf8(child.filename());
-		const bool nodeOpen = ImGui::TreeNodeEx(toUtf8(child).c_str(), flags, "%s", label.c_str());
+		const bool nodeOpen = ImGui::TreeNodeEx(child.id.c_str(), flags, "%s  %s", current ? ICON_FA_FOLDER_OPEN : ICON_FA_FOLDER, child.name.c_str());
 		if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) {
-			m_current = child;
+			m_current = child.path;
 			m_filter.clear();
 			m_dirty = true;
 		}
-		folderDropTarget(context, child);
+		folderDropTarget(context, child.path);
 		if (nodeOpen) {
 			drawTree(context, child);
 			ImGui::TreePop();
@@ -532,9 +533,16 @@ void ContentBrowserPanel::onImGuiRender(EditorContext& context) {
 		ImGui::End();
 		return;
 	}
-	// Liste yarım saniyede bir (ya da bir işlemden sonra) tazelenir: Explorer'dan yapılan değişiklikler de görünür.
-	m_refreshTimer += ImGui::GetIO().DeltaTime;
-	if (m_dirty || m_refreshTimer > 0.5f)
+	// Liste ve klasör ağacı yalnızca bir şey değişince (bir işlemden sonra ya da asset klasöründe, Explorer'dan yapılanlar
+	// dahil) diskten okunur. Klasör izlenemiyorsa iki saniyede bir.
+	if (m_watcher && m_watcher->isValid()) {
+		if (!m_watcher->poll().empty())
+			m_dirty = true;
+	}
+	else if ((m_refreshTimer += ImGui::GetIO().DeltaTime) > 2.0f) {
+		m_dirty = true;
+	}
+	if (m_dirty)
 		refresh(context);
 	context.assetFolder = m_current;
 
@@ -570,7 +578,7 @@ void ContentBrowserPanel::onImGuiRender(EditorContext& context) {
 		ImGuiTreeNodeFlags rootFlags = ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth;
 		if (m_current == m_root)
 			rootFlags |= ImGuiTreeNodeFlags_Selected;
-		const bool rootOpen = ImGui::TreeNodeEx("##root", rootFlags, ICON_FA_FOLDER_OPEN "  %s", toUtf8(m_root.filename()).c_str());
+		const bool rootOpen = ImGui::TreeNodeEx("##root", rootFlags, ICON_FA_FOLDER_OPEN "  %s", m_tree.name.c_str());
 		if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) {
 			m_current = m_root;
 			m_filter.clear();
@@ -578,7 +586,7 @@ void ContentBrowserPanel::onImGuiRender(EditorContext& context) {
 		}
 		folderDropTarget(context, m_root);
 		if (rootOpen) {
-			drawTree(context, m_root);
+			drawTree(context, m_tree);
 			ImGui::TreePop();
 		}
 		ImGui::EndChild();

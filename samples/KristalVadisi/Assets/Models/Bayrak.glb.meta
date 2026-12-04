@@ -1,0 +1,11 @@
+# Catalyst asset dosyası: kaynak dosyayla birlikte taşıyın ve git'e ekleyin.
+formatVersion: 1
+id: "B9B8EA2BB66C101B"
+type: Model
+subAssets:
+  - {id: "D46A32B739A6844C", type: Mesh, name: Direk, index: 0}
+  - {id: "93D4351251F49335", type: Mesh, name: Kumaş, index: 1}
+  - {id: "8DA8B7E470A842CA", type: Material, name: Taş, index: 0}
+  - {id: "4CB55AFCDDEA8ECC", type: Material, name: Direk, index: 1}
+  - {id: "07A66EE33AEE86B7", type: Material, name: Benekler, index: 2}
+  - {id: "23437D9D59FFBA09", type: Material, name: Bayrak, index: 3}

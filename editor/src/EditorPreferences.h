@@ -25,6 +25,8 @@ namespace Catalyst::Editor {
 		// kurulu olan ilki.
 		std::string externalEditor;
 		std::vector<RecentProject> recentProjects;
+		// false: save() diske yazmaz (editörün self-test'leri kullanıcının listesini ve tercihlerini değiştirmesin).
+		bool persistent = true;
 
 		static std::filesystem::path getDirectory();
 		static EditorPreferences load();
@@ -38,6 +40,9 @@ namespace Catalyst::Editor {
 	namespace Platform {
 		// Klasör seçme penceresi; iptal edilirse boş.
 		std::optional<std::filesystem::path> pickFolder(const wchar_t* title, const std::filesystem::path& start = {});
+		// Dosya seçme penceresi (filterName: "Catalyst projesi", filterPattern: "*.cproject"); iptal edilirse boş.
+		std::optional<std::filesystem::path> pickFile(const wchar_t* title, const wchar_t* filterName, const wchar_t* filterPattern,
+			const std::filesystem::path& start = {});
 		// Editörü bir projeyle yeni bir süreç olarak başlatır (Hub -> editör).
 		bool launchEditor(const std::filesystem::path& project, const std::string& extraArguments = {});
 		std::filesystem::path getDocumentsDirectory();

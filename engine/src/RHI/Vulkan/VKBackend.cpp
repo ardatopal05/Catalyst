@@ -656,6 +656,7 @@ VkCommandBuffer VKBackend::getUploadCommandBuffer() {
 			VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT);
 		barriers.flush(frame.uploadCommandBuffer);
 		frame.uploadsRecording = true;
+		frame.uploadedBuffers.clear();
 	}
 	return frame.uploadCommandBuffer;
 }
@@ -780,6 +781,13 @@ void VKBackend::updateBuffer(NativeBuffer& nativeBuffer, uint64_t offset, std::s
 	if (!staging.cpu)
 		return;
 	std::memcpy(staging.cpu, data.data(), data.size());
+	// Aynı buffer bu tamponda yine yazılıyor (ör. bir frame'de iki kez değişen materyal): önceki kopya bitsin.
+	if (!m_frames[uploadSlot()].uploadedBuffers.insert(buffer.buffer).second) {
+		Vulkan::BarrierBatch barriers;
+		barriers.memory(VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+			VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+		barriers.flush(commandBuffer);
+	}
 	const VkBufferCopy region{ staging.offset, offset, data.size() };
 	vkCmdCopyBuffer(commandBuffer, staging.buffer, buffer.buffer, 1, &region);
 }

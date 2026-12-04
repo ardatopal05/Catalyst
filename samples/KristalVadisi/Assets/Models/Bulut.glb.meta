@@ -1,0 +1,7 @@
+# Catalyst asset dosyası: kaynak dosyayla birlikte taşıyın ve git'e ekleyin.
+formatVersion: 1
+id: "2E63A0D26AB77B5C"
+type: Model
+subAssets:
+  - {id: "6418C5D5AB98FC1F", type: Mesh, name: Bulut, index: 0}
+  - {id: "0DEA4DA442D2F5E8", type: Material, name: Bulut, index: 0}

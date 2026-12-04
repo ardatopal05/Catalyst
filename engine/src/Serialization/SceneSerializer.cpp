@@ -27,6 +27,9 @@ using namespace Catalyst::Reflection;
 using Catalyst::SceneSerializerInternal::ReadOptions;
 
 namespace {
+	// setScriptsPending: oyun kodu yüklenmeyi bekliyor (bulunamayan script'ler için uyarı yazılmaz).
+	bool s_scriptsPending = false;
+
 	constexpr const char* VersionKey = "_version";
 
 	// --- AnimationCurve: { wrap: Clamp, keys: [[zaman, değer, giriş eğimi, çıkış eğimi, Smooth], ...] } ---
@@ -498,8 +501,13 @@ namespace {
 						continue;
 					std::string typeName;
 					Yaml::readKey(script, "type", typeName);
-					CATALYST_CORE_WARN("Sahne dosyası: '{0}' üzerindeki '{1}' script'i bulunamadı (adı değişmiş ya da derlenmemiş olabilir); verisi korunuyor.",
-						entity.getName(), typeName);
+					if (s_scriptsPending) {
+						CATALYST_CORE_TRACE("Sahne dosyası: '{0}' üzerindeki '{1}' script'i oyun kodu yüklenince bağlanacak.", entity.getName(), typeName);
+					}
+					else {
+						CATALYST_CORE_WARN("Sahne dosyası: '{0}' üzerindeki '{1}' script'i bulunamadı (adı değişmiş ya da derlenmemiş olabilir); verisi korunuyor.",
+							entity.getName(), typeName);
+					}
 					registry.get_or_emplace<UnresolvedDataComponent>(handle).behaviours.push_back(YAML::Dump(script));
 				}
 			}
@@ -931,6 +939,25 @@ size_t SceneSerializer::detachBehaviours(Scene& scene, const std::function<bool(
 		registry.remove<ScriptComponent>(handle);	// Behaviour nesneleri burada (modül hâlâ yüklüyken) yok edilir
 	}
 	return affected.size();
+}
+
+std::vector<std::string> SceneSerializer::getUnresolvedBehaviourTypes(const Scene& scene) {
+	std::vector<std::string> names;
+	const entt::registry& registry = SceneHost::getRegistry(scene);
+	for (const auto [handle, unresolved] : registry.view<UnresolvedDataComponent>().each()) {
+		for (const std::string& yaml : unresolved.behaviours) {
+			std::string typeName;
+			if (const std::optional<YAML::Node> node = Yaml::loadString(yaml))
+				Yaml::readKey(*node, "type", typeName);
+			if (!typeName.empty() && std::find(names.begin(), names.end(), typeName) == names.end())
+				names.push_back(std::move(typeName));
+		}
+	}
+	return names;
+}
+
+void SceneSerializer::setScriptsPending(bool pending) {
+	s_scriptsPending = pending;
 }
 
 size_t SceneSerializer::resolveBehaviours(Scene& scene) {

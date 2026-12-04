@@ -3,6 +3,7 @@
 #include "Audio/AudioEngine.h"
 #include "Audio/AudioSettings.h"
 #include "Core/JobSystem.h"
+#include "Platform/ComApartment.h"
 #include "Platform/FileWatcher.h"
 #include "Core/Assert.h"
 #include "Core/CrashHandler.h"
@@ -89,6 +90,8 @@ bool Application::init() {
 	CrashHandler::install();
 	if (workingDirectoryError)
 		CATALYST_CORE_WARN("Çalışma dizini '{0}' yapılamadı: {1}", m_specification.workingDirectory.string(), workingDirectoryError.message());
+	// Ana thread'in COM apartmanı (Windows): ses motorundan önce, dosya seçme pencereleri donmasın diye (ComApartment.h).
+	ComApartment::initializeMainThread();
 
 	if (const std::optional<GraphicsAPI> fromCommandLine = parseGraphicsAPIArgument(m_specification.commandLineArgs))
 		m_specification.graphicsAPI = *fromCommandLine;
@@ -190,6 +193,7 @@ void Application::shutdown() {
 		m_jobs.reset();
 		m_device.reset();
 		m_window.reset();
+		ComApartment::shutdownMainThread();
 		FileSystem::shutdown();
 		CrashHandler::uninstall();
 		Log::shutdown();
@@ -258,7 +262,7 @@ void Application::run() {
 			updateWindowGraphicsInfo();
 			m_window->setFrameStats(getFrameStats());
 		}
-		const Timestep timestep = Time::getDeltaTime();
+		const Timestep timestep = Time::getUnscaledDeltaTime();
 
 		// 2) Olaylar (Input durumu olaylarla güncellenir), gamepad'ler ve action'lar
 		InputState::getGlobal().beginFrame();

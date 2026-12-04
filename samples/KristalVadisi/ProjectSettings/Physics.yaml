@@ -1,0 +1,8 @@
+# Catalyst fizik ayarları (Proje Ayarları > Fizik)
+formatVersion: 1
+gravity: [0, -20, 0]
+fixedTimestep: 0.016666668
+maxStepsPerFrame: 4
+ignoredLayerPairs:
+  - [0, 3]
+  - [3, 3]

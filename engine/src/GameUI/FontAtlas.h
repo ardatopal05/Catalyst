@@ -36,6 +36,9 @@ namespace Catalyst {
 		float atlasEmSize = 48.0f;	// atlasta bir em kaç piksel
 		uint32_t atlasWidth = 0;
 		uint32_t atlasHeight = 0;
+		// Değişken yazı tiplerinde kalınlık ekseni (yoksa hepsi 0): kullanılan değer ve aralığı.
+		float weight = 0.0f;
+		float weightMin = 0.0f, weightMax = 0.0f, weightDefault = 0.0f;
 		std::vector<uint8_t> pixels;			// RGBA8, satırlar yukarıdan aşağı
 		std::vector<FontGlyph> glyphs;			// codepoint'e göre sıralı
 		std::vector<FontKerningPair> kerning;	// key'e göre sıralı
@@ -47,17 +50,18 @@ namespace Catalyst {
 
 	namespace FontAtlas {
 		// Önbellek biçiminin sürümü: üretim ayarları ya da biçim değişince artar (eski önbellekler yeniden üretilir).
-		inline constexpr uint32_t CacheVersion = 1;
+		inline constexpr uint32_t CacheVersion = 2;
 
 		// Atlasa konan harfler: Latin (Türkçe dahil: ç, ğ, ı, İ, ö, ş, ü), noktalama, para birimleri, oklar.
 		CATALYST_API std::vector<uint32_t> defaultCharset();
 
-		// Yazı tipi dosyasının (.ttf/.otf) içeriğinden atlas üretir. codepoints boşsa defaultCharset. Okunamazsa nullptr ve error.
+		// Yazı tipi dosyasının (.ttf/.otf) içeriğinden atlas üretir. codepoints boşsa defaultCharset. weight > 0 ve yazı tipi
+		// değişkense kalınlık ekseni bu değere ayarlanır (aralığına sığdırılarak). Okunamazsa nullptr ve error.
 		CATALYST_API std::shared_ptr<FontData> generate(std::span<const uint8_t> fontFile, std::string* error = nullptr,
-			std::span<const uint32_t> codepoints = {});
+			std::span<const uint32_t> codepoints = {}, float weight = 0.0f);
 
-		// Dosyadan: önbellek (cacheFile; boşsa kullanılmaz) kaynakla aynıysa ondan okur, değilse üretip yazar.
+		// Dosyadan: önbellek (cacheFile; boşsa kullanılmaz) kaynakla ve kalınlıkla aynıysa ondan okur, değilse üretip yazar.
 		CATALYST_API std::shared_ptr<FontData> import(const std::filesystem::path& source, const std::filesystem::path& cacheFile,
-			std::string* error = nullptr, bool* fromCache = nullptr);
+			std::string* error = nullptr, bool* fromCache = nullptr, float weight = 0.0f);
 	}
 }

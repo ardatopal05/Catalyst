@@ -241,7 +241,8 @@ void EditorAssetManager::startFileLoad(UUID id, const AssetMetadata& metadata) {
 		: m_registry.getAbsolutePath(metadata);
 	const std::filesystem::path cache = getCachePath(id, type == AssetType::Font ? ".cfont" : ".cmodel");
 	const AudioLoadType audioLoadType = metadata.audio.loadType;
-	auto job = [this, id, token, type, source, cache, audioLoadType] {
+	const float fontWeight = metadata.font.weight;
+	auto job = [this, id, token, type, source, cache, audioLoadType, fontWeight] {
 		LoadResult result;
 		result.id = id;
 		result.token = token;
@@ -257,7 +258,7 @@ void EditorAssetManager::startFileLoad(UUID id, const AssetMetadata& metadata) {
 				result.error = "dosya açılamadı";
 		}
 		else if (type == AssetType::Font) {
-			result.font = FontAtlas::import(source, cache, &result.error);
+			result.font = FontAtlas::import(source, cache, &result.error, nullptr, fontWeight);
 		}
 		else {
 			result.model = ModelImporter::import(source, cache, &result.error);

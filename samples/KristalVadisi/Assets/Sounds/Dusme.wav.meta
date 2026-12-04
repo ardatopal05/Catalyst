@@ -1,0 +1,6 @@
+# Catalyst asset dosyası: kaynak dosyayla birlikte taşıyın ve git'e ekleyin.
+formatVersion: 1
+id: "A261CBBB6ED5184D"
+type: AudioClip
+audio:
+  loadType: Auto

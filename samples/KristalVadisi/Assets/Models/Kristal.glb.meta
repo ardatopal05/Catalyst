@@ -1,0 +1,7 @@
+# Catalyst asset dosyası: kaynak dosyayla birlikte taşıyın ve git'e ekleyin.
+formatVersion: 1
+id: "39C377788B4E4CB1"
+type: Model
+subAssets:
+  - {id: "46377B9D5A2DA049", type: Mesh, name: Kristal, index: 0}
+  - {id: "E75D25093B4B1637", type: Material, name: Kristal, index: 0}

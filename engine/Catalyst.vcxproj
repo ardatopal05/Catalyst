@@ -155,6 +155,7 @@
     <ClInclude Include="src\Physics\PhysicsWorld.h" />
     <ClInclude Include="src\Platform\ChildProcess.h" />
     <ClInclude Include="src\Platform\FileWatcher.h" />
+    <ClInclude Include="src\Platform\ComApartment.h" />
     <ClInclude Include="src\Platform\ProcessMemory.h" />
     <ClInclude Include="src\Platform\SharedLibrary.h" />
     <ClInclude Include="src\Platform\Window.h" />
@@ -480,6 +481,7 @@
     <ClCompile Include="src\Physics\PhysicsWorld.cpp" />
     <ClCompile Include="src\Platform\ChildProcess.cpp" />
     <ClCompile Include="src\Platform\FileWatcher.cpp" />
+    <ClCompile Include="src\Platform\ComApartment.cpp" />
     <ClCompile Include="src\Platform\ProcessMemory.cpp" />
     <ClCompile Include="src\Platform\SharedLibrary.cpp" />
     <ClCompile Include="src\Platform\Window.cpp" />

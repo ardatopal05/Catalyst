@@ -1,0 +1,204 @@
+# Catalyst prefab'ı
+formatVersion: 1
+entities:
+  - id: 90D7B0568A4FCBD2
+    name: Kristal Parçaları
+    tag: ""
+    active: true
+    components:
+      Transform:
+        position: [0, 0, 0]
+        rotation: [0, 0, 0, 1]
+        scale: [1, 1, 1]
+    behaviours:
+      - type: ShardBurst
+        enabled: true
+        fields:
+          lifetime: 0.8
+          speed: 3.5
+          gravity: 12
+          flash: D72224110771E33F
+  - id: DBC79E8F16A58E2D
+    name: Parça
+    tag: ""
+    active: true
+    parent: 90D7B0568A4FCBD2
+    components:
+      Transform:
+        position: [0, 0, 0]
+        rotation: [0, 0, 0, 1]
+        scale: [0.22, 0.22, 0.22]
+  - id: F3544214674A0E49
+    name: Kristal
+    tag: ""
+    active: true
+    parent: DBC79E8F16A58E2D
+    components:
+      Transform:
+        position: [0, 0, 0]
+        rotation: [0, 0, 0, 1]
+        scale: [1, 1, 1]
+      MeshRenderer:
+        mesh: 46377B9D5A2DA049
+        materials: [E75D25093B4B1637]
+        enabled: true
+  - id: 9A134615835A258D
+    name: Parça
+    tag: ""
+    active: true
+    parent: 90D7B0568A4FCBD2
+    components:
+      Transform:
+        position: [0, 0, 0]
+        rotation: [0.36203974, 0.34296995, 0.036786765, 0.865994]
+        scale: [0.26, 0.26, 0.26]
+  - id: 82E8E08ADB257887
+    name: Kristal
+    tag: ""
+    active: true
+    parent: 9A134615835A258D
+    components:
+      Transform:
+        position: [0, 0, 0]
+        rotation: [0, 0, 0, 1]
+        scale: [1, 1, 1]
+      MeshRenderer:
+        mesh: 46377B9D5A2DA049
+        materials: [E75D25093B4B1637]
+        enabled: true
+  - id: DD9DA62388ADA930
+    name: Parça
+    tag: ""
+    active: true
+    parent: 90D7B0568A4FCBD2
+    components:
+      Transform:
+        position: [0, 0, 0]
+        rotation: [0.5911367, 0.42333385, -0.2341378, 0.6453878]
+        scale: [0.3, 0.3, 0.3]
+  - id: DA1993AFBCAF1785
+    name: Kristal
+    tag: ""
+    active: true
+    parent: DD9DA62388ADA930
+    components:
+      Transform:
+        position: [0, 0, 0]
+        rotation: [0, 0, 0, 1]
+        scale: [1, 1, 1]
+      MeshRenderer:
+        mesh: 46377B9D5A2DA049
+        materials: [E75D25093B4B1637]
+        enabled: true
+  - id: 8FA4E87265DE1992
+    name: Parça
+    tag: ""
+    active: true
+    parent: 90D7B0568A4FCBD2
+    components:
+      Transform:
+        position: [0, 0, 0]
+        rotation: [0.47050428, 0.34492272, -0.585525, 0.5628628]
+        scale: [0.22, 0.22, 0.22]
+  - id: 9283801A272DD614
+    name: Kristal
+    tag: ""
+    active: true
+    parent: 8FA4E87265DE1992
+    components:
+      Transform:
+        position: [0, 0, 0]
+        rotation: [0, 0, 0, 1]
+        scale: [1, 1, 1]
+      MeshRenderer:
+        mesh: 46377B9D5A2DA049
+        materials: [E75D25093B4B1637]
+        enabled: true
+  - id: 1B68B2E6D2D47460
+    name: Parça
+    tag: ""
+    active: true
+    parent: 90D7B0568A4FCBD2
+    components:
+      Transform:
+        position: [0, 0, 0]
+        rotation: [0.055111453, 0.3310551, -0.69438064, 0.63655376]
+        scale: [0.26, 0.26, 0.26]
+  - id: CB11F015FAE38DBC
+    name: Kristal
+    tag: ""
+    active: true
+    parent: 1B68B2E6D2D47460
+    components:
+      Transform:
+        position: [0, 0, 0]
+        rotation: [0, 0, 0, 1]
+        scale: [1, 1, 1]
+      MeshRenderer:
+        mesh: 46377B9D5A2DA049
+        materials: [E75D25093B4B1637]
+        enabled: true
+  - id: F32C074721A81BE1
+    name: Parça
+    tag: ""
+    active: true
+    parent: 90D7B0568A4FCBD2
+    components:
+      Transform:
+        position: [0, 0, 0]
+        rotation: [-0.355962, 0.49434194, -0.40346742, 0.682738]
+        scale: [0.3, 0.3, 0.3]
+  - id: 161BE8047619CF65
+    name: Kristal
+    tag: ""
+    active: true
+    parent: F32C074721A81BE1
+    components:
+      Transform:
+        position: [0, 0, 0]
+        rotation: [0, 0, 0, 1]
+        scale: [1, 1, 1]
+      MeshRenderer:
+        mesh: 46377B9D5A2DA049
+        materials: [E75D25093B4B1637]
+        enabled: true
+  - id: 567D1938E37CF99E
+    name: Parça
+    tag: ""
+    active: true
+    parent: 90D7B0568A4FCBD2
+    components:
+      Transform:
+        position: [0, 0, 0]
+        rotation: [-0.44998938, 0.71827173, 0.14621033, 0.5101155]
+        scale: [0.22, 0.22, 0.22]
+  - id: 3A307D61EDB3F5C1
+    name: Kristal
+    tag: ""
+    active: true
+    parent: 567D1938E37CF99E
+    components:
+      Transform:
+        position: [0, 0, 0]
+        rotation: [0, 0, 0, 1]
+        scale: [1, 1, 1]
+      MeshRenderer:
+        mesh: 46377B9D5A2DA049
+        materials: [E75D25093B4B1637]
+        enabled: true
+  - id: D72224110771E33F
+    name: Parıltı
+    tag: ""
+    active: true
+    parent: 90D7B0568A4FCBD2
+    components:
+      Transform:
+        position: [0, 0, 0]
+        rotation: [0, 0, 0, 1]
+        scale: [1, 1, 1]
+      Light:
+        type: Point
+        color: [0.55, 0.95, 1, 1]
+        intensity: 4
+        range: 5
+        spotAngle: 30

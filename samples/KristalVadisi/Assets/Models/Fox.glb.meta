@@ -1,0 +1,11 @@
+# Catalyst asset dosyası: kaynak dosyayla birlikte taşıyın ve git'e ekleyin.
+formatVersion: 1
+id: "D1D4ADE065789CD8"
+type: Model
+subAssets:
+  - {id: "934011292F8A378F", type: Mesh, name: fox1, index: 0}
+  - {id: "2232BB249BC841C0", type: Texture, name: image0, index: 0}
+  - {id: "49921CB6DD1B2114", type: Material, name: fox_material, index: 0}
+  - {id: "457879EB3F769DFA", type: AnimationClip, name: Survey, index: 0}
+  - {id: "AB04427BFB2DF011", type: AnimationClip, name: Walk, index: 1}
+  - {id: "7B380965440675FB", type: AnimationClip, name: Run, index: 2}

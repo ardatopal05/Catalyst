@@ -1,0 +1,8 @@
+# Catalyst asset dosyası: kaynak dosyayla birlikte taşıyın ve git'e ekleyin.
+formatVersion: 1
+id: "66E7508C055C2F45"
+type: Model
+subAssets:
+  - {id: "D7998B536A38E06E", type: Mesh, name: Çam, index: 0}
+  - {id: "9B0E0681F26339DB", type: Material, name: Kabuk, index: 0}
+  - {id: "90477AE9FE6B7639", type: Material, name: Çam Yaprağı, index: 1}

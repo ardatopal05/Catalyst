@@ -7,11 +7,14 @@
 #include "Audio/AudioClipData.h"
 #include "Audio/AudioEngine.h"
 #include "Audio/AudioWorld.h"
+#include "Core/Application.h"
 #include "Core/FileSystem/FileSystem.h"
+#include "Core/Time.h"
 #include "Core/Input/GameInput.h"
 #include "GameUI/FontAtlas.h"
 #include "GameUI/UIRenderer.h"
 #include "Renderer/SceneRenderer.h"
+#include "SampleGame.h"
 #include "Scene/ComponentRegistry.h"
 #include "Scene/Prefab.h"
 #include "Serialization/SceneSerializer.h"
@@ -22,6 +25,7 @@
 #include <format>
 #include <fstream>
 #include <iterator>
+#include <optional>
 
 using namespace Catalyst;
 using namespace Catalyst::Editor;
@@ -263,6 +267,268 @@ void* EditorSelfTest::runtimeField(UUID id, std::string_view typeName, std::stri
 			return field->getAddress(SceneHost::getBehaviour(entity, i));
 	}
 	return nullptr;
+}
+
+float EditorSelfTest::tourElapsed() const {
+	return std::chrono::duration<float>(std::chrono::steady_clock::now() - m_tourStepStarted).count();
+}
+
+void EditorSelfTest::buildSampleTour() {
+	m_tour.clear();
+	const auto scene = [this]() -> Scene& { return *m_context.runtimeScene; };
+	const auto wait = [this](float seconds) {
+		m_tour.push_back([this, seconds] { return tourElapsed() >= seconds; });
+	};
+	// Çekim: istek dosyası yazılır, betik görüntüyü alıp dosyayı silene kadar (en çok 20 sn) beklenir.
+	const auto shot = [this](std::string name) {
+		m_tour.push_back([this, name, requested = false]() mutable {
+			const std::filesystem::path request = m_context.project.getLibraryDirectory() / "Shots" / "istek.txt";
+			std::error_code error;
+			if (!requested) {
+				std::filesystem::create_directories(request.parent_path(), error);
+				std::ofstream(request) << name;
+				CATALYST_INFO("SELFTEST çekim: {0}", name);
+				requested = true;
+				return false;
+			}
+			if (std::filesystem::exists(request, error) && tourElapsed() < 20.0f)
+				return false;
+			check(!std::filesystem::exists(request, error), "çekim alındı: " + name);
+			std::filesystem::remove(request, error);
+			return true;
+		});
+	};
+	const auto pointOfUI = [this](const std::string& name) -> std::optional<glm::vec2> {
+		const Entity entity = m_context.runtimeScene->findByName(name);
+		const RectTransform* rect = entity ? entity.getComponent<RectTransform>() : nullptr;
+		check(rect && rect->isLaidOut(), name + " ekranda");
+		if (!rect || !rect->isLaidOut())
+			return std::nullopt;
+		const Vector2 center = rect->getScreenCenter();
+		return GameInput::getViewportOrigin() + glm::vec2(center.x, center.y);
+	};
+	const auto hover = [this, pointOfUI](std::string name) {
+		m_tour.push_back([this, name, pointOfUI] {
+			if (const std::optional<glm::vec2> point = pointOfUI(name))
+				m_beforeRuntime = [point] { InputState::getGlobal().moveMouse(*point); };
+			return true;
+		});
+	};
+	const auto click = [this, pointOfUI](std::string name) {
+		m_tour.push_back([this, name, pointOfUI] {
+			if (const std::optional<glm::vec2> point = pointOfUI(name)) {
+				m_beforeRuntime = [point] {
+					InputState::getGlobal().moveMouse(*point);
+					InputState::getGlobal().pressMouseButton(Mouse::ButtonLeft);
+				};
+			}
+			return true;
+		});
+		m_tour.push_back([this] {
+			m_beforeRuntime = [] { InputState::getGlobal().releaseMouseButton(Mouse::ButtonLeft); };
+			return true;
+		});
+	};
+	const auto press = [this](std::vector<KeyCode> keys) {
+		m_tour.push_back([this, keys] {
+			m_beforeRuntime = [keys] { for (KeyCode key : keys) InputState::getGlobal().pressKey(key); };
+			return true;
+		});
+	};
+	const auto release = [this](std::vector<KeyCode> keys) {
+		m_tour.push_back([this, keys] {
+			m_beforeRuntime = [keys] { for (KeyCode key : keys) InputState::getGlobal().releaseKey(key); };
+			return true;
+		});
+	};
+	const auto tap = [press, release, wait](KeyCode key) {
+		press({ key });
+		wait(0.05f);
+		release({ key });
+	};
+	// Oyuncuyu bir noktaya ışınlar (fizik gövdesi bir sonraki adımda transform'u alır).
+	const auto teleport = [this, scene](std::function<std::optional<Vector3>()> where) {
+		m_tour.push_back([this, scene, where] {
+			const Entity player = scene().findByName("Oyuncu");
+			if (const std::optional<Vector3> point = where(); point && player) {
+				player.getTransform().position = *point;
+				m_startPosition = *point;
+			}
+			return true;
+		});
+	};
+
+	const auto cameraTarget = [this, scene](bool follow) {
+		m_tour.push_back([this, scene, follow] {
+			const Entity camera = scene().findByName("Ana Kamera");
+			if (void* field = SampleGame::findScriptField(camera, "CameraRig", "target"))
+				*static_cast<Entity*>(field) = follow ? scene().findByName("Oyuncu") : Entity{};
+			return true;
+		});
+	};
+	const auto placeCamera = [this, scene](Vector3 position, Vector3 target) {
+		m_tour.push_back([this, scene, position, target] {
+			if (const Entity camera = scene().findByName("Ana Kamera")) {
+				camera.getTransform().position = position;
+				camera.getTransform().lookAt(target);
+			}
+			return true;
+		});
+	};
+
+	if (m_bench) {
+		// Ölçüm: VSync kapalı; her açıda önce ısınma, sonra 4 sn boyunca frame sayısı ve aşamaların ortalaması.
+		wait(3.0f);
+		click("Oyna Butonu");
+		wait(2.5f);
+		m_tour.push_back([] {
+			Application::get().getGraphicsDevice().setVSync(false);
+			return true;
+		});
+		cameraTarget(false);
+		const auto measure = [this, placeCamera, wait](std::string name, Vector3 position, Vector3 target) {
+			placeCamera(position, target);
+			wait(1.5f);
+			m_tour.push_back([this, name, frames = 0, waitSum = 0.0f, cpu = 0.0f, submit = 0.0f, samples = 0,
+				last = std::chrono::steady_clock::time_point{}]() mutable {
+				const auto now = std::chrono::steady_clock::now();
+				const FrameStats& stats = getFrameStats();
+				if (frames++ > 0 && now - last >= std::chrono::milliseconds(500)) {	// her örnekleme aralığında bir kez
+					waitSum += stats.waitMs;
+					cpu += stats.cpuMs;
+					submit += stats.submitMs;
+					++samples;
+					last = now;
+				}
+				else if (frames == 1) {
+					last = now;
+				}
+				const float elapsed = tourElapsed();
+				if (elapsed < 4.0f)
+					return false;
+				const float n = static_cast<float>(std::max(samples, 1));
+				const float milliseconds = 1000.0f * elapsed / static_cast<float>(frames);
+				CATALYST_INFO("SELFTEST ölçüm: {0}: {1:.0f} FPS, {2:.2f} ms (bekleme {3:.2f}, CPU {4:.2f}, gönderme {5:.2f})", name,
+					1000.0f / milliseconds, milliseconds, waitSum / n, cpu / n, submit / n);
+				check(frames > 10, "ölçüldü: " + name);
+				return true;
+			});
+		};
+		measure("genel", Vector3(-30.0f, 14.0f, 26.0f), Vector3(0.0f, 0.0f, 0.0f));
+		measure("oyuncu", Vector3(0.0f, 3.0f, 16.0f), Vector3(0.0f, 1.0f, 8.0f));
+		measure("yayla", Vector3(-0.5f, 2.2f, 2.5f), Vector3(7.5f, 2.5f, -6.5f));
+		measure("gokyuzu", Vector3(0.0f, 2.0f, 0.0f), Vector3(0.0f, 30.0f, 1.0f));
+		m_tour.push_back([] {
+			Application::get().getGraphicsDevice().setVSync(true);
+			return true;
+		});
+		return;
+	}
+
+	wait(3.0f);								// perde açılsın, başlık ve butonlar yerleşsin
+	hover("Oyna Butonu");
+	wait(0.5f);
+	shot("01-menu");
+	click("Nasıl Oynanır Butonu");
+	wait(0.8f);
+	shot("02-yardim");
+	tap(Key::Escape);
+	wait(0.6f);
+	click("Ayarlar Butonu");
+	wait(0.8f);
+	shot("03-ayarlar");
+	tap(Key::Escape);
+	wait(0.6f);
+	click("Oyna Butonu");
+	wait(2.4f);								// perde kararıp açılır
+	shot("04-gostergeler");
+	press({ Key::W, Key::LeftShift });
+	wait(0.9f);
+	shot("05-kosu");
+	release({ Key::W, Key::LeftShift });
+	wait(0.4f);
+	teleport([scene]() -> std::optional<Vector3> {
+		const Entity crystal = scene().findByName("Kristal");
+		if (!crystal || !crystal.isActive())
+			return std::nullopt;
+		return crystal.getTransform().getWorldPosition() - Vector3(0.0f, 0.9f, 0.0f);
+	});
+	wait(0.2f);
+	shot("06-kristal");
+	wait(1.5f);
+	teleport([scene]() -> std::optional<Vector3> {		// tabelanın önü (tabela +Z'ye bakar)
+		const Entity sign = scene().findByName("Tabela");
+		if (!sign)
+			return std::nullopt;
+		const Transform& transform = sign.getTransform();
+		return transform.getWorldPosition() + transform.getWorldRotation() * Vector3(0.0f, 0.4f, 3.2f);
+	});
+	wait(1.6f);
+	shot("07-tabela");
+	teleport([scene]() -> std::optional<Vector3> {		// dönen kütüğün kolunun yolu
+		const Entity spinner = scene().findByName("Dönen Kütük");
+		if (!spinner)
+			return std::nullopt;
+		return spinner.getTransform().getWorldPosition() + Vector3(3.0f, 0.2f, 0.0f);
+	});
+	m_tour.push_back([this, scene] {			// kol çarpınca oyuncu savrulur
+		const Entity player = scene().findByName("Oyuncu");
+		const bool hit = player && Vector3::distance(player.getTransform().position, m_startPosition) > 1.2f;
+		if (!hit && tourElapsed() < 8.0f)
+			return false;
+		check(hit, "dönen kütüğün kolu oyuncuyu savurur");
+		return true;
+	});
+	wait(0.15f);
+	shot("08-hasar");
+	wait(1.0f);
+	tap(Key::Escape);
+	wait(0.6f);
+	shot("09-duraklatma");
+	click("Devam Butonu");
+	wait(0.4f);
+	// Arazi: kamera oyuncudan ayrılır (CameraRig'in hedefi boşken kamerayı oynatmaz), sabit açılardan bakılır.
+	const auto view = [placeCamera, wait, shot](std::string name, Vector3 position, Vector3 target) {
+		placeCamera(position, target);
+		wait(0.4f);
+		shot(std::move(name));
+	};
+	cameraTarget(false);
+	view("12-ada-yandan", Vector3(-34.0f, 1.0f, 24.0f), Vector3(0.0f, -3.0f, 0.0f));
+	view("13-ada-alttan", Vector3(14.0f, -24.0f, 26.0f), Vector3(0.0f, -6.0f, 0.0f));
+	view("14-kenar-alcak", Vector3(-1.5f, 0.5f, 16.6f), Vector3(6.0f, 1.0f, -4.0f));
+	view("15-kenar-disari", Vector3(-2.0f, 1.2f, 11.0f), Vector3(0.0f, -1.5f, 22.0f));
+	view("16-yayla", Vector3(-0.5f, 2.2f, 2.5f), Vector3(7.5f, 2.5f, -6.5f));
+	view("17-yayla-ust", Vector3(1.5f, 10.0f, 0.5f), Vector3(7.5f, 4.5f, -6.5f));
+	view("18-adacik", Vector3(-22.0f, 1.5f, 10.0f), Vector3(-30.0f, 0.0f, 2.5f));
+	cameraTarget(true);
+	// Kalan kristaller: her biri sırayla, sonuncusu oyunu bitirir.
+	m_tour.push_back([this, scene] {
+		if (tourElapsed() < 0.35f)
+			return false;
+		const Entity group = scene().findByName("Kristaller");
+		const Entity player = scene().findByName("Oyuncu");
+		if (!group || !player)
+			return true;
+		for (const Entity crystal : group.getChildren()) {
+			if (crystal.isActive()) {
+				player.getTransform().position = crystal.getTransform().getWorldPosition() - Vector3(0.0f, 0.9f, 0.0f);
+				m_tourStepStarted = std::chrono::steady_clock::now();
+				return false;
+			}
+		}
+		return true;
+	});
+	wait(4.5f);								// sonuç: yıldızlar ve puan sayacı
+	m_tour.push_back([this, scene] {
+		const Entity result = scene().findByName("Sonuç");
+		check(result && result.isActive(), "bütün kristaller toplanınca sonuç ekranı açılır");
+		return true;
+	});
+	shot("10-sonuc");
+	hover("Tekrar Oyna Butonu");
+	wait(0.4f);
+	shot("11-sonuc-buton");
 }
 
 void EditorSelfTest::beforeRuntimeUpdate() {
@@ -660,7 +926,7 @@ void EditorSelfTest::update() {
 	}
 	case 603: {
 		// Oyunun bu frame'lerde gördüğü süre (script ts ile çarpar; ilk frame önceki uzun frame'i taşıyabilir).
-		m_playSeconds += Time::getDeltaTime().getSeconds();
+		m_playSeconds += Time::getUnscaledDeltaTime().getSeconds();
 		if (++m_stepFrames < 20)
 			return;
 		InputState::getGlobal().releaseKey(Key::W);
@@ -1829,6 +2095,253 @@ void EditorSelfTest::update() {
 			"sahne dosyasında arayüz bileşenleri ve script");
 		check(m_font.isValid() && scene.find(std::format("{:016X}", m_font.getValue())) != std::string::npos, "sahne dosyasında yazı tipinin kimliği");
 		m_context.selection.select(m_created);
+		m_step = 100;
+		return;
+	}
+	// --- Örnek oyun (samples/KristalVadisi): kurulum ---
+	case 1400: {
+		if (m_frames < 30)
+			return;
+		m_scriptsStarted = std::chrono::steady_clock::now();
+		m_step = 1401;
+		return;
+	}
+	case 1401: {
+		const std::vector<std::string> missing = SampleGame::findMissing(m_context);
+		if (!missing.empty() && std::chrono::steady_clock::now() - m_scriptsStarted < std::chrono::seconds(240))
+			return;
+		std::string list;
+		for (const std::string& name : missing)
+			list += (list.empty() ? ": " : ", ") + name;
+		check(missing.empty(), "örnek oyunun asset'leri ve script'leri hazır" + list);
+		if (!missing.empty()) {
+			m_step = 100;
+			return;
+		}
+		const std::vector<std::string> errors = SampleGame::writeSettings(m_context);
+		for (const std::string& error : errors)
+			CATALYST_ERROR("Örnek oyun: {0}", error);
+		check(errors.empty(), "proje ayarları (girdi, katmanlar, fizik, ses), materyaller, yazı tipinin kalınlığı");
+		m_scriptsStarted = std::chrono::steady_clock::now();
+		m_step = 1402;
+		return;
+	}
+	case 1402: {
+		const bool ready = SampleGame::settingsReady(m_context);
+		if (!ready && std::chrono::steady_clock::now() - m_scriptsStarted < std::chrono::seconds(120))
+			return;
+		check(ready, "materyaller ve kalın yazı tipi yüklendi");
+		const std::vector<std::string> errors = SampleGame::buildScene(m_context);
+		for (const std::string& error : errors)
+			CATALYST_ERROR("Örnek oyun: {0}", error);
+		check(errors.empty(), "sahne, prefab'lar ve arayüz kurulur");
+		check(m_hooks.save && m_hooks.save(), "örnek oyunun sahnesi kaydedilir");
+		m_stepFrames = 0;
+		m_step = 1500;
+		return;
+	}
+	// --- Örnek oyun: oynanış ---
+	case 1500: {
+		if (m_frames < 30)
+			return;
+		if (m_stepFrames++ == 0)
+			m_scriptsStarted = std::chrono::steady_clock::now();
+		const bool ready = SampleGame::findMissing(m_context).empty() && SampleGame::settingsReady(m_context);
+		if (!ready && std::chrono::steady_clock::now() - m_scriptsStarted < std::chrono::seconds(240))
+			return;
+		check(ready, "örnek oyunun script'leri, asset'leri ve kalın yazı tipi hazır");
+		if (!ready) {
+			m_step = 100;
+			return;
+		}
+		m_context.assets->waitForLoads();
+		m_hooks.play();
+		m_stepFrames = 0;
+		m_step = 1501;
+		return;
+	}
+	case 1501: {
+		if (++m_stepFrames < 100)
+			return;	// perde açılsın, menü yerleşsin
+		Scene* scene = m_context.runtimeScene.get();
+		const Entity menu = scene ? scene->findByName("Ana Menü") : Entity();
+		const Entity hud = scene ? scene->findByName("Göstergeler") : Entity();
+		const Entity button = scene ? scene->findByName("Oyna Butonu") : Entity();
+		check(menu && menu.isActive() && hud && !hud.isActive(), "oyun ana menüyle açılır");
+		const Entity music = scene ? scene->findByName("Müzik") : Entity();
+		check(music && music.getComponent<AudioSource>()->isPlaying(), "müzik çalar");
+		const RectTransform* rect = button ? button.getComponent<RectTransform>() : nullptr;
+		check(rect && rect->isLaidOut(), "Oyna butonu ekranda");
+		if (!rect) {
+			m_hooks.stop();
+			m_step = 100;
+			return;
+		}
+		const Vector2 center = rect->getScreenCenter();
+		const glm::vec2 point = GameInput::getViewportOrigin() + glm::vec2(center.x, center.y);
+		m_beforeRuntime = [point] {
+			InputState::getGlobal().moveMouse(point);
+			InputState::getGlobal().pressMouseButton(Mouse::ButtonLeft);
+		};
+		m_step = 1502;
+		return;
+	}
+	case 1502:
+		m_beforeRuntime = [] { InputState::getGlobal().releaseMouseButton(Mouse::ButtonLeft); };
+		m_stepFrames = 0;
+		m_step = 1503;
+		return;
+	case 1503: {
+		if (++m_stepFrames < 70)
+			return;	// perde kararıp açılır
+		Scene& scene = *m_context.runtimeScene;
+		const Entity menu = scene.findByName("Ana Menü");
+		const Entity hud = scene.findByName("Göstergeler");
+		const Entity player = scene.findByName("Oyuncu");
+		check(menu && !menu.isActive() && hud && hud.isActive(), "Oyna'ya tıklanınca oyun başlar: menü kapanır, göstergeler açılır");
+		check(player.isValid(), "sahnede oyuncu");
+		m_body = player ? player.getID() : UUID::invalid();
+		m_startPosition = player ? player.getTransform().position : Vector3::zero;
+		m_beforeRuntime = [] { InputState::getGlobal().pressKey(Key::W); };
+		m_stepFrames = 0;
+		m_step = 1504;
+		return;
+	}
+	case 1504: {
+		// Süreyle (frame sayısıyla değil): Release'te frame'ler çok kısa.
+		if (m_stepFrames++ == 0)
+			m_scriptsStarted = std::chrono::steady_clock::now();
+		if (std::chrono::steady_clock::now() - m_scriptsStarted < std::chrono::milliseconds(1200))
+			return;
+		Scene& scene = *m_context.runtimeScene;
+		const Entity player = scene.findByID(m_body);
+		const Vector3 position = player ? player.getTransform().position : m_startPosition;
+		check(m_startPosition.z - position.z > 2.0f, std::format("W ile ileri yürür ({:.2f} m)", m_startPosition.z - position.z));
+		const Entity fox = scene.findByName("Tilki");
+		const Animator* animator = fox ? fox.getComponent<Animator>() : nullptr;
+		check(animator && (animator->isPlaying("Walk") || animator->isPlaying("Run")), "yürürken yürüme animasyonu");
+		m_beforeRuntime = [] { InputState::getGlobal().releaseKey(Key::W); };
+		// İlk kristalin yerine ışınla: trigger'a girer.
+		const Entity crystal = scene.findByName("Kristal");
+		check(crystal && crystal.isActive(), "sahnede kristal");
+		if (crystal && player) {
+			m_created = crystal.getID();
+			player.getTransform().position = crystal.getTransform().getWorldPosition() - Vector3(0.0f, 0.9f, 0.0f);
+		}
+		m_stepFrames = 0;
+		m_step = 1505;
+		return;
+	}
+	case 1505: {
+		// Efektler kısa ömürlü (Debug'da birkaç frame de uzun sürebilir): kristal toplandığı ilk frame'de bakılır.
+		Scene& scene = *m_context.runtimeScene;
+		const Entity crystal = scene.findByID(m_created);
+		if (crystal && crystal.isActive() && ++m_stepFrames < 60)
+			return;
+		check(crystal && !crystal.isActive(), "oyuncu değince kristal toplanır (trigger)");
+		const Entity count = scene.findByName("Sayı");
+		const UIText* text = count ? count.getComponent<UIText>() : nullptr;
+		check(text && text->text == "1 / 10", "göstergede toplanan kristal: " + (text ? text->text : std::string("yok")));
+		check(scene.findByName("Kristal Parçaları") && scene.findByName("Artı Bir"), "toplama efekti ve \"+1\" prefab'lardan oluşur");
+		m_beforeRuntime = [] { InputState::getGlobal().pressKey(Key::Escape); };
+		m_step = 1506;
+		return;
+	}
+	case 1506:
+		m_beforeRuntime = [] { InputState::getGlobal().releaseKey(Key::Escape); };
+		m_stepFrames = 0;
+		m_step = 1507;
+		return;
+	case 1507: {
+		if (++m_stepFrames < 10)
+			return;
+		Scene& scene = *m_context.runtimeScene;
+		const Entity pause = scene.findByName("Duraklatma");
+		check(pause && pause.isActive() && Time::getTimeScale() == 0.0f, "Esc ile oyun duraklar (pencere açılır, zaman ölçeği 0)");
+		const Entity player = scene.findByID(m_body);
+		m_startPosition = player ? player.getTransform().position : Vector3::zero;
+		m_stepFrames = 0;
+		m_step = 1508;
+		return;
+	}
+	case 1508: {
+		if (++m_stepFrames < 30)
+			return;
+		Scene& scene = *m_context.runtimeScene;
+		const Entity player = scene.findByID(m_body);
+		check(player && Vector3::distance(player.getTransform().position, m_startPosition) < 1.0e-4f, "duraklatılınca oyun durur (fizik, script'ler)");
+		const Entity resume = scene.findByName("Devam Butonu");
+		const RectTransform* rect = resume ? resume.getComponent<RectTransform>() : nullptr;
+		check(rect && rect->isLaidOut(), "Devam butonu ekranda");
+		if (!rect) {
+			m_hooks.stop();
+			m_step = 100;
+			return;
+		}
+		const Vector2 center = rect->getScreenCenter();
+		const glm::vec2 point = GameInput::getViewportOrigin() + glm::vec2(center.x, center.y);
+		m_beforeRuntime = [point] {
+			InputState::getGlobal().moveMouse(point);
+			InputState::getGlobal().pressMouseButton(Mouse::ButtonLeft);
+		};
+		m_step = 1509;
+		return;
+	}
+	case 1509:
+		m_beforeRuntime = [] { InputState::getGlobal().releaseMouseButton(Mouse::ButtonLeft); };
+		m_stepFrames = 0;
+		m_step = 1510;
+		return;
+	case 1510: {
+		if (++m_stepFrames < 10)
+			return;
+		Scene& scene = *m_context.runtimeScene;
+		const Entity pause = scene.findByName("Duraklatma");
+		check(pause && !pause.isActive() && Time::getTimeScale() == 1.0f, "Devam'a tıklanınca oyun sürer");
+		m_hooks.stop();
+		const Entity crystal = m_context.editScene->findByID(m_created);
+		const Entity hud = m_context.editScene->findByName("Göstergeler");
+		check(!m_context.runtimeScene && crystal && crystal.isActive() && hud && !hud.isActive(), "Stop'ta düzenlenen sahne Play öncesi halinde");
+		m_step = 100;
+		return;
+	}
+	// --- Örnek oyun: ekran görüntüleri turu ---
+	case 1600: {
+		if (m_frames < 30)
+			return;
+		if (m_stepFrames++ == 0)
+			m_scriptsStarted = std::chrono::steady_clock::now();
+		const bool ready = SampleGame::findMissing(m_context).empty() && SampleGame::settingsReady(m_context);
+		if (!ready && std::chrono::steady_clock::now() - m_scriptsStarted < std::chrono::seconds(240))
+			return;
+		check(ready, "örnek oyunun script'leri, asset'leri ve kalın yazı tipi hazır");
+		if (!ready) {
+			m_step = 100;
+			return;
+		}
+		m_context.assets->waitForLoads();
+		m_hooks.play();
+		buildSampleTour();
+		m_tourIndex = 0;
+		m_tourStepStarted = std::chrono::steady_clock::now();
+		m_step = 1601;
+		return;
+	}
+	case 1601: {
+		if (!m_context.runtimeScene) {
+			check(false, "tur sürerken oyun çalışır");
+			m_step = 100;
+			return;
+		}
+		if (m_tourIndex < m_tour.size()) {
+			if (m_tour[m_tourIndex]()) {
+				++m_tourIndex;
+				m_tourStepStarted = std::chrono::steady_clock::now();
+			}
+			return;
+		}
+		m_hooks.stop();
+		m_tour.clear();
 		m_step = 100;
 		return;
 	}

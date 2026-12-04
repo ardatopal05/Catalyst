@@ -1,0 +1,67 @@
+# Catalyst prefab'ı
+formatVersion: 1
+entities:
+  - id: D49FF92478460623
+    name: Kristal
+    tag: Kristal
+    active: true
+    layer: 3
+    components:
+      Transform:
+        position: [-4, 1.0482409, 5]
+        rotation: [0, 0, 0, 1]
+        scale: [1, 1, 1]
+      SphereCollider:
+        radius: 0.75
+        center: [0, 0, 0]
+        isTrigger: true
+    behaviours:
+      - type: Crystal
+        enabled: true
+        fields:
+          pickupSound: BFC59A267CE5BFAA
+          burstEffect: DFFA39A52216D293
+          scorePopup: 1DC5A268E3F7C230
+          visual: 47C9FC1A618F7B9B
+          spinSpeed: 90
+          bob: {wrap: Clamp, keys: [[0, 0, 0, 0, Smooth], [1.2, 0.25, 0, 0, Smooth]]}
+  - id: 47C9FC1A618F7B9B
+    name: Model
+    tag: ""
+    active: true
+    parent: D49FF92478460623
+    components:
+      Transform:
+        position: [0, 0, 0]
+        rotation: [0, 0, 0, 1]
+        scale: [0.9, 0.9, 0.9]
+  - id: 11627B927BB2323E
+    name: Kristal
+    tag: ""
+    active: true
+    parent: 47C9FC1A618F7B9B
+    components:
+      Transform:
+        position: [0, 0, 0]
+        rotation: [0, 0, 0, 1]
+        scale: [1, 1, 1]
+      MeshRenderer:
+        mesh: 46377B9D5A2DA049
+        materials: [E75D25093B4B1637]
+        enabled: true
+  - id: 2434FB7EA97B5513
+    name: Işık
+    tag: ""
+    active: true
+    parent: D49FF92478460623
+    components:
+      Transform:
+        position: [0, 0.1, 0]
+        rotation: [0, 0, 0, 1]
+        scale: [1, 1, 1]
+      Light:
+        type: Point
+        color: [0.45, 0.9, 1, 1]
+        intensity: 1.5
+        range: 3.5
+        spotAngle: 30

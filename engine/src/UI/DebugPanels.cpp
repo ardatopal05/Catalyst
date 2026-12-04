@@ -51,7 +51,7 @@ namespace {
 
 void StatsPanel::draw(RHI::Device& device, bool* open) {
 	// Geçmiş, panel kapalıyken de dolar: açılınca boş grafik görünmesin.
-	m_frameTimes[m_historyOffset] = Time::getDeltaTime().getMilliseconds();
+	m_frameTimes[m_historyOffset] = Time::getUnscaledDeltaTime().getMilliseconds();
 	m_historyOffset = (m_historyOffset + 1) % HistorySize;
 
 	if (!ImGui::Begin("İstatistikler", open)) {

@@ -11,6 +11,7 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 namespace Catalyst::RHI {
@@ -94,6 +95,9 @@ namespace Catalyst::RHI {
 			std::vector<std::unique_ptr<VKTexture>> retiredTextures;	// backend'in kendi texture'ları (swapchain depth)
 			bool prepared = false;			// fence beklendi, havuz sıfırlandı: bu yuvaya kayıt yapılabilir
 			bool uploadsRecording = false;	// yükleme tamponu açık (en az bir yükleme var)
+			// Bu yükleme tamponunda kopyayla yazılan buffer'lar: aynı buffer'a ikinci kopyadan önce bariyer gerekir
+			// (yoksa iki yazım sırasız: senkronizasyon doğrulaması WRITE_AFTER_WRITE der).
+			std::unordered_set<VkBuffer> uploadedBuffers;
 		};
 
 		bool createInstance();

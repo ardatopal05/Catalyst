@@ -1,0 +1,7 @@
+# Catalyst asset dosyası: kaynak dosyayla birlikte taşıyın ve git'e ekleyin.
+formatVersion: 1
+id: "B817B781E239D7CF"
+type: Texture
+texture:
+  sRGB: true
+  generateMips: true

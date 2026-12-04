@@ -1,6 +1,7 @@
 #include "Core/Time.h"
 
 #include <algorithm>
+#include <cmath>
 #include <chrono>
 
 using namespace Catalyst;
@@ -66,6 +67,16 @@ const FrameStats& Catalyst::getFrameStats() {
 }
 
 // --- Time ---
+
+Timestep Time::getDeltaTime() { return Timestep(s_deltaTime.getSeconds() * s_timeScale); }
+Timestep Time::getUnscaledDeltaTime() { return s_deltaTime; }
+double Time::getElapsedTime() { return s_elapsedTime; }
+uint64_t Time::getFrameCount() { return s_frameCount; }
+float Time::getTimeScale() { return s_timeScale; }
+
+void Time::setTimeScale(float scale) {
+	s_timeScale = std::isfinite(scale) ? std::clamp(scale, 0.0f, MaxTimeScale) : 1.0f;
+}
 
 void Time::reset() {
 	s_startTime = Clock::now();

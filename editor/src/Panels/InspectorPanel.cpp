@@ -880,9 +880,47 @@ void InspectorPanel::drawAsset(EditorContext& context, UUID id) {
 			ImGui::TextDisabled(assets->isLoading(id) ? "Hazırlanıyor (ilk kullanımda harf atlası üretilir)..." : "Yazı tipi okunamadı (ayrıntı Konsol'da).");
 			break;
 		}
-		ImGui::Text("%zu harf  |  atlas %u x %u", font->data->glyphs.size(), font->data->atlasWidth, font->data->atlasHeight);
+		const FontData& data = *font->data;
+		ImGui::Text("%zu harf  |  atlas %u x %u", data.glyphs.size(), data.atlasWidth, data.atlasHeight);
 		ImGui::TextWrapped("Bir UIText'in Font alanına sürükleyin; script'ten Font::load(\"%s\").", metadata->path.c_str());
 		Gui::hint("Türkçe dahil Latin harfleri, noktalama, para birimleri (€, ₺) ve oklar atlasa konur; olmayan harfler '?' çizilir.");
+		// Değişken yazı tipi: kalınlık import ayarıdır (.meta'ya yazılır; dosya izleyicisi atlası yeniden üretir).
+		if (editorAssets && metadata->hasFile() && data.weightMax > data.weightMin) {
+			ImGui::SeparatorText("Import ayarları");
+			AssetMetadata* mutableMetadata = editorAssets->getRegistry().getMutable(id);
+			if (mutableMetadata && Gui::beginProperties("##fontImport")) {
+				Gui::property("Kalınlık", "Değişken yazı tipinin kalınlığı. Aynı dosyanın iki kalınlığı için dosyayı kopyalayın\n"
+					"(ör. Baslik.ttf kalın, gövde yazıları hazır yazı tipiyle).");
+				struct WeightName { float value; const char* name; };
+				static constexpr WeightName names[] = { { 100.0f, "İnce" }, { 200.0f, "Çok hafif" }, { 300.0f, "Hafif" }, { 400.0f, "Normal" },
+					{ 500.0f, "Orta" }, { 600.0f, "Yarı kalın" }, { 700.0f, "Kalın" }, { 800.0f, "Çok kalın" }, { 900.0f, "Siyah" } };
+				const float current = mutableMetadata->font.weight;
+				std::string preview = std::format("Varsayılan ({:.0f})", data.weightDefault);
+				for (const WeightName& entry : names)
+					if (current == entry.value)
+						preview = std::format("{} ({:.0f})", entry.name, entry.value);
+				if (current > 0.0f && preview.starts_with("Varsayılan"))
+					preview = std::format("{:.0f}", current);
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				if (ImGui::BeginCombo("##weight", preview.c_str())) {
+					std::optional<float> chosen;
+					if (ImGui::Selectable(std::format("Varsayılan ({:.0f})", data.weightDefault).c_str(), current <= 0.0f))
+						chosen = 0.0f;
+					for (const WeightName& entry : names) {
+						if (entry.value < data.weightMin || entry.value > data.weightMax)
+							continue;
+						if (ImGui::Selectable(std::format("{} ({:.0f})", entry.name, entry.value).c_str(), current == entry.value))
+							chosen = entry.value;
+					}
+					ImGui::EndCombo();
+					if (chosen && *chosen != current) {
+						mutableMetadata->font.weight = *chosen;
+						editorAssets->getRegistry().writeMeta(*mutableMetadata);
+					}
+				}
+				Gui::endProperties();
+			}
+		}
 		break;
 	}
 	case AssetType::AnimationClip: {

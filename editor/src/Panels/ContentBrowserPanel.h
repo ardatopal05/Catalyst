@@ -1,10 +1,12 @@
 #pragma once
 #include "Panels/Panel.h"
+#include "Platform/FileWatcher.h"
 #include "ThumbnailRenderer.h"
 
 #include <Catalyst.h>
 
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -32,8 +34,16 @@ namespace Catalyst::Editor {
 			UUID id = UUID::invalid();
 			AssetType type = AssetType::None;
 		};
+		// Klasör ağacı (soldaki): diskten yalnızca bir şey değişince okunur, her frame değil.
+		struct Folder {
+			std::filesystem::path path;
+			std::string name;	// UTF-8
+			std::string id;		// ImGui kimliği (tam yol, UTF-8)
+			std::vector<Folder> children;
+		};
 		void refresh(EditorContext& context);
-		void drawTree(EditorContext& context, const std::filesystem::path& directory);
+		static void scanFolders(Folder& folder);
+		void drawTree(EditorContext& context, const Folder& folder);
 		void drawBreadcrumb(EditorContext& context);
 		void drawGrid(EditorContext& context);
 		void drawItem(EditorContext& context, const Item& item, float tileSize);
@@ -55,6 +65,9 @@ namespace Catalyst::Editor {
 
 		std::filesystem::path m_root, m_current;
 		std::vector<Item> m_items;
+		Folder m_tree;
+		// Asset klasörünü izler: liste ve ağaç yalnızca değişiklik olunca (Explorer'dan yapılanlar dahil) tazelenir.
+		std::unique_ptr<FileWatcher> m_watcher;
 		float m_refreshTimer = 0.0f;
 		bool m_dirty = true;
 		std::string m_filter;

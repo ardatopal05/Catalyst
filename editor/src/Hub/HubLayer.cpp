@@ -71,7 +71,7 @@ void HubLayer::drawProjects() {
 	ImGui::SeparatorText("Son projeler");
 	if (m_preferences.recentProjects.empty()) {
 		ImGui::Spacing();
-		Gui::hint("Henüz proje yok. \"Yeni Proje\" ile şablondan bir proje oluşturun ya da \"Proje Aç\" ile var olan bir projenin klasörünü seçin.");
+		Gui::hint("Henüz proje yok. \"Yeni Proje\" ile şablondan bir proje oluşturun ya da \"Proje Aç\" ile var olan bir projenin .cproject dosyasını seçin.");
 		return;
 	}
 	fs::path toRemove;
@@ -192,8 +192,8 @@ void HubLayer::onImGuiRender() {
 	}
 	ImGui::SameLine();
 	if (ImGui::Button(ICON_FA_FOLDER_OPEN "  Proje Aç...", ImVec2(160.0f, 0.0f))) {
-		if (const std::optional<fs::path> folder = Platform::pickFolder(L"Projenin klasörü (.cproject dosyasını içeren)"))
-			openProject(*folder);
+		if (const std::optional<fs::path> file = Platform::pickFile(L"Proje aç", L"Catalyst projesi (*.cproject)", L"*.cproject"))
+			openProject(*file);
 	}
 	if (!m_error.empty() && !ImGui::IsPopupOpen("Yeni Proje"))
 		ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.4f, 1.0f), "%s", m_error.c_str());

@@ -47,7 +47,17 @@ namespace Catalyst::Editor {
 		// ui: şablondan yeni projede: menüden buton (canvas'ıyla; undo/redo), yazı, bileşenle gelen RectTransform, projeye
 		//   kopyalanan yazı tipi (Font asset'i ve atlası), Font alanlı ve butonu dinleyen script, arayüz öğesi seçilince 2D
 		//   görünüm; Play'de fare, klavye ve gamepad ile tıklama, etkileşime kapalı buton, Stop'ta düzenlenen sahne değişmez.
-		enum class Mode : uint8_t { Basic, Workflow, Reopen, Scripting, Ide, Criteria, Input, Physics, Prefab, Audio, Animation, Tour, UI };
+		// sample-build: örnek oyunu (samples/KristalVadisi) şablondan yeni projede kurar (test eden betik asset'leri ve script'leri
+		//   kopyalar): proje ayarları, materyaller, prefab'lar, sahne ve arayüz (SampleGame.cpp); kaydeder, sonra sample gibi oynar.
+		// sample: örnek oyunun projesinde: Play'de ana menü, Oyna butonuna tıklama, W ile yürüme, kristal toplama (trigger, prefab
+		//   efektleri, gösterge), Esc ile duraklatma (zaman ölçeği 0), Devam, Stop'ta sahne değişmez.
+		// sample-tour: örnek oyunun projesinde ekran görüntüleri için tur: menü, yardım, ayarlar, göstergeler, koşu, kristal
+		//   toplama, tabela, hasar, duraklatma, sonuç ekranı. Her çekimde Library/Shots/istek.txt'ye çekimin adı yazılır ve
+		//   test eden betik pencerenin görüntüsünü alıp dosyayı silene kadar beklenir.
+		// sample-bench: örnek oyunun projesinde performans ölçümü: VSync kapalı, sabit kamera açılarında birkaç saniye; her açı için
+		//   ortalama frame süresi ve aşamaları (bekleme, CPU, gönderme) log'a yazılır. API'leri karşılaştırmak için.
+		enum class Mode : uint8_t { Basic, Workflow, Reopen, Scripting, Ide, Criteria, Input, Physics, Prefab, Audio, Animation, Tour, UI, SampleBuild, Sample,
+			SampleTour, SampleBench };
 		struct Hooks {
 			std::function<bool()> save;
 			std::function<void()> play, stop, simulate;
@@ -60,7 +70,9 @@ namespace Catalyst::Editor {
 			: m_context(context), m_sceneView(sceneView), m_contentBrowser(contentBrowser), m_hooks(std::move(hooks)),
 			m_step(mode == Mode::Workflow ? 200 : mode == Mode::Reopen ? 300 : mode == Mode::Scripting ? 400 : mode == Mode::Ide ? 500
 				: mode == Mode::Criteria ? 600 : mode == Mode::Input ? 700 : mode == Mode::Physics ? 800 : mode == Mode::Prefab ? 900
-				: mode == Mode::Audio ? 1000 : mode == Mode::Animation ? 1100 : mode == Mode::Tour ? 1200 : mode == Mode::UI ? 1300 : 0) {}
+				: mode == Mode::Audio ? 1000 : mode == Mode::Animation ? 1100 : mode == Mode::Tour ? 1200 : mode == Mode::UI ? 1300
+				: mode == Mode::SampleBuild ? 1400 : mode == Mode::Sample ? 1500 : (mode == Mode::SampleTour || mode == Mode::SampleBench) ? 1600 : 0),
+			m_bench(mode == Mode::SampleBench) {}
 		// Her frame, oyun sahnesi güncellenmeden önce: bir önceki update'in sıraya koyduğu simüle girdi (tuşun ve fare
 		// tuşunun "bu frame basıldı" bayrakları frame başında sıfırlanır; oyunun görmesi için aynı frame'de basılmalı).
 		void beforeRuntimeUpdate();
@@ -81,6 +93,9 @@ namespace Catalyst::Editor {
 		// Çalışan sahnedeki bir Behaviour alanı (reflection'la).
 		void* runtimeField(UUID entity, std::string_view type, std::string_view field);
 		Vector3 pointOf(Entity entity) const;
+		// sample-tour: sırayla çalışan adımlar (true dönen adım biter, sonraki frame'de sıradaki başlar).
+		void buildSampleTour();
+		float tourElapsed() const;
 
 		EditorContext& m_context;
 		SceneViewPanel& m_sceneView;
@@ -114,5 +129,9 @@ namespace Catalyst::Editor {
 		UUID m_font = UUID::invalid();
 		Vector2 m_buttonPoint;
 		std::function<void()> m_beforeRuntime;
+		std::vector<std::function<bool()>> m_tour;
+		size_t m_tourIndex = 0;
+		std::chrono::steady_clock::time_point m_tourStepStarted{};
+		bool m_bench = false;
 	};
 }

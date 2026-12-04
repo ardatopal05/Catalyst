@@ -1,0 +1,8 @@
+# Catalyst asset dosyası: kaynak dosyayla birlikte taşıyın ve git'e ekleyin.
+formatVersion: 1
+id: "EAD936E1BF956E75"
+type: Model
+subAssets:
+  - {id: "395A5A04FF4C41D8", type: Mesh, name: Gökyüzü, index: 0}
+  - {id: "3656E5C5BB4674C9", type: Texture, name: image0, index: 0}
+  - {id: "2CE346EFE5047BAA", type: Material, name: Gökyüzü, index: 0}

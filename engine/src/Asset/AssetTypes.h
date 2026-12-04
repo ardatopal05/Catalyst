@@ -32,6 +32,11 @@ namespace Catalyst {
 		AudioLoadType loadType = AudioLoadType::Auto;
 	};
 
+	// Yazı tipinin atlası nasıl üretilir.
+	struct FontImportSettings {
+		float weight = 0.0f;		// değişken yazı tiplerinde kalınlık (100 ince .. 900 siyah); 0: yazı tipinin varsayılanı
+	};
+
 	// Bir modelin içindeki asset (mesh, materyal, texture). Kimliği modelin .meta'sında saklanır: model yeniden
 	// import edilse de sahnelerdeki referanslar kopmaz.
 	struct SubAssetInfo {
@@ -54,6 +59,7 @@ namespace Catalyst {
 		bool missing = false;		// dosyası silindi / taşındı (kimliği hâlâ biliniyor)
 		TextureImportSettings texture;
 		AudioImportSettings audio;
+		FontImportSettings font;
 		std::vector<SubAssetInfo> subAssets;	// Model
 
 		bool hasFile() const { return !path.empty() && !builtin && !memoryOnly; }

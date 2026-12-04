@@ -1,0 +1,8 @@
+# Catalyst asset dosyası: kaynak dosyayla birlikte taşıyın ve git'e ekleyin.
+formatVersion: 1
+id: "F4A3771B0C31AFCB"
+type: Model
+subAssets:
+  - {id: "E15DE2918CD3942E", type: Mesh, name: Gölge, index: 0}
+  - {id: "F4388A8078297641", type: Material, name: Gölge, index: 0}
+  - {id: "1C511C9E49407867", type: Material, name: Gölge Kenarı, index: 1}

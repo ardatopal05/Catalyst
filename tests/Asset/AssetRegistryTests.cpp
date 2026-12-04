@@ -61,6 +61,23 @@ TEST_SUITE("AssetRegistry") {
 		CHECK(again.findByPath("textures/Tugla.png")->id == id);
 	}
 
+	TEST_CASE("yazı tipi import ayarı (kalınlık) .meta'ya yazılır ve okunur") {
+		TempProject project("font");
+		project.write("fonts/Baslik.ttf");
+		AssetRegistry registry;
+		registry.scan(project.root);
+		AssetMetadata* font = registry.getMutable(registry.findByPath("fonts/Baslik.ttf")->id);
+		REQUIRE(font != nullptr);
+		CHECK(font->type == AssetType::Font);
+		CHECK(font->font.weight == 0.0f);
+		font->font.weight = 800.0f;
+		REQUIRE(registry.writeMeta(*font));
+
+		AssetRegistry again;
+		again.scan(project.root);
+		CHECK(again.findByPath("fonts/Baslik.ttf")->font.weight == 800.0f);
+	}
+
 	TEST_CASE("dosya .meta'sıyla taşınınca ya da adı değişince kimlik aynı kalır") {
 		TempProject project("move");
 		project.write("Tugla.png");

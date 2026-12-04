@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cctype>
 #include <climits>
 #include <cstring>
 #include <fstream>
@@ -30,6 +31,8 @@ namespace {
 	struct SourceStamp {
 		uint64_t size = 0;
 		int64_t writeTime = 0;
+		float weight = 0.0f;		// istenen kalınlık (import ayarı)
+		uint32_t reserved = 0;
 		bool operator==(const SourceStamp&) const = default;
 	};
 
@@ -47,6 +50,7 @@ namespace {
 	struct Header {
 		float ascender, descender, lineHeight, distanceRange, atlasEmSize;
 		uint32_t atlasWidth, atlasHeight;
+		float weight, weightMin, weightMax, weightDefault;
 	};
 
 	template<typename T>
@@ -93,7 +97,8 @@ namespace {
 			stream.write(Magic, sizeof(Magic));
 			writeValue(stream, FontAtlas::CacheVersion);
 			writeValue(stream, stamp);
-			writeValue(stream, Header{ font.ascender, font.descender, font.lineHeight, font.distanceRange, font.atlasEmSize, font.atlasWidth, font.atlasHeight });
+			writeValue(stream, Header{ font.ascender, font.descender, font.lineHeight, font.distanceRange, font.atlasEmSize, font.atlasWidth, font.atlasHeight,
+				font.weight, font.weightMin, font.weightMax, font.weightDefault });
 			writeArray(stream, font.glyphs);
 			writeArray(stream, font.kerning);
 			writeArray(stream, font.pixels);
@@ -129,6 +134,10 @@ namespace {
 		font->atlasEmSize = header.atlasEmSize;
 		font->atlasWidth = header.atlasWidth;
 		font->atlasHeight = header.atlasHeight;
+		font->weight = header.weight;
+		font->weightMin = header.weightMin;
+		font->weightMax = header.weightMax;
+		font->weightDefault = header.weightDefault;
 		if (header.atlasWidth == 0 || header.atlasHeight == 0 || header.atlasWidth > 16384 || header.atlasHeight > 16384
 			|| !readArray(stream, font->glyphs, 1u << 20) || !readArray(stream, font->kerning, 1u << 24)
 			|| !readArray(stream, font->pixels, 1ull << 30)
@@ -167,7 +176,7 @@ std::vector<uint32_t> FontAtlas::defaultCharset() {
 	return charset;
 }
 
-std::shared_ptr<FontData> FontAtlas::generate(std::span<const uint8_t> fontFile, std::string* error, std::span<const uint32_t> codepoints) {
+std::shared_ptr<FontData> FontAtlas::generate(std::span<const uint8_t> fontFile, std::string* error, std::span<const uint32_t> codepoints, float weight) {
 	CATALYST_PROFILE_FUNCTION();
 	const auto fail = [&](const char* message) -> std::shared_ptr<FontData> {
 		if (error)
@@ -183,6 +192,30 @@ std::shared_ptr<FontData> FontAtlas::generate(std::span<const uint8_t> fontFile,
 	if (!handle) {
 		msdfgen::deinitializeFreetype(freetype);
 		return fail("yazı tipi okunamadı (bozuk ya da desteklenmeyen dosya)");
+	}
+
+	// Değişken yazı tipi: kalınlık ekseni (FreeType'ın verdiği adıyla; çoğunlukla "Weight").
+	float weightUsed = 0.0f, weightMin = 0.0f, weightMax = 0.0f, weightDefault = 0.0f;
+	{
+		std::vector<msdfgen::FontVariationAxis> axes;
+		if (msdfgen::listFontVariationAxes(axes, freetype, handle)) {
+			for (const msdfgen::FontVariationAxis& axis : axes) {
+				std::string name = axis.name ? axis.name : "";
+				std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+				if (name != "weight" && name != "wght")
+					continue;
+				weightMin = static_cast<float>(axis.minValue);
+				weightMax = static_cast<float>(axis.maxValue);
+				weightDefault = static_cast<float>(axis.defaultValue);
+				weightUsed = weightDefault;
+				if (weight > 0.0f) {
+					const double value = std::clamp(static_cast<double>(weight), axis.minValue, axis.maxValue);
+					if (msdfgen::setFontVariationAxis(freetype, handle, axis.name, value))
+						weightUsed = static_cast<float>(value);
+				}
+				break;
+			}
+		}
 	}
 
 	// Harflerin şekilleri em biriminde (fontScale 1: bir em = 1).
@@ -234,6 +267,10 @@ std::shared_ptr<FontData> FontAtlas::generate(std::span<const uint8_t> fontFile,
 	font->atlasEmSize = static_cast<float>(AtlasEmSize);
 	font->atlasWidth = static_cast<uint32_t>(width);
 	font->atlasHeight = static_cast<uint32_t>(height);
+	font->weight = weightUsed;
+	font->weightMin = weightMin;
+	font->weightMax = weightMax;
+	font->weightDefault = weightDefault;
 	// msdfgen'in bitmap'inde ilk satır en alttadır; GPU'ya yukarıdan aşağı.
 	font->pixels.resize(static_cast<size_t>(width) * height * 4);
 	const size_t rowBytes = static_cast<size_t>(width) * 4;
@@ -280,11 +317,13 @@ std::shared_ptr<FontData> FontAtlas::generate(std::span<const uint8_t> fontFile,
 }
 
 std::shared_ptr<FontData> FontAtlas::import(const std::filesystem::path& source, const std::filesystem::path& cacheFile, std::string* error,
-	bool* fromCache) {
+	bool* fromCache, float weight) {
 	CATALYST_PROFILE_FUNCTION();
 	if (fromCache)
 		*fromCache = false;
-	const std::optional<SourceStamp> stamp = stampOf(source);
+	std::optional<SourceStamp> stamp = stampOf(source);
+	if (stamp)
+		stamp->weight = std::max(weight, 0.0f);
 	if (!stamp) {
 		if (error)
 			*error = "dosya bulunamadı";
@@ -305,7 +344,7 @@ std::shared_ptr<FontData> FontAtlas::import(const std::filesystem::path& source,
 	}
 	const std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
 	const auto start = std::chrono::steady_clock::now();
-	std::shared_ptr<FontData> font = generate(bytes, error);
+	std::shared_ptr<FontData> font = generate(bytes, error, {}, weight);
 	if (font)
 		CATALYST_CORE_INFO("Yazı tipi atlası oluşturuldu: {0} ({1} harf, {2}x{3}, {4} ms)", source.filename().string(), font->glyphs.size(),
 			font->atlasWidth, font->atlasHeight, std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count());

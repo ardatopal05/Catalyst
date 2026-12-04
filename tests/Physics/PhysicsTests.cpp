@@ -17,6 +17,19 @@ namespace PhysicsTestTypes {
 		void onFixedUpdate(Timestep) override { ++fixedUpdates; }
 		void onUpdate(Timestep) override { ++updates; }
 	};
+
+	// Script'lerin gördüğü süreyi toplar.
+	class TimeProbe : public Behaviour {
+	public:
+		float updateTime = 0.0f;
+		float fixedTime = 0.0f;
+		int updates = 0;
+		void onFixedUpdate(Timestep ts) override { fixedTime += ts; }
+		void onUpdate(Timestep ts) override {
+			updateTime += ts;
+			++updates;
+		}
+	};
 }
 
 using namespace PhysicsTestTypes;
@@ -92,6 +105,46 @@ TEST_SUITE("Physics") {
 		counter.fixedUpdates = 0;
 		SceneHost::updateRuntime(scene, 1.0f);	// takılma: 60 değil 4 adım
 		CHECK(counter.fixedUpdates == 4);
+	}
+
+	TEST_CASE("zaman ölçeği: 0'da oyun durur (script'lere 0, fizik adımı yok), 0.5'te yarı hız; her oyun 1 ile başlar") {
+		Scene scene;
+		createGround(scene);
+		const Entity box = scene.createEntity("Kutu");
+		box.getTransform().position = Vector3(0.0f, 5.0f, 0.0f);
+		box.addComponent<BoxCollider>();
+		box.addComponent<RigidBody>();
+		TimeProbe& probe = box.addComponent<TimeProbe>();
+		Time::setTimeScale(3.0f);
+		SceneHost::updateRuntime(scene, Frame);	// startRuntime ölçeği 1'e çeker
+		CHECK(Time::getTimeScale() == 1.0f);
+		SceneHost::updateRuntime(scene, Frame);
+
+		Time::setTimeScale(0.0f);
+		probe.updateTime = probe.fixedTime = 0.0f;
+		probe.updates = 0;
+		const float y = box.getTransform().position.y;
+		run(scene, 0.5f);
+		CHECK(probe.updates >= 29);		// onUpdate yine çağrılır (arayüz, menü), süre 0
+		CHECK(probe.updateTime == 0.0f);
+		CHECK(probe.fixedTime == 0.0f);
+		CHECK(box.getTransform().position.y == y);
+		CHECK(Time::getDeltaTime().getSeconds() == 0.0f);
+
+		Time::setTimeScale(0.5f);
+		run(scene, 1.0f);
+		CHECK(probe.updateTime == doctest::Approx(0.5f).epsilon(0.05));
+		CHECK(probe.fixedTime == doctest::Approx(0.5f).epsilon(0.05));
+		CHECK(box.getTransform().position.y < y);
+
+		// Sınırlar: negatif 0, sayı olmayan 1, en çok MaxTimeScale.
+		Time::setTimeScale(-2.0f);
+		CHECK(Time::getTimeScale() == 0.0f);
+		Time::setTimeScale(std::nanf(""));
+		CHECK(Time::getTimeScale() == 1.0f);
+		Time::setTimeScale(1.0e6f);
+		CHECK(Time::getTimeScale() == Time::MaxTimeScale);
+		Time::setTimeScale(1.0f);
 	}
 
 	TEST_CASE("sekme, itme, yerçekimi kapalı") {

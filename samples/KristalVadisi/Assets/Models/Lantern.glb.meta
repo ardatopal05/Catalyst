@@ -1,0 +1,12 @@
+# Catalyst asset dosyası: kaynak dosyayla birlikte taşıyın ve git'e ekleyin.
+formatVersion: 1
+id: "AF71DADE000DCAB6"
+type: Model
+subAssets:
+  - {id: "355CF47173A1868C", type: Mesh, name: LanternPole_Body, index: 0}
+  - {id: "92D3199FD9E73CEC", type: Mesh, name: LanternPole_Chain, index: 1}
+  - {id: "CBF68CF220D3A359", type: Mesh, name: LanternPole_Lantern, index: 2}
+  - {id: "D52824E9981673F3", type: Texture, name: image0, index: 0}
+  - {id: "C21DF4A1D6066B96", type: Texture, name: image2 (linear), index: 5}
+  - {id: "79469C75ACF7234F", type: Texture, name: image3, index: 6}
+  - {id: "2703D1C170B42FF8", type: Material, name: LanternPost_Mat, index: 0}

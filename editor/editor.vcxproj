@@ -81,6 +81,7 @@
     <ClCompile Include="src\EditorLayer.cpp" />
     <ClCompile Include="src\EditorPreferences.cpp" />
     <ClCompile Include="src\EditorSelfTest.cpp" />
+    <ClCompile Include="src\SampleGame.cpp" />
     <ClCompile Include="src\Hub\HubLayer.cpp" />
     <ClCompile Include="src\Inspector\CurveEditor.cpp" />
     <ClCompile Include="src\Inspector\FieldDrawer.cpp" />
@@ -111,6 +112,7 @@
     <ClInclude Include="src\EditorLayer.h" />
     <ClInclude Include="src\EditorPreferences.h" />
     <ClInclude Include="src\EditorSelfTest.h" />
+    <ClInclude Include="src\SampleGame.h" />
     <ClInclude Include="src\Hub\HubLayer.h" />
     <ClInclude Include="src\Inspector\FieldDrawer.h" />
     <ClInclude Include="src\Panels\ConsolePanel.h" />

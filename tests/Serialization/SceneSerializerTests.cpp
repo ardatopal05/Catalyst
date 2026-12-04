@@ -178,6 +178,36 @@ entities:
 		CHECK(saved.find("hiz: 12") != std::string::npos);
 	}
 
+	TEST_CASE("bağlanamayan script tipleri adlarıyla listelenir; oyun kodu beklenirken de veri korunur") {
+		const char* text = R"(formatVersion: 1
+entities:
+  - id: "00000000000000AB"
+    name: "Bir"
+    components:
+      Transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }
+    behaviours:
+      - { type: Kapi, enabled: true, fields: { hiz: 2 } }
+      - { type: Anahtar, enabled: true, fields: {} }
+  - id: "00000000000000AC"
+    name: "Iki"
+    components:
+      Transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }
+    behaviours:
+      - { type: Kapi, enabled: true, fields: { hiz: 3 } }
+)";
+		SceneSerializer::setScriptsPending(true);	// editörün ilk derlemesi sürerken açılan sahne
+		Scene scene;
+		std::string error;
+		const bool loaded = SceneSerializer::deserialize(scene, text, &error);
+		SceneSerializer::setScriptsPending(false);
+		REQUIRE_MESSAGE(loaded, error);
+		CHECK(SceneSerializer::getUnresolvedBehaviourTypes(scene) == std::vector<std::string>{ "Kapi", "Anahtar" });
+		const std::string saved = SceneSerializer::serialize(scene);
+		CHECK(saved.find("hiz: 3") != std::string::npos);
+		CHECK(SceneSerializer::resolveBehaviours(scene) == 0);	// tipler hâlâ yok
+		CHECK(SceneSerializer::getUnresolvedBehaviourTypes(scene).size() == 2);
+	}
+
 	TEST_CASE("dosyadaki geçersiz sayılar okunurken sınırlarına çekilir (negatif ışık menzili)") {
 		const char* text = R"(formatVersion: 1
 entities:

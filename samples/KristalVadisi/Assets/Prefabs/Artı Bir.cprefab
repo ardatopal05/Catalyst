@@ -1,0 +1,65 @@
+# Catalyst prefab'ı
+formatVersion: 1
+entities:
+  - id: F3CE2F35F1B71B76
+    name: Artı Bir
+    tag: ""
+    active: true
+    components:
+      Transform:
+        position: [0, 0, 0]
+        rotation: [0, 0, 0, 1]
+        scale: [1, 1, 1]
+      Canvas:
+        renderMode: WorldSpace
+        scaleMode: ScaleWithScreenSize
+        referenceResolution: [1920, 1080]
+        matchWidthOrHeight: 0.5
+        scaleFactor: 1
+        sortOrder: 0
+        pixelsPerUnit: 100
+      RectTransform:
+        anchorMin: [0.5, 0.5]
+        anchorMax: [0.5, 0.5]
+        pivot: [0.5, 0.5]
+        position: [0, 0]
+        size: [160, 90]
+        rotation: 0
+        scale: [1, 1]
+    behaviours:
+      - type: FloatingText
+        enabled: true
+        fields:
+          lifetime: 1.1
+          riseSpeed: 1.6
+          grow: {wrap: Clamp, keys: [[0, 0.4, 0, 0, Smooth], [0.12, 1.25, 0, 0, Smooth], [0.25, 1, 0, 0, Smooth]]}
+  - id: E31FCF5F52FE6D1C
+    name: Yazı
+    tag: ""
+    active: true
+    parent: F3CE2F35F1B71B76
+    components:
+      Transform:
+        position: [0, 0, 0]
+        rotation: [0, 0, 0, 1]
+        scale: [1, 1, 1]
+      RectTransform:
+        anchorMin: [0, 0]
+        anchorMax: [1, 1]
+        pivot: [0.5, 0.5]
+        position: [0, 0]
+        size: [0, 0]
+        rotation: 0
+        scale: [1, 1]
+      UIText:
+        text: +1
+        font: 48AA74C95513CA28
+        fontSize: 72
+        color: [0.6, 0.96, 1, 1]
+        alignment: Center
+        verticalAlignment: Middle
+        wrap: false
+        lineSpacing: 1
+        outlineWidth: 5
+        outlineColor: [0.03, 0.18, 0.32, 1]
+        raycastTarget: false

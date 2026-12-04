@@ -267,6 +267,9 @@
     <ClInclude Include="src\Platform\FileWatcher.h">
       <Filter>src\Platform</Filter>
     </ClInclude>
+    <ClInclude Include="src\Platform\ComApartment.h">
+      <Filter>src\Platform</Filter>
+    </ClInclude>
     <ClInclude Include="src\Platform\ProcessMemory.h">
       <Filter>src\Platform</Filter>
     </ClInclude>
@@ -556,6 +559,9 @@
       <Filter>src\Math</Filter>
     </ClCompile>
     <ClCompile Include="src\Platform\FileWatcher.cpp">
+      <Filter>src\Platform</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Platform\ComApartment.cpp">
       <Filter>src\Platform</Filter>
     </ClCompile>
     <ClCompile Include="src\Platform\ProcessMemory.cpp">

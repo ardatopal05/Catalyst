@@ -1,0 +1,5 @@
+# Catalyst ses ayarları (Proje Ayarları > Ses)
+formatVersion: 1
+masterVolume: 1
+musicVolume: 0.7
+effectsVolume: 1
