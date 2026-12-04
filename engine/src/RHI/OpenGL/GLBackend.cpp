@@ -112,6 +112,10 @@ namespace {
 		case Format::R8G8B8A8_SRGB:      return { GL_SRGB8_ALPHA8, GL_RGBA, GL_UNSIGNED_BYTE };
 		case Format::B8G8R8A8_UNorm:     return { GL_RGBA8, GL_BGRA, GL_UNSIGNED_BYTE };
 		case Format::B8G8R8A8_SRGB:      return { GL_SRGB8_ALPHA8, GL_BGRA, GL_UNSIGNED_BYTE };
+		case Format::R10G10B10A2_UNorm:  return { GL_RGB10_A2, GL_RGBA, GL_UNSIGNED_INT_2_10_10_10_REV };
+		case Format::R11G11B10_Float:    return { GL_R11F_G11F_B10F, GL_RGB, GL_UNSIGNED_INT_10F_11F_11F_REV };
+		case Format::R16_Float:          return { GL_R16F, GL_RED, GL_HALF_FLOAT };
+		case Format::R16G16_Float:       return { GL_RG16F, GL_RG, GL_HALF_FLOAT };
 		case Format::R16G16B16A16_Float: return { GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT };
 		case Format::R32_Float:          return { GL_R32F, GL_RED, GL_FLOAT };
 		case Format::R32G32_Float:       return { GL_RG32F, GL_RG, GL_FLOAT };
@@ -119,11 +123,64 @@ namespace {
 		case Format::R32G32B32A32_Float: return { GL_RGBA32F, GL_RGBA, GL_FLOAT };
 		case Format::R32_UInt:           return { GL_R32UI, GL_RED_INTEGER, GL_UNSIGNED_INT };
 		case Format::R32_SInt:           return { GL_R32I, GL_RED_INTEGER, GL_INT };
+		case Format::D16_UNorm:          return { GL_DEPTH_COMPONENT16, GL_DEPTH_COMPONENT, GL_UNSIGNED_SHORT };
 		case Format::D32_Float:          return { GL_DEPTH_COMPONENT32F, GL_DEPTH_COMPONENT, GL_FLOAT };
 		case Format::D24_UNorm_S8_UInt:  return { GL_DEPTH24_STENCIL8, GL_DEPTH_STENCIL, GL_UNSIGNED_INT_24_8 };
+		case Format::SwapchainColor:
+		case Format::SwapchainDepth:
 		case Format::Unknown:            break;
 		}
 		return {};
+	}
+
+	GLenum toGL(CompareOp op) {
+		switch (op) {
+		case CompareOp::Never:          return GL_NEVER;
+		case CompareOp::Less:           return GL_LESS;
+		case CompareOp::Equal:          return GL_EQUAL;
+		case CompareOp::LessOrEqual:    return GL_LEQUAL;
+		case CompareOp::Greater:        return GL_GREATER;
+		case CompareOp::NotEqual:       return GL_NOTEQUAL;
+		case CompareOp::GreaterOrEqual: return GL_GEQUAL;
+		case CompareOp::Always:         return GL_ALWAYS;
+		}
+		return GL_LEQUAL;
+	}
+
+	bool linkProgram(GLuint program, const std::string& name) {
+		glLinkProgram(program);
+		GLint linked = 0;
+		glGetProgramiv(program, GL_LINK_STATUS, &linked);
+		if (linked)
+			return true;
+		GLint length = 0;
+		glGetProgramiv(program, GL_INFO_LOG_LENGTH, &length);
+		std::string log(static_cast<size_t>(std::max(length, 1)), '\0');
+		glGetProgramInfoLog(program, length, nullptr, log.data());
+		CATALYST_CORE_ERROR("GL pipeline '{0}' link edilemedi:\n{1}", name, log.c_str());
+		return false;
+	}
+
+	// Shader reflection'ından programın kaynak tablosu.
+	GLProgramResources buildResources(const CompiledShader& compiled) {
+		GLProgramResources resources;
+		resources.samplers = compiled.glslSamplers;
+		for (const ResourceReflection& texture : compiled.reflection.textures)
+			resources.textures.push_back({ GLSLBindings::texture(texture.set, texture.binding), texture.set, texture.binding, texture.dimension });
+		for (const GLSLStorageBinding& binding : compiled.glslStorage) {
+			GLProgramResources::Storage storage{ binding.kind, binding.set, binding.binding, binding.glBinding };
+			if (binding.kind == GLSLStorageBinding::Kind::StorageTexture) {
+				for (const ResourceReflection& texture : compiled.reflection.storageTextures) {
+					if (texture.set == binding.set && texture.binding == binding.binding) {
+						storage.dimension = texture.dimension;
+						storage.format = texture.format;
+						break;
+					}
+				}
+			}
+			resources.storage.push_back(storage);
+		}
+		return resources;
 	}
 
 	GLenum toGL(AddressMode mode) {
@@ -143,9 +200,52 @@ namespace {
 	}
 }
 
-// --- Native nesnelerin yıkıcıları ---
+GLenum Catalyst::RHI::toGLTarget(TextureDimension dimension) {
+	switch (dimension) {
+	case TextureDimension::Texture2D:        return GL_TEXTURE_2D;
+	case TextureDimension::Texture2DArray:   return GL_TEXTURE_2D_ARRAY;
+	case TextureDimension::TextureCube:      return GL_TEXTURE_CUBE_MAP;
+	case TextureDimension::TextureCubeArray: return GL_TEXTURE_CUBE_MAP_ARRAY;
+	case TextureDimension::Texture3D:        return GL_TEXTURE_3D;
+	}
+	return GL_TEXTURE_2D;
+}
+
+// --- Native nesneler ---
+
+GLuint GLTexture::getView(GLenum viewTarget, uint32_t baseMip, uint32_t mipCount, uint32_t baseLayer, uint32_t layerCount) const {
+	if (viewTarget == target && baseMip == 0 && mipCount == mipLevels && baseLayer == 0 && layerCount == layers)
+		return id;
+	for (const CachedView& cached : m_views) {
+		if (cached.target == viewTarget && cached.baseMip == baseMip && cached.mipCount == mipCount && cached.baseLayer == baseLayer
+			&& cached.layerCount == layerCount)
+			return cached.id;
+	}
+	// glTextureView adı hiç bağlanmamış olmalı: glCreateTextures değil glGenTextures.
+	GLuint view = 0;
+	glGenTextures(1, &view);
+	glTextureView(view, viewTarget, id, format.internalFormat, baseMip, mipCount, baseLayer, layerCount);
+	m_views.push_back({ viewTarget, baseMip, mipCount, baseLayer, layerCount, view });
+	return view;
+}
+
+void GLTexture::upload(uint32_t mipLevel, const TextureRegion& region, const void* pixels) const {
+	if (target == GL_TEXTURE_2D) {
+		glTextureSubImage2D(id, static_cast<GLint>(mipLevel), static_cast<GLint>(region.x), static_cast<GLint>(region.y),
+			static_cast<GLsizei>(region.width), static_cast<GLsizei>(region.height), format.format, format.type, pixels);
+		return;
+	}
+	// Dizi, küp (DSA'da 6 katmanlı dizi gibi) ve 3D: z = katman / derinlik dilimi.
+	glTextureSubImage3D(id, static_cast<GLint>(mipLevel), static_cast<GLint>(region.x), static_cast<GLint>(region.y), static_cast<GLint>(region.z),
+		static_cast<GLsizei>(region.width), static_cast<GLsizei>(region.height), static_cast<GLsizei>(region.depth), format.format, format.type, pixels);
+}
 
 GLTexture::~GLTexture() {
+	for (const CachedView& cached : m_views) {
+		if (backend)
+			backend->onTextureDestroyed(cached.id);
+		glDeleteTextures(1, &cached.id);
+	}
 	if (!id)
 		return;
 	if (backend)
@@ -217,6 +317,15 @@ GLBackend::GLBackend(Device& device, Window& window) : m_device(device), m_windo
 	glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
 	glPixelStorei(GL_PACK_ALIGNMENT, 1);
 	glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY, &m_maxAnisotropy);
+	glGetIntegerv(GL_SHADER_STORAGE_BUFFER_OFFSET_ALIGNMENT, &m_storageAlignment);
+	for (GLuint axis = 0; axis < 3; ++axis)
+		glGetIntegeri_v(GL_MAX_COMPUTE_WORK_GROUP_COUNT, axis, &m_maxWorkGroupCount[axis]);
+	GLint imageUnits = 0, storageBindings = 0;
+	glGetIntegerv(GL_MAX_IMAGE_UNITS, &imageUnits);
+	glGetIntegerv(GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS, &storageBindings);
+	if (imageUnits < static_cast<GLint>(MaxStorageResourcesPerSet) || storageBindings < static_cast<GLint>(MaxStructuredBuffersPerSet + MaxStorageResourcesPerSet))
+		CATALYST_CORE_WARN("OpenGL: GPU'nun image birimi ({0}) ya da SSBO bağlama noktası ({1}) sayısı az; bazı compute shader'lar çalışmayabilir.",
+			imageUnits, storageBindings);
 
 	int framebufferWidth = 0, framebufferHeight = 0;
 	glfwGetFramebufferSize(m_window, &framebufferWidth, &framebufferHeight);
@@ -238,6 +347,15 @@ GLBackend::GLBackend(Device& device, Window& window) : m_device(device), m_windo
 	glCreateBuffers(1, &m_overflowUniformBuffer);
 	glNamedBufferStorage(m_overflowUniformBuffer, MaxPushConstantSize, nullptr, GL_DYNAMIC_STORAGE_BIT);
 	setLabel(GL_BUFFER, m_overflowUniformBuffer, "UploadRingOverflow");
+	const std::vector<std::byte> zeros(64 * 1024);
+	glCreateBuffers(1, &m_fallbackStorageBuffer);
+	glNamedBufferStorage(m_fallbackStorageBuffer, static_cast<GLsizeiptr>(zeros.size()), zeros.data(), 0);
+	setLabel(GL_BUFFER, m_fallbackStorageBuffer, "FallbackStorage");
+
+	// GPU zaman ölçümü: yuva başına zaman damgası sorguları (GL 3.3'ten beri çekirdekte).
+	for (FrameTimers& timers : m_timers)
+		glCreateQueries(GL_TIMESTAMP, static_cast<GLsizei>(timers.queries.size()), timers.queries.data());
+	m_info.gpuTimers = true;
 
 	m_commandList = std::make_unique<GLCommandList>(device, *this);
 	m_valid = true;
@@ -260,6 +378,11 @@ GLBackend::~GLBackend() {
 	}
 	if (m_overflowUniformBuffer)
 		glDeleteBuffers(1, &m_overflowUniformBuffer);
+	if (m_fallbackStorageBuffer)
+		glDeleteBuffers(1, &m_fallbackStorageBuffer);
+	for (FrameTimers& timers : m_timers)
+		if (timers.queries[0])
+			glDeleteQueries(static_cast<GLsizei>(timers.queries.size()), timers.queries.data());
 	m_commandList.reset();
 }
 
@@ -294,14 +417,32 @@ std::unique_ptr<NativeTexture> GLBackend::createTexture(const TextureDesc& desc,
 	auto texture = std::make_unique<GLTexture>();
 	texture->backend = this;
 	texture->format = format;
-	glCreateTextures(GL_TEXTURE_2D, 1, &texture->id);
-	glTextureStorage2D(texture->id, static_cast<GLsizei>(desc.mipLevels), format.internalFormat,
-		static_cast<GLsizei>(desc.width), static_cast<GLsizei>(desc.height));
+	texture->target = toGLTarget(desc.dimension);
+	texture->dimension = desc.dimension;
+	texture->mipLevels = desc.mipLevels;
+	texture->layers = desc.arrayLayers;
+	glCreateTextures(texture->target, 1, &texture->id);
+	const auto levels = static_cast<GLsizei>(desc.mipLevels);
+	const auto width = static_cast<GLsizei>(desc.width), height = static_cast<GLsizei>(desc.height);
+	switch (desc.dimension) {
+	case TextureDimension::Texture2D:
+	case TextureDimension::TextureCube:
+		glTextureStorage2D(texture->id, levels, format.internalFormat, width, height);
+		break;
+	case TextureDimension::Texture2DArray:
+	case TextureDimension::TextureCubeArray:
+		glTextureStorage3D(texture->id, levels, format.internalFormat, width, height, static_cast<GLsizei>(desc.arrayLayers));
+		break;
+	case TextureDimension::Texture3D:
+		glTextureStorage3D(texture->id, levels, format.internalFormat, width, height, static_cast<GLsizei>(desc.depth));
+		break;
+	}
 	setLabel(GL_TEXTURE, texture->id, desc.debugName);
 
 	if (!mip0Data.empty()) {
-		glTextureSubImage2D(texture->id, 0, 0, 0, static_cast<GLsizei>(desc.width), static_cast<GLsizei>(desc.height),
-			format.format, format.type, mip0Data.data());
+		TextureRegion region;	// mip 0'ın tamamı: bütün katmanlar / dilimler
+		resolveTextureRegion(desc, 0, region);
+		texture->upload(0, region, mip0Data.data());
 		if (desc.mipLevels > 1)
 			glGenerateTextureMipmap(texture->id);
 	}
@@ -311,8 +452,7 @@ std::unique_ptr<NativeTexture> GLBackend::createTexture(const TextureDesc& desc,
 void GLBackend::updateTexture(NativeTexture& nativeTexture, const TextureDesc& desc, uint32_t mipLevel, const TextureRegion& region,
 	std::span<const std::byte> data) {
 	auto& texture = static_cast<GLTexture&>(nativeTexture);
-	glTextureSubImage2D(texture.id, static_cast<GLint>(mipLevel), static_cast<GLint>(region.x), static_cast<GLint>(region.y),
-		static_cast<GLsizei>(region.width), static_cast<GLsizei>(region.height), texture.format.format, texture.format.type, data.data());
+	texture.upload(mipLevel, region, data.data());
 	if (mipLevel == 0 && desc.mipLevels > 1)
 		glGenerateTextureMipmap(texture.id);
 }
@@ -332,30 +472,43 @@ std::unique_ptr<NativeSampler> GLBackend::createSampler(const SamplerDesc& desc)
 	glSamplerParameterf(id, GL_TEXTURE_LOD_BIAS, desc.mipLodBias);
 	if (desc.maxAnisotropy > 1.0f)
 		glSamplerParameterf(id, GL_TEXTURE_MAX_ANISOTROPY, std::min(desc.maxAnisotropy, m_maxAnisotropy));
+	const GLfloat border[3][4] = { { 0, 0, 0, 0 }, { 0, 0, 0, 1 }, { 1, 1, 1, 1 } };
+	glSamplerParameterfv(id, GL_TEXTURE_BORDER_COLOR, border[static_cast<int>(desc.borderColor)]);
+	// Karşılaştırmalı örnekleme (SamplerComparisonState / SampleCmp -> sampler2DShadow): gölge haritaları.
+	if (desc.compareEnabled) {
+		glSamplerParameteri(id, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
+		glSamplerParameteri(id, GL_TEXTURE_COMPARE_FUNC, static_cast<GLint>(toGL(desc.compareOp)));
+	}
 	setLabel(GL_SAMPLER, id, desc.debugName);
 	return sampler;
 }
 
-GLuint GLBackend::getFramebuffer(std::span<const GLuint> colorTextures, GLuint depthTexture, bool depthHasStencil) {
+GLuint GLBackend::getFramebuffer(std::span<const Attachment> colors, const Attachment& depth, bool depthHasStencil) {
 	for (const FramebufferEntry& entry : m_framebuffers) {
-		if (entry.depth == depthTexture && entry.colorCount == colorTextures.size()
-			&& std::equal(colorTextures.begin(), colorTextures.end(), entry.colors.begin()))
+		if (entry.depth == depth && entry.colorCount == colors.size() && std::equal(colors.begin(), colors.end(), entry.colors.begin()))
 			return entry.fbo;
 	}
 
 	FramebufferEntry entry;
-	entry.colorCount = static_cast<uint32_t>(colorTextures.size());
-	std::copy(colorTextures.begin(), colorTextures.end(), entry.colors.begin());
-	entry.depth = depthTexture;
+	entry.colorCount = static_cast<uint32_t>(colors.size());
+	std::copy(colors.begin(), colors.end(), entry.colors.begin());
+	entry.depth = depth;
 	glCreateFramebuffers(1, &entry.fbo);
 
+	// 2D texture'da mip; dizi ve küpte mip + katman (küp yüzü).
+	const auto attach = [&](GLenum point, const Attachment& attachment) {
+		if (attachment.target == GL_TEXTURE_2D)
+			glNamedFramebufferTexture(entry.fbo, point, attachment.texture, static_cast<GLint>(attachment.mipLevel));
+		else
+			glNamedFramebufferTextureLayer(entry.fbo, point, attachment.texture, static_cast<GLint>(attachment.mipLevel), static_cast<GLint>(attachment.layer));
+	};
 	std::array<GLenum, MaxColorAttachments> drawBuffers{};
 	for (uint32_t i = 0; i < entry.colorCount; ++i) {
-		glNamedFramebufferTexture(entry.fbo, GL_COLOR_ATTACHMENT0 + i, colorTextures[i], 0);
+		attach(GL_COLOR_ATTACHMENT0 + i, colors[i]);
 		drawBuffers[i] = GL_COLOR_ATTACHMENT0 + i;
 	}
-	if (depthTexture)
-		glNamedFramebufferTexture(entry.fbo, depthHasStencil ? GL_DEPTH_STENCIL_ATTACHMENT : GL_DEPTH_ATTACHMENT, depthTexture, 0);
+	if (depth.texture)
+		attach(depthHasStencil ? GL_DEPTH_STENCIL_ATTACHMENT : GL_DEPTH_ATTACHMENT, depth);
 	if (entry.colorCount > 0)
 		glNamedFramebufferDrawBuffers(entry.fbo, static_cast<GLsizei>(entry.colorCount), drawBuffers.data());
 	else
@@ -374,7 +527,9 @@ GLuint GLBackend::getFramebuffer(std::span<const GLuint> colorTextures, GLuint d
 void GLBackend::onTextureDestroyed(GLuint id) {
 	// Bu texture'ı içeren FBO'lar artık geçersiz.
 	std::erase_if(m_framebuffers, [&](const FramebufferEntry& entry) {
-		const bool uses = entry.depth == id || std::find(entry.colors.begin(), entry.colors.begin() + entry.colorCount, id) != entry.colors.begin() + entry.colorCount;
+		bool uses = entry.depth.texture == id;
+		for (uint32_t i = 0; i < entry.colorCount && !uses; ++i)
+			uses = entry.colors[i].texture == id;
 		if (uses)
 			glDeleteFramebuffers(1, &entry.fbo);
 		return uses;
@@ -391,7 +546,7 @@ void GLBackend::onSamplerDestroyed(GLuint id) {
 std::unique_ptr<NativeShader> GLBackend::createShader(const ShaderDesc& desc, const CompiledShader& compiled) {
 	const std::string name = desc.debugName.empty() ? desc.path : desc.debugName;
 	auto shader = std::make_unique<GLShader>();
-	shader->samplers = compiled.glslSamplers;
+	shader->resources = buildResources(compiled);
 	for (const CompiledShaderStage& stage : compiled.stages) {
 		switch (stage.stage) {
 		case ShaderStage::Vertex:
@@ -402,12 +557,16 @@ std::unique_ptr<NativeShader> GLBackend::createShader(const ShaderDesc& desc, co
 			shader->fragment = compileStage(GL_FRAGMENT_SHADER, stage.glsl, name + " (PS)");
 			if (!shader->fragment) return nullptr;
 			break;
+		case ShaderStage::Compute:
+			shader->compute = compileStage(GL_COMPUTE_SHADER, stage.glsl, name + " (CS)");
+			if (!shader->compute) return nullptr;
+			break;
 		default:
 			break;
 		}
 	}
-	if (!shader->vertex || !shader->fragment) {
-		CATALYST_CORE_ERROR("GL shader '{0}': vertex ve fragment aşaması gerekli.", name);
+	if (desc.isCompute() ? !shader->compute : (!shader->vertex || !shader->fragment)) {
+		CATALYST_CORE_ERROR("GL shader '{0}': {1} gerekli.", name, desc.isCompute() ? "compute aşaması" : "vertex ve fragment aşaması");
 		return nullptr;
 	}
 	return shader;
@@ -416,26 +575,21 @@ std::unique_ptr<NativeShader> GLBackend::createShader(const ShaderDesc& desc, co
 std::unique_ptr<NativePipeline> GLBackend::createGraphicsPipeline(const GraphicsPipelineDesc& desc, const NativeShader& nativeShader) {
 	CATALYST_PROFILE_FUNCTION();
 	const auto& shader = static_cast<const GLShader&>(nativeShader);
+	if (!shader.vertex || !shader.fragment) {
+		CATALYST_CORE_ERROR("GL pipeline '{0}': shader'ın vertex ve fragment aşaması yok.", desc.debugName);
+		return nullptr;
+	}
 	auto pipeline = std::make_unique<GLPipeline>();
 
 	// Program
 	pipeline->program = glCreateProgram();
 	glAttachShader(pipeline->program, shader.vertex);
 	glAttachShader(pipeline->program, shader.fragment);
-	glLinkProgram(pipeline->program);
+	const bool linked = linkProgram(pipeline->program, desc.debugName);
 	glDetachShader(pipeline->program, shader.vertex);
 	glDetachShader(pipeline->program, shader.fragment);
-
-	GLint linked = 0;
-	glGetProgramiv(pipeline->program, GL_LINK_STATUS, &linked);
-	if (!linked) {
-		GLint length = 0;
-		glGetProgramiv(pipeline->program, GL_INFO_LOG_LENGTH, &length);
-		std::string log(static_cast<size_t>(std::max(length, 1)), '\0');
-		glGetProgramInfoLog(pipeline->program, length, nullptr, log.data());
-		CATALYST_CORE_ERROR("GL pipeline '{0}' link edilemedi:\n{1}", desc.debugName, log.c_str());
+	if (!linked)
 		return nullptr;
-	}
 	setLabel(GL_PROGRAM, pipeline->program, desc.debugName);
 
 	// Vertex formatı (DSA: format VAO'da, buffer'lar çizimde bağlanır -> Vulkan'daki vertex input state'in karşılığı)
@@ -464,11 +618,30 @@ std::unique_ptr<NativePipeline> GLBackend::createGraphicsPipeline(const Graphics
 		}
 	}
 
-	pipeline->samplers = shader.samplers;
+	pipeline->resources = shader.resources;
 	pipeline->topology = toGL(desc.topology);
 	pipeline->rasterizer = desc.rasterizer;
 	pipeline->depthStencil = desc.depthStencil;
 	pipeline->blend = desc.blend;
+	return pipeline;
+}
+
+std::unique_ptr<NativeComputePipeline> GLBackend::createComputePipeline(const ComputePipelineDesc& desc, const NativeShader& nativeShader) {
+	CATALYST_PROFILE_FUNCTION();
+	const auto& shader = static_cast<const GLShader&>(nativeShader);
+	if (!shader.compute) {
+		CATALYST_CORE_ERROR("GL compute pipeline '{0}': shader'ın compute aşaması yok.", desc.debugName);
+		return nullptr;
+	}
+	auto pipeline = std::make_unique<GLComputePipeline>();
+	pipeline->program = glCreateProgram();
+	glAttachShader(pipeline->program, shader.compute);
+	const bool linked = linkProgram(pipeline->program, desc.debugName);
+	glDetachShader(pipeline->program, shader.compute);
+	if (!linked)
+		return nullptr;
+	setLabel(GL_PROGRAM, pipeline->program, desc.debugName);
+	pipeline->resources = shader.resources;
 	return pipeline;
 }
 
@@ -490,12 +663,44 @@ CommandList& GLBackend::beginFrame(uint32_t frameSlot) {
 		glDeleteSync(fence);
 		fence = nullptr;
 	}
+	resolveTimers(m_timers[frameSlot]);
 
-	m_commandList->beginFrame();
+	m_commandList->resetTimers(true);
+	m_commandList->beginFrame(m_timers[frameSlot].queries.data());
 	return *m_commandList;
 }
 
+void GLBackend::resolveTimers(FrameTimers& timers) {
+	// Yuvanın fence'i beklendi: frame'in zaman damgaları hazır.
+	if (!timers.pending)
+		return;
+	timers.pending = false;
+	const uint32_t count = timers.count;
+	timers.count = 0;
+	if (count == 0) {
+		m_gpuTimings.clear();
+		return;
+	}
+	std::array<GLuint64, MaxGpuTimersPerFrame * 2> values;
+	for (uint32_t i = 0; i < count; ++i)
+		glGetQueryObjectui64v(timers.queries[i], GL_QUERY_RESULT, &values[i]);
+	m_gpuTimings.resize(timers.zones.size());
+	for (size_t i = 0; i < timers.zones.size(); ++i) {
+		const GpuTimerZone& zone = timers.zones[i];
+		GpuTiming& timing = m_gpuTimings[i];
+		timing.name = zone.name;
+		timing.depth = zone.depth;
+		timing.milliseconds = 0.0;
+		if (zone.endQuery != zone.beginQuery && zone.endQuery < count && values[zone.endQuery] >= values[zone.beginQuery])
+			timing.milliseconds = static_cast<double>(values[zone.endQuery] - values[zone.beginQuery]) * 1e-6;	// ns -> ms
+	}
+}
+
 void GLBackend::endFrame() {
+	FrameTimers& timers = m_timers[m_frameSlot];
+	std::swap(timers.zones, m_commandList->getTimerZones());
+	timers.count = m_commandList->getTimerQueryCount();
+	timers.pending = true;
 	m_frameFences[m_frameSlot] = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
 	CATALYST_PROFILE_SCOPE("GL::Present");
 	glfwSwapBuffers(m_window);

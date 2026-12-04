@@ -10,6 +10,7 @@
     <ClCompile Include="ApiSwitchTest.cpp" />
     <ClCompile Include="DemoScene.cpp" />
     <ClCompile Include="RenderTests.cpp" />
+    <ClCompile Include="RhiTests.cpp" />
     <ClCompile Include="SandboxLayer.cpp" />
     <ClCompile Include="scripts\Scripts.cpp">
       <Filter>scripts</Filter>
@@ -17,6 +18,7 @@
     <ClInclude Include="ApiSwitchTest.h" />
     <ClInclude Include="DemoScene.h" />
     <ClInclude Include="RenderTests.h" />
+    <ClInclude Include="RhiTests.h" />
     <ClInclude Include="SandboxLayer.h" />
     <ClInclude Include="scripts\Bobber.h">
       <Filter>scripts</Filter>

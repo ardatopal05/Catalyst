@@ -93,6 +93,8 @@ namespace Catalyst::RHI {
 		// --- Pipeline ---
 		PipelineHandle createGraphicsPipeline(const GraphicsPipelineDesc& desc);
 		void destroyPipeline(PipelineHandle pipeline);
+		ComputePipelineHandle createComputePipeline(const ComputePipelineDesc& desc);
+		void destroyPipeline(ComputePipelineHandle pipeline);
 
 		// --- Resource set ---
 		ResourceSetHandle createResourceSet(const ResourceSetDesc& desc);
@@ -110,6 +112,8 @@ namespace Catalyst::RHI {
 		uint32_t getFrameIndex() const { return static_cast<uint32_t>(m_frameNumber % MaxFramesInFlight); }
 		// Son tamamlanan frame'in çizim istatistikleri (draw call, üçgen sayısı).
 		const CommandListStats& getLastFrameStats() const { return m_lastFrameStats; }
+		// GPU'da tamamlanmış en son frame'in zaman aralıkları (CommandList::beginTimer/endTimer; MaxFramesInFlight frame geriden).
+		const std::vector<GpuTiming>& getGpuTimings() const;
 
 		void setVSync(bool enabled);
 		bool isVSync() const { return m_vsync; }
@@ -127,12 +131,16 @@ namespace Catalyst::RHI {
 		Texture* getTexture(TextureHandle handle) const { return m_textures.resolve(handle); }
 		Sampler* getSampler(SamplerHandle handle) const { return m_samplers.resolve(handle); }
 		GraphicsPipeline* getPipeline(PipelineHandle handle) const { return m_pipelines.resolve(handle); }
+		ComputePipeline* getComputePipeline(ComputePipelineHandle handle) const { return m_computePipelines.resolve(handle); }
 		ResourceSet* getResourceSet(ResourceSetHandle handle) const { return m_resourceSets.resolve(handle); }
 		ShaderCompiler& getShaderCompiler() { return m_shaderCompiler; }
 	private:
 		bool compileShader(Shader& shader);
 		void rebuildPipelinesUsing(ShaderHandle shader);
 		void createPipelineNative(GraphicsPipeline& pipeline);
+		void createPipelineNative(ComputePipeline& pipeline);
+		// Shader'ın kaynak dosyası ya da #include ettiği dosyalardan biri bu listede mi?
+		bool shaderUsesAny(const Shader& shader, const std::vector<std::wstring>& changedKeys) const;
 		void recreateAllNatives();
 		// Yeni backend'in ilk frame'i: kaynaklar yeniden kurulurken pencerede boş bir yükleme ekranı görünsün.
 		void presentLoadingFrame();
@@ -148,6 +156,7 @@ namespace Catalyst::RHI {
 		ResourcePool<Sampler> m_samplers;
 		ResourcePool<Shader> m_shaders;
 		ResourcePool<GraphicsPipeline> m_pipelines;
+		ResourcePool<ComputePipeline> m_computePipelines;
 		ResourcePool<ResourceSet> m_resourceSets;
 
 		struct PendingDestroy {

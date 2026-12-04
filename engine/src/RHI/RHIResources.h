@@ -21,6 +21,7 @@ namespace Catalyst::RHI {
 	struct NativeSampler : NativeObject {};
 	struct NativeShader : NativeObject {};
 	struct NativePipeline : NativeObject {};
+	struct NativeComputePipeline : NativeObject {};
 	struct NativeResourceSet : NativeObject {};
 
 	// Kayıtlar API'den bağımsızdır ve cihaz yeniden oluşturulsa da yaşar; handle'lar bunlara işaret eder.
@@ -47,6 +48,9 @@ namespace Catalyst::RHI {
 		ShaderDesc desc;
 		std::filesystem::path sourcePath;		// çözülmüş gerçek yol (hot reload izler)
 		std::filesystem::file_time_type lastWriteTime{};
+		// Son derlemede #include edilen dosyalar ve o anki değişiklik zamanları: biri değişince shader yeniden derlenir.
+		std::vector<std::filesystem::path> dependencies;
+		std::vector<std::filesystem::file_time_type> dependencyWriteTimes;
 		ShaderReflection reflection;
 		std::string lastError;					// son derleme hatası (debug UI)
 		std::unique_ptr<NativeShader> native;	// derleme başarısızsa nullptr
@@ -56,6 +60,12 @@ namespace Catalyst::RHI {
 		GraphicsPipelineDesc desc;
 		uint32_t pushConstantSize = 0;			// shader reflection'dan
 		std::unique_ptr<NativePipeline> native;	// shader'ı yoksa ya da oluşturulamadıysa nullptr
+	};
+
+	struct ComputePipeline {
+		ComputePipelineDesc desc;
+		uint32_t pushConstantSize = 0;
+		std::unique_ptr<NativeComputePipeline> native;	// shader'ı yoksa ya da oluşturulamadıysa nullptr
 	};
 
 	struct ResourceSet {

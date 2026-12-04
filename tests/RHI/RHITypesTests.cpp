@@ -2,6 +2,9 @@
 #include "RHI/RHITypes.h"
 #include "UI/ImGuiTextures.h"
 
+#include <ostream>
+#include <string_view>
+
 using namespace Catalyst;
 using namespace Catalyst::RHI;
 
@@ -25,6 +28,41 @@ TEST_SUITE("RHITypes") {
 		CHECK_FALSE(hasStencil(Format::D32_Float));
 		CHECK(isSRGBFormat(Format::B8G8R8A8_SRGB));
 		CHECK_FALSE(isSRGBFormat(Format::R8G8B8A8_UNorm));
+
+		// Paketli ve yarım hassasiyetli formatlar
+		CHECK(getFormatSize(Format::R10G10B10A2_UNorm) == 4);
+		CHECK(getFormatSize(Format::R11G11B10_Float) == 4);
+		CHECK(getFormatSize(Format::R16_Float) == 2);
+		CHECK(getFormatSize(Format::R16G16_Float) == 4);
+		CHECK(getFormatSize(Format::D16_UNorm) == 2);
+		CHECK(isDepthFormat(Format::D16_UNorm));
+		CHECK_FALSE(hasStencil(Format::D16_UNorm));
+		CHECK_FALSE(isDepthFormat(Format::R11G11B10_Float));
+	}
+
+	TEST_CASE("format adları") {
+		CHECK(std::string_view(getFormatName(Format::R16G16B16A16_Float)) == "R16G16B16A16_Float");
+		CHECK(std::string_view(getFormatName(Format::R11G11B10_Float)) == "R11G11B10_Float");
+		CHECK(std::string_view(getFormatName(Format::D16_UNorm)) == "D16_UNorm");
+		CHECK(std::string_view(getFormatName(Format::Unknown)) == "Unknown");
+		// Her formatın bir adı var (yeni format eklenip ad unutulursa "?" döner).
+		for (uint32_t i = 0; i <= static_cast<uint32_t>(Format::SwapchainDepth); ++i)
+			CHECK(std::string_view(getFormatName(static_cast<Format>(i))) != "?");
+	}
+
+	TEST_CASE("mip zinciri 3D texture'da derinliği de sayar") {
+		CHECK(calculateMipLevels(16, 16, 64) == 7);
+		CHECK(calculateMipLevels(64, 8, 1) == 7);
+		CHECK(mipSize(64, 3) == 8);
+		CHECK(mipSize(5, 4) == 1);
+	}
+
+	TEST_CASE("dinlenme durumu kullanıma göre") {
+		CHECK(getRestingState({ .usage = TextureUsage::Sampled | TextureUsage::ColorAttachment }) == ResourceState::ShaderRead);
+		CHECK(getRestingState({ .usage = TextureUsage::Sampled | TextureUsage::Storage }) == ResourceState::ShaderRead);
+		CHECK(getRestingState({ .usage = TextureUsage::Storage }) == ResourceState::StorageReadWrite);
+		CHECK(getRestingState({ .format = Format::D32_Float, .usage = TextureUsage::DepthStencilAttachment }) == ResourceState::DepthAttachment);
+		CHECK(getRestingState({ .usage = TextureUsage::ColorAttachment }) == ResourceState::ColorAttachment);
 	}
 
 	TEST_CASE("swapchain format yer tutucuları") {
@@ -65,6 +103,45 @@ TEST_SUITE("RHITypes") {
 		REQUIRE(resolveTextureRegion(thin, 3, last));
 		CHECK(last.width == 1);
 		CHECK(last.height == 1);
+	}
+
+	TEST_CASE("texture bölgesi: dizi katmanları ve 3D dilimler") {
+		// Dizi: z/depth katmanlardır ve mip'le küçülmez.
+		const TextureDesc array{ .width = 32, .height = 32, .mipLevels = 2, .dimension = TextureDimension::Texture2DArray, .arrayLayers = 4 };
+		TextureRegion all;
+		REQUIRE(resolveTextureRegion(array, 1, all));
+		CHECK(all.width == 16);
+		CHECK(all.z == 0);
+		CHECK(all.depth == 4);
+		TextureRegion layer2{ .z = 2, .depth = 1 };
+		REQUIRE(resolveTextureRegion(array, 1, layer2));
+		CHECK(layer2.width == 16);	// genişlik 0: seviyenin tamamı
+		CHECK(layer2.z == 2);
+		CHECK(layer2.depth == 1);
+		TextureRegion pastEnd{ .z = 3, .depth = 2 };
+		CHECK_FALSE(resolveTextureRegion(array, 0, pastEnd));
+
+		// Küp: 6 katman.
+		const TextureDesc cube{ .width = 8, .height = 8, .dimension = TextureDimension::TextureCube, .arrayLayers = 6 };
+		TextureRegion faces;
+		REQUIRE(resolveTextureRegion(cube, 0, faces));
+		CHECK(faces.depth == 6);
+
+		// 3D: dilim sayısı mip'le küçülür.
+		const TextureDesc volume{ .width = 8, .height = 8, .mipLevels = 3, .dimension = TextureDimension::Texture3D, .depth = 16 };
+		TextureRegion mip0, mip2;
+		REQUIRE(resolveTextureRegion(volume, 0, mip0));
+		CHECK(mip0.depth == 16);
+		REQUIRE(resolveTextureRegion(volume, 2, mip2));
+		CHECK(mip2.width == 2);
+		CHECK(mip2.depth == 4);
+		TextureRegion slices{ .z = 3, .depth = 2 };
+		CHECK_FALSE(resolveTextureRegion(volume, 2, slices));	// 3 + 2 > 4
+
+		// 2D texture'da tek katman var.
+		const TextureDesc flat{ .width = 4, .height = 4 };
+		TextureRegion second{ .z = 1, .depth = 1 };
+		CHECK_FALSE(resolveTextureRegion(flat, 0, second));
 	}
 
 	TEST_CASE("bayrak operatörleri") {

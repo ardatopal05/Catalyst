@@ -26,6 +26,13 @@ namespace Catalyst::RHI::Vulkan {
 	VkFormat toVkVertexFormat(ShaderDataType type);
 
 	VkImageAspectFlags aspectMask(Format format);
+	VkImageViewType toVkViewType(TextureDimension dimension);
+
+	// Descriptor set layout'larında ve push constant aralığında her zaman bütün aşamalar: aynı kaynak kümesini kullanan
+	// grafik ve compute shader'ları layout'u paylaşır.
+	constexpr VkShaderStageFlags AllShaderStages = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
+	constexpr VkPipelineStageFlags2 ShaderStages2 =
+		VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
 
 	// Bir görüntü düzeni (layout) için pipeline aşaması ve erişim türü (synchronization2). source: bariyerin ilk
 	// kapsamı mı? Salt okunur düzenlerin ilk kapsamında erişim yoktur (yalnızca yürütme bağımlılığı gerekir).
@@ -34,23 +41,30 @@ namespace Catalyst::RHI::Vulkan {
 		VkAccessFlags2 access = VK_ACCESS_2_NONE;
 	};
 	StageAccess layoutStageAccess(VkImageLayout layout, bool source);
+	// Bir kaynak durumunun (CommandList::barrier) aşaması ve erişimi.
+	StageAccess stateStageAccess(ResourceState state, bool source);
 
-	// Bariyer biriktirici: kaydı tek bir vkCmdPipelineBarrier2 çağrısında gönderir.
+	// Bariyer biriktirici: kaydı tek bir vkCmdPipelineBarrier2 çağrısında gönderir. Doluysa (full) önce flush edilmeli.
 	class BarrierBatch {
 	public:
 		// fromLayout: senkronizasyonun dayandığı düzen. discard: içerik korunmaz (eski düzen UNDEFINED verilir).
 		void image(VkImage image, VkImageAspectFlags aspect, VkImageLayout fromLayout, VkImageLayout toLayout, bool discard = false,
-			uint32_t baseMip = 0, uint32_t mipCount = VK_REMAINING_MIP_LEVELS);
+			uint32_t baseMip = 0, uint32_t mipCount = VK_REMAINING_MIP_LEVELS, uint32_t baseLayer = 0, uint32_t layerCount = VK_REMAINING_ARRAY_LAYERS);
 		void image(const VkImageMemoryBarrier2& barrier) { push(barrier); }
+		void buffer(const VkBufferMemoryBarrier2& barrier);
 		void memory(VkPipelineStageFlags2 srcStage, VkAccessFlags2 srcAccess, VkPipelineStageFlags2 dstStage, VkAccessFlags2 dstAccess);
 		void flush(VkCommandBuffer commandBuffer);
-		bool empty() const { return m_imageCount == 0 && !m_hasMemory; }
+		bool empty() const { return m_imageCount == 0 && m_bufferCount == 0 && !m_hasMemory; }
+		bool full() const { return m_imageCount == ImageCapacity || m_bufferCount == BufferCapacity; }
 	private:
 		void push(const VkImageMemoryBarrier2& barrier);
 
-		static constexpr uint32_t Capacity = MaxColorAttachments + 4;
-		VkImageMemoryBarrier2 m_images[Capacity]{};
+		static constexpr uint32_t ImageCapacity = 32;
+		static constexpr uint32_t BufferCapacity = 16;
+		VkImageMemoryBarrier2 m_images[ImageCapacity];		// yalnızca [0, m_imageCount) geçerli
+		VkBufferMemoryBarrier2 m_buffers[BufferCapacity];
 		uint32_t m_imageCount = 0;
+		uint32_t m_bufferCount = 0;
 		VkMemoryBarrier2 m_memory{};
 		bool m_hasMemory = false;
 	};

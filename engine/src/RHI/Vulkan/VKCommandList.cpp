@@ -35,23 +35,32 @@ namespace {
 		const Buffer* buffer = device.getBuffer(handle);
 		return (buffer && buffer->native) ? static_cast<const VKBuffer*>(buffer->native.get()) : nullptr;
 	}
+
+	constexpr uint32_t AllSets = (1u << MaxResourceSets) - 1;
 }
 
 VKCommandList::VKCommandList(Device& device, VKBackend& backend) : m_device(device), m_backend(backend) {}
 
-void VKCommandList::beginFrame(VkCommandBuffer commandBuffer) {
+void VKCommandList::beginFrame(VkCommandBuffer commandBuffer, VkQueryPool timestampPool) {
 	m_commandBuffer = commandBuffer;
+	m_timestampPool = timestampPool;
 	m_inRendering = false;
 	m_skipPass = false;
 	m_swapchainRendered = false;
 	// Yeni komut tamponunda hiçbir şey bağlı değil: CPU'da tutulan bağlamalar ilk çizimde yeniden kaydedilir.
 	m_boundPipeline = VK_NULL_HANDLE;
 	m_boundLayout = VK_NULL_HANDLE;
+	m_boundComputePipeline = VK_NULL_HANDLE;
+	m_boundComputeLayout = VK_NULL_HANDLE;
 	m_dirtyVertexBuffers = (1u << MaxVertexBuffers) - 1;
 	m_indexBufferDirty = true;
-	m_dirtySets = (1u << MaxResourceSets) - 1;
+	m_dirtySets = AllSets;
+	m_dirtyComputeSets = AllSets;
 	m_pushConstantsDirty = m_pushConstantExtent > 0;
+	m_computePushConstantsDirty = m_pushConstantExtent > 0;
 	m_pipeline = nullptr;
+	m_computePipeline = nullptr;
+	m_appliedDepthWrite = -1;
 }
 
 void VKCommandList::endFrame() {
@@ -95,7 +104,8 @@ void VKCommandList::beginRendering(const RenderingInfo& info) {
 	m_inRendering = true;
 	m_skipPass = true;
 	m_colorTargetCount = 0;
-	m_depthTarget = nullptr;
+	m_depthTarget = {};
+	m_manualStates = info.manualStates;
 	++m_stats.renderPasses;
 
 	if (info.colorAttachments.size() > MaxColorAttachments) {
@@ -115,6 +125,11 @@ void VKCommandList::beginRendering(const RenderingInfo& info) {
 		CATALYST_CORE_ERROR("beginRendering: swapchain'e tek color attachment ile çizilir.");
 		return;
 	}
+	if (info.hasDepth && info.depthAttachment.readOnly && info.depthAttachment.loadOp != LoadOp::Load) {
+		CATALYST_CORE_ERROR("beginRendering: salt okunur derinlik (readOnly) yüklenmeli (LoadOp::Load).");
+		return;
+	}
+	m_depthReadOnly = info.hasDepth && info.depthAttachment.readOnly;
 
 	std::array<VkRenderingAttachmentInfo, MaxColorAttachments> colors{};
 	VkRenderingAttachmentInfo depth{ VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO };
@@ -137,17 +152,20 @@ void VKCommandList::beginRendering(const RenderingInfo& info) {
 		else
 			color.clearValue.color = { { clear.r, clear.g, clear.b, clear.a } };
 	};
-	const auto setupDepth = [&](const VKTexture& texture) {
-		depth.imageView = texture.attachmentView;
-		depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-		depth.loadOp = toVk(info.depthAttachment.loadOp);
-		depth.storeOp = toVk(info.depthAttachment.storeOp);
-		depth.clearValue.depthStencil = { info.depthAttachment.clearDepth, 0 };
+	const auto setupDepth = [&](const VKTexture& texture, uint32_t mipLevel, uint32_t layer) {
+		const DepthAttachment& attachment = info.depthAttachment;
+		// Salt okunur derinlik: test edilir, yazılmaz; aynı pass'te örneklenebilir (depth texture'ların örnekleme düzeni de bu).
+		const VkImageLayout layout = attachment.readOnly ? VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+		depth.imageView = texture.getAttachmentView(mipLevel, layer);
+		depth.imageLayout = layout;
+		depth.loadOp = toVk(attachment.loadOp);
+		depth.storeOp = attachment.readOnly ? VK_ATTACHMENT_STORE_OP_NONE : toVk(attachment.storeOp);
+		depth.clearValue.depthStencil = { attachment.clearDepth, 0 };
 		depthHasStencil = hasStencil(texture.rhiFormat);
 		// Dinlenme düzeninden attachment düzenine (içerik yüklenmeyecekse atılır).
-		barriers.image(texture.image, texture.aspect, texture.restingLayout, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
-			info.depthAttachment.loadOp != LoadOp::Load, 0, 1);
-		m_depthTarget = &texture;
+		if (!info.manualStates)
+			barriers.image(texture.image, texture.aspect, texture.restingLayout, layout, attachment.loadOp != LoadOp::Load, mipLevel, 1, layer, 1);
+		m_depthTarget = { &texture, mipLevel, layer, layout };
 	};
 
 	if (m_toSwapchain) {
@@ -157,6 +175,12 @@ void VKCommandList::beginRendering(const RenderingInfo& info) {
 		const VkExtent2D extent = m_backend.getSwapchainExtent();
 		width = extent.width;
 		height = extent.height;
+		if (info.hasDepth) {
+			const VKTexture* swapchainDepth = m_backend.getSwapchainDepth();
+			if (!swapchainDepth)
+				return;
+			setupDepth(*swapchainDepth, 0, 0);
+		}
 		VkImageLayout& layout = m_backend.swapchainImageLayout();
 		if (!info.colorAttachments.empty()) {
 			const ColorAttachment& attachment = info.colorAttachments[0];
@@ -177,15 +201,10 @@ void VKCommandList::beginRendering(const RenderingInfo& info) {
 			setupColor(0, m_backend.getSwapchainImageView(), attachment);
 			m_swapchainRendered = true;
 		}
-		if (info.hasDepth) {
-			const VKTexture* swapchainDepth = m_backend.getSwapchainDepth();
-			if (!swapchainDepth)
-				return;
-			setupDepth(*swapchainDepth);
-		}
 	}
 	else {
-		const auto resolveTarget = [&](TextureHandle handle, TextureUsage usage, const char* usageName) -> const VKTexture* {
+		const auto resolveTarget = [&](TextureHandle handle, TextureUsage usage, const char* usageName, uint32_t mipLevel,
+			uint32_t layer) -> const VKTexture* {
 			const VKTexture* texture = nativeTexture(m_device, handle);
 			const TextureDesc* desc = m_device.getTextureDesc(handle);
 			if (!texture || !desc)
@@ -194,36 +213,43 @@ void VKCommandList::beginRendering(const RenderingInfo& info) {
 				CATALYST_CORE_ERROR("beginRendering: '{0}' {1} kullanımıyla oluşturulmamış.", desc->debugName, usageName);
 				return nullptr;
 			}
-			if (width == 0) {
-				width = desc->width;
-				height = desc->height;
+			if (mipLevel >= desc->mipLevels || layer >= desc->arrayLayers || desc->dimension == TextureDimension::Texture3D) {
+				CATALYST_CORE_ERROR("beginRendering: '{0}' hedefinde mip {1} / katman {2} yok.", desc->debugName, mipLevel, layer);
+				return nullptr;
 			}
-			else if (desc->width != width || desc->height != height) {
+			const uint32_t targetWidth = mipSize(desc->width, mipLevel), targetHeight = mipSize(desc->height, mipLevel);
+			if (width == 0) {
+				width = targetWidth;
+				height = targetHeight;
+			}
+			else if (targetWidth != width || targetHeight != height) {
 				CATALYST_CORE_ERROR("beginRendering: hedeflerin boyutları farklı ('{0}' {1}x{2}, beklenen {3}x{4}).",
-					desc->debugName, desc->width, desc->height, width, height);
+					desc->debugName, targetWidth, targetHeight, width, height);
 				return nullptr;
 			}
 			return texture;
 		};
 		for (uint32_t i = 0; i < info.colorAttachments.size(); ++i) {
 			const ColorAttachment& attachment = info.colorAttachments[i];
-			const VKTexture* texture = resolveTarget(attachment.texture, TextureUsage::ColorAttachment, "ColorAttachment");
+			const VKTexture* texture = resolveTarget(attachment.texture, TextureUsage::ColorAttachment, "ColorAttachment", attachment.mipLevel,
+				attachment.arrayLayer);
 			if (!texture)
 				return;
-			barriers.image(texture->image, texture->aspect, texture->restingLayout, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-				attachment.loadOp != LoadOp::Load, 0, 1);
-			setupColor(i, texture->attachmentView, attachment, texture->rhiFormat);
-			m_colorTargets[i] = texture;
+			if (!info.manualStates)
+				barriers.image(texture->image, texture->aspect, texture->restingLayout, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+					attachment.loadOp != LoadOp::Load, attachment.mipLevel, 1, attachment.arrayLayer, 1);
+			setupColor(i, texture->getAttachmentView(attachment.mipLevel, attachment.arrayLayer), attachment, texture->rhiFormat);
+			m_colorTargets[i] = { texture, attachment.mipLevel, attachment.arrayLayer, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL };
+		}
+		if (depthIsTexture) {
+			const DepthAttachment& attachment = info.depthAttachment;
+			const VKTexture* texture = resolveTarget(attachment.texture, TextureUsage::DepthStencilAttachment, "DepthStencilAttachment",
+				attachment.mipLevel, attachment.arrayLayer);
+			if (!texture)
+				return;
+			setupDepth(*texture, attachment.mipLevel, attachment.arrayLayer);
 		}
 		m_colorTargetCount = static_cast<uint32_t>(info.colorAttachments.size());
-		if (depthIsTexture) {
-			const VKTexture* texture = resolveTarget(info.depthAttachment.texture, TextureUsage::DepthStencilAttachment, "DepthStencilAttachment");
-			if (!texture) {
-				m_colorTargetCount = 0;
-				return;
-			}
-			setupDepth(*texture);
-		}
 	}
 
 	barriers.flush(m_commandBuffer);
@@ -236,7 +262,7 @@ void VKCommandList::beginRendering(const RenderingInfo& info) {
 	// Stencil depth ile aynı görüntüde; RHI'de henüz stencil durumu yok, yalnızca temizlenir.
 	VkRenderingAttachmentInfo stencil = depth;
 	stencil.loadOp = depth.loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-	stencil.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+	stencil.storeOp = info.depthAttachment.readOnly ? VK_ATTACHMENT_STORE_OP_NONE : VK_ATTACHMENT_STORE_OP_DONT_CARE;
 	if (info.hasDepth) {
 		rendering.pDepthAttachment = &depth;
 		if (depthHasStencil)
@@ -256,21 +282,26 @@ void VKCommandList::endRendering() {
 		return;
 	if (!m_skipPass) {
 		vkCmdEndRendering(m_commandBuffer);
-		// Texture hedefleri dinlenme düzenine döner (örneklenebilenler SHADER_READ_ONLY): sonraki pass'ler okuyabilir.
-		Vulkan::BarrierBatch barriers;
-		for (uint32_t i = 0; i < m_colorTargetCount; ++i) {
-			const VKTexture& texture = *m_colorTargets[i];
-			if (texture.restingLayout != VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL)
-				barriers.image(texture.image, texture.aspect, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, texture.restingLayout, false, 0, 1);
+		// Texture hedefleri dinlenme düzenine döner (örneklenebilenler okunabilir düzene): sonraki pass'ler okuyabilir.
+		// manualStates: hedefler attachment durumunda kalır, geçişleri çağıran (render graph) yapar.
+		if (!m_manualStates) {
+			Vulkan::BarrierBatch barriers;
+			const auto restore = [&](const AttachmentTarget& target) {
+				if (target.texture && target.texture->restingLayout != target.layout)
+					barriers.image(target.texture->image, target.texture->aspect, target.layout, target.texture->restingLayout, false,
+						target.mipLevel, 1, target.layer, 1);
+			};
+			for (uint32_t i = 0; i < m_colorTargetCount; ++i)
+				restore(m_colorTargets[i]);
+			restore(m_depthTarget);
+			barriers.flush(m_commandBuffer);
 		}
-		if (m_depthTarget && m_depthTarget->restingLayout != VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL)
-			barriers.image(m_depthTarget->image, m_depthTarget->aspect, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, m_depthTarget->restingLayout, false, 0, 1);
-		barriers.flush(m_commandBuffer);
 	}
 	m_inRendering = false;
 	m_skipPass = false;
+	m_depthReadOnly = false;
 	m_colorTargetCount = 0;
-	m_depthTarget = nullptr;
+	m_depthTarget = {};
 }
 
 // --- Bağlamalar ---
@@ -290,11 +321,33 @@ void VKCommandList::setPipeline(PipelineHandle handle) {
 		vkCmdBindPipeline(m_commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, native->pipeline);
 		m_boundPipeline = native->pipeline;
 	}
-	if (native->layout != m_boundLayout) {
+	if (native->resources.layout != m_boundLayout) {
 		// Farklı layout: set'ler bu layout'a göre yeniden bağlanır, push constant'lar yeniden gönderilir.
-		m_boundLayout = native->layout;
-		m_dirtySets = (1u << MaxResourceSets) - 1;
+		m_boundLayout = native->resources.layout;
+		m_dirtySets = AllSets;
 		m_pushConstantsDirty = true;
+	}
+}
+
+void VKCommandList::setComputePipeline(ComputePipelineHandle handle) {
+	const ComputePipeline* pipeline = m_device.getComputePipeline(handle);
+	const VKComputePipeline* native = (pipeline && pipeline->native) ? static_cast<const VKComputePipeline*>(pipeline->native.get()) : nullptr;
+	if (native == m_computePipeline && (!native || native->pipeline == m_boundComputePipeline))
+		return;
+	m_computePipeline = native;
+	if (!native)
+		return;	// dispatch'ler atlanacak (shader henüz derlenemedi)
+
+	m_computePushConstantSize = pipeline->pushConstantSize;
+	++m_stats.pipelineChanges;
+	if (native->pipeline != m_boundComputePipeline) {
+		vkCmdBindPipeline(m_commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, native->pipeline);
+		m_boundComputePipeline = native->pipeline;
+	}
+	if (native->resources.layout != m_boundComputeLayout) {
+		m_boundComputeLayout = native->resources.layout;
+		m_dirtyComputeSets = AllSets;
+		m_computePushConstantsDirty = true;
 	}
 }
 
@@ -332,6 +385,7 @@ void VKCommandList::bindResourceSet(uint32_t set, ResourceSetHandle handle) {
 		return;
 	m_boundSets[set] = handle;
 	m_dirtySets |= 1u << set;
+	m_dirtyComputeSets |= 1u << set;
 }
 
 void VKCommandList::pushConstantData(const void* data, uint32_t size, uint32_t offset) {
@@ -342,6 +396,7 @@ void VKCommandList::pushConstantData(const void* data, uint32_t size, uint32_t o
 	std::memcpy(m_pushConstants.data() + offset, data, size);
 	m_pushConstantExtent = std::max(m_pushConstantExtent, offset + size);
 	m_pushConstantsDirty = true;
+	m_computePushConstantsDirty = true;
 }
 
 void VKCommandList::setViewport(const Viewport& viewport) {
@@ -362,6 +417,31 @@ void VKCommandList::setScissor(const Rect& scissor) {
 }
 
 // --- Çizim ---
+
+bool VKCommandList::bindDescriptorSets(VkPipelineBindPoint bindPoint, const VKPipelineLayout& resources, uint32_t& dirtySets) {
+	// Pipeline'ın kullandığı set'ler: ResourceSet'in bu layout için descriptor set'i (bağlanmamışsa boş kaynaklı yedek).
+	uint32_t sets = resources.usedSets & dirtySets;
+	while (sets) {
+		const uint32_t set = static_cast<uint32_t>(std::countr_zero(sets));
+		sets &= sets - 1;
+		const VKSetLayout& layout = *resources.setLayouts[set];
+		const ResourceSet* resourceSet = m_device.getResourceSet(m_boundSets[set]);
+		const VkDescriptorSet descriptorSet = (resourceSet && resourceSet->native)
+			? m_backend.getDescriptorSet(static_cast<const VKResourceSet&>(*resourceSet->native), layout)
+			: m_backend.getFallbackDescriptorSet(layout);
+		if (!descriptorSet)
+			return false;
+		vkCmdBindDescriptorSets(m_commandBuffer, bindPoint, resources.layout, set, 1, &descriptorSet, 0, nullptr);
+		dirtySets &= ~(1u << set);
+	}
+	return true;
+}
+
+void VKCommandList::flushPushConstants(VkPipelineLayout layout, uint32_t pipelineSize) {
+	const uint32_t size = std::min((std::max(m_pushConstantExtent, pipelineSize) + 3u) & ~3u, MaxPushConstantSize);
+	if (size > 0)
+		vkCmdPushConstants(m_commandBuffer, layout, Vulkan::AllShaderStages, 0, size, m_pushConstants.data());
+}
 
 bool VKCommandList::prepareDraw(bool indexed) {
 	if (!m_pipeline || m_skipPass || !m_inRendering) {
@@ -390,30 +470,18 @@ bool VKCommandList::prepareDraw(bool indexed) {
 		vkCmdBindIndexBuffer(m_commandBuffer, buffer->buffer, m_indexOffset, m_indexType == IndexType::U16 ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32);
 		m_indexBufferDirty = false;
 	}
-
-	// Pipeline'ın kullandığı set'ler: ResourceSet'in bu layout için descriptor set'i (yoksa boş kaynaklı yedek).
-	uint32_t sets = m_pipeline->usedSets & m_dirtySets;
-	while (sets) {
-		const uint32_t set = static_cast<uint32_t>(std::countr_zero(sets));
-		sets &= sets - 1;
-		const VKSetLayout& layout = *m_pipeline->setLayouts[set];
-		VkDescriptorSet descriptorSet = VK_NULL_HANDLE;
-		if (const ResourceSet* resourceSet = m_device.getResourceSet(m_boundSets[set]); resourceSet && resourceSet->native)
-			descriptorSet = m_backend.getDescriptorSet(static_cast<const VKResourceSet&>(*resourceSet->native), layout);
-		if (!descriptorSet)
-			descriptorSet = m_backend.getFallbackDescriptorSet(layout);
-		if (!descriptorSet) {
-			++m_stats.skippedDraws;
-			return false;
-		}
-		vkCmdBindDescriptorSets(m_commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipeline->layout, set, 1, &descriptorSet, 0, nullptr);
-		m_dirtySets &= ~(1u << set);
+	const int8_t depthWrite = (m_pipeline->depthWrite && !m_depthReadOnly) ? 1 : 0;
+	if (depthWrite != m_appliedDepthWrite) {
+		vkCmdSetDepthWriteEnable(m_commandBuffer, depthWrite ? VK_TRUE : VK_FALSE);
+		m_appliedDepthWrite = depthWrite;
 	}
 
+	if (!bindDescriptorSets(VK_PIPELINE_BIND_POINT_GRAPHICS, m_pipeline->resources, m_dirtySets)) {
+		++m_stats.skippedDraws;
+		return false;
+	}
 	if (m_pushConstantsDirty) {
-		const uint32_t size = std::min((std::max(m_pushConstantExtent, m_pipelinePushConstantSize) + 3u) & ~3u, MaxPushConstantSize);
-		if (size > 0)
-			vkCmdPushConstants(m_commandBuffer, m_pipeline->layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, size, m_pushConstants.data());
+		flushPushConstants(m_pipeline->resources.layout, m_pipelinePushConstantSize);
 		m_pushConstantsDirty = false;
 	}
 	return true;
@@ -442,6 +510,169 @@ void VKCommandList::drawIndexed(uint32_t indexCount, uint32_t instanceCount, uin
 	countPrimitives(indexCount, instanceCount);
 }
 
+void VKCommandList::recordDrawIndirect(bool indexed, BufferHandle arguments, uint64_t offset, uint32_t drawCount, uint32_t stride) {
+	const char* command = indexed ? "drawIndexedIndirect" : "drawIndirect";
+	uint64_t bytes = 0;
+	if (drawCount == 0)
+		return;
+	if (!Validation::drawIndirectLayout(command, indexed, drawCount, stride, bytes)) {
+		++m_stats.skippedDraws;
+		return;
+	}
+	const Buffer* buffer = Validation::indirectArguments(m_device, command, arguments, offset, bytes);
+	if (!buffer || (indexed && !Validation::indirectIndexOffset(command, m_indexOffset))) {
+		++m_stats.skippedDraws;
+		return;
+	}
+	if (!prepareDraw(indexed))
+		return;
+	const VkBuffer vkBuffer = static_cast<const VKBuffer&>(*buffer->native).buffer;
+	// multiDrawIndirect yoksa her çizim ayrı komut.
+	const uint32_t batch = m_backend.hasMultiDrawIndirect() ? drawCount : 1;
+	for (uint32_t first = 0; first < drawCount; first += batch) {
+		const uint64_t at = offset + static_cast<uint64_t>(first) * stride;
+		if (indexed)
+			vkCmdDrawIndexedIndirect(m_commandBuffer, vkBuffer, at, batch, stride);
+		else
+			vkCmdDrawIndirect(m_commandBuffer, vkBuffer, at, batch, stride);
+	}
+	m_stats.drawCalls += drawCount;
+}
+
+void VKCommandList::drawIndirect(BufferHandle arguments, uint64_t offset, uint32_t drawCount, uint32_t stride) {
+	recordDrawIndirect(false, arguments, offset, drawCount, stride);
+}
+
+void VKCommandList::drawIndexedIndirect(BufferHandle arguments, uint64_t offset, uint32_t drawCount, uint32_t stride) {
+	recordDrawIndirect(true, arguments, offset, drawCount, stride);
+}
+
+// --- Compute ---
+
+bool VKCommandList::prepareDispatch(const char* command) {
+	if (!checkOutsideRendering(command))
+		return false;
+	if (!m_computePipeline) {
+		++m_stats.skippedDraws;
+		return false;
+	}
+	if (!bindDescriptorSets(VK_PIPELINE_BIND_POINT_COMPUTE, m_computePipeline->resources, m_dirtyComputeSets)) {
+		++m_stats.skippedDraws;
+		return false;
+	}
+	if (m_computePushConstantsDirty) {
+		flushPushConstants(m_computePipeline->resources.layout, m_computePushConstantSize);
+		m_computePushConstantsDirty = false;
+	}
+	return true;
+}
+
+void VKCommandList::dispatch(uint32_t groupsX, uint32_t groupsY, uint32_t groupsZ) {
+	if (groupsX == 0 || groupsY == 0 || groupsZ == 0)
+		return;
+	const VkPhysicalDeviceLimits& limits = m_backend.getLimits();
+	if (groupsX > limits.maxComputeWorkGroupCount[0] || groupsY > limits.maxComputeWorkGroupCount[1] || groupsZ > limits.maxComputeWorkGroupCount[2]) {
+		CATALYST_CORE_ERROR("dispatch: {0}x{1}x{2} grup, en fazla {3}x{4}x{5}.", groupsX, groupsY, groupsZ, limits.maxComputeWorkGroupCount[0],
+			limits.maxComputeWorkGroupCount[1], limits.maxComputeWorkGroupCount[2]);
+		return;
+	}
+	if (!prepareDispatch("dispatch"))
+		return;
+	vkCmdDispatch(m_commandBuffer, groupsX, groupsY, groupsZ);
+	++m_stats.dispatches;
+}
+
+void VKCommandList::dispatchIndirect(BufferHandle arguments, uint64_t offset) {
+	const Buffer* buffer = Validation::indirectArguments(m_device, "dispatchIndirect", arguments, offset, sizeof(DispatchIndirectArguments));
+	if (!buffer || !prepareDispatch("dispatchIndirect"))
+		return;
+	vkCmdDispatchIndirect(m_commandBuffer, static_cast<const VKBuffer&>(*buffer->native).buffer, offset);
+	++m_stats.dispatches;
+}
+
+// --- Kaynak durumları ---
+
+void VKCommandList::barrier(std::span<const TextureBarrier> textures, std::span<const BufferBarrier> buffers) {
+	if (!checkOutsideRendering("barrier"))
+		return;
+	Vulkan::BarrierBatch batch;
+	for (const TextureBarrier& request : textures) {
+		const VKTexture* texture = nativeTexture(m_device, request.texture);
+		const TextureDesc* desc = m_device.getTextureDesc(request.texture);
+		if (!texture || !desc) {
+			CATALYST_CORE_WARN("barrier: geçersiz TextureHandle.");
+			continue;
+		}
+		const VkImageLayout oldLayout = texture->layoutFor(request.before);
+		const VkImageLayout newLayout = texture->layoutFor(request.after);
+		const bool depth = isDepthFormat(desc->format);
+		const bool invalidAfter = request.after == ResourceState::Undefined || newLayout == VK_IMAGE_LAYOUT_UNDEFINED;
+		const bool wrongKind = (depth && (request.before == ResourceState::ColorAttachment || request.after == ResourceState::ColorAttachment))
+			|| (!depth && (request.before == ResourceState::DepthAttachment || request.after == ResourceState::DepthAttachment
+				|| request.before == ResourceState::DepthRead || request.after == ResourceState::DepthRead));
+		const bool notBefore = request.before != ResourceState::Undefined && oldLayout == VK_IMAGE_LAYOUT_UNDEFINED;
+		if (invalidAfter || wrongKind || notBefore) {
+			CATALYST_CORE_ERROR("barrier: '{0}' için geçersiz durum geçişi ({1} -> {2}).", desc->debugName, static_cast<int>(request.before),
+				static_cast<int>(request.after));
+			continue;
+		}
+		const TextureSubresource& subresource = request.subresource;
+		if (subresource.baseMip >= desc->mipLevels || subresource.baseLayer >= desc->arrayLayers) {
+			CATALYST_CORE_ERROR("barrier: '{0}' içinde mip {1} / katman {2} yok.", desc->debugName, subresource.baseMip, subresource.baseLayer);
+			continue;
+		}
+		const Vulkan::StageAccess source = Vulkan::stateStageAccess(request.before, true);
+		const Vulkan::StageAccess destination = Vulkan::stateStageAccess(request.after, false);
+		VkImageMemoryBarrier2 barrier{ VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2 };
+		barrier.srcStageMask = source.stage;
+		barrier.srcAccessMask = source.access;
+		barrier.dstStageMask = destination.stage;
+		barrier.dstAccessMask = destination.access;
+		barrier.oldLayout = oldLayout;
+		barrier.newLayout = newLayout;
+		barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+		barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+		barrier.image = texture->image;
+		barrier.subresourceRange = { texture->aspect, subresource.baseMip, subresource.mipCount ? subresource.mipCount : VK_REMAINING_MIP_LEVELS,
+			subresource.baseLayer, subresource.layerCount ? subresource.layerCount : VK_REMAINING_ARRAY_LAYERS };
+		if (batch.full())
+			batch.flush(m_commandBuffer);
+		batch.image(barrier);
+		++m_stats.barriers;
+	}
+	for (const BufferBarrier& request : buffers) {
+		const VKBuffer* buffer = nativeBuffer(m_device, request.buffer);
+		if (!buffer) {
+			CATALYST_CORE_WARN("barrier: geçersiz BufferHandle.");
+			continue;
+		}
+		const auto textureOnly = [](ResourceState state) {
+			return state == ResourceState::ColorAttachment || state == ResourceState::DepthAttachment || state == ResourceState::DepthRead;
+		};
+		if (request.after == ResourceState::Undefined || textureOnly(request.before) || textureOnly(request.after)) {
+			CATALYST_CORE_ERROR("barrier: buffer için geçersiz durum geçişi ({0} -> {1}).", static_cast<int>(request.before), static_cast<int>(request.after));
+			continue;
+		}
+		const Vulkan::StageAccess source = Vulkan::stateStageAccess(request.before, true);
+		const Vulkan::StageAccess destination = Vulkan::stateStageAccess(request.after, false);
+		VkBufferMemoryBarrier2 barrier{ VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2 };
+		barrier.srcStageMask = source.stage;
+		barrier.srcAccessMask = source.access;
+		barrier.dstStageMask = destination.stage;
+		barrier.dstAccessMask = destination.access;
+		barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+		barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+		barrier.buffer = buffer->buffer;
+		barrier.offset = 0;
+		barrier.size = VK_WHOLE_SIZE;
+		if (batch.full())
+			batch.flush(m_commandBuffer);
+		batch.buffer(barrier);
+		++m_stats.barriers;
+	}
+	batch.flush(m_commandBuffer);
+}
+
 // --- Kopyalar ---
 
 bool VKCommandList::checkOutsideRendering(const char* command) const {
@@ -450,6 +681,23 @@ bool VKCommandList::checkOutsideRendering(const char* command) const {
 		return false;
 	}
 	return true;
+}
+
+void VKCommandList::fillBuffer(BufferHandle handle, uint64_t offset, uint64_t size, uint32_t value) {
+	if (!checkOutsideRendering("fillBuffer"))
+		return;
+	const Buffer* buffer = Validation::fillBuffer(m_device, handle, offset, size);
+	if (!buffer)
+		return;
+	// Kopyalar gibi kendi bariyerleri: önceki kullanımlar bitsin, yazılan değerler sonraki her komutta görünsün.
+	Vulkan::BarrierBatch barriers;
+	barriers.memory(VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_WRITE_BIT, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+	barriers.flush(m_commandBuffer);
+	vkCmdFillBuffer(m_commandBuffer, static_cast<const VKBuffer&>(*buffer->native).buffer, offset, size ? size : VK_WHOLE_SIZE, value);
+	barriers.memory(VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+		VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT);
+	barriers.flush(m_commandBuffer);
+	++m_stats.copies;
 }
 
 void VKCommandList::copyBuffer(BufferHandle source, uint64_t sourceOffset, BufferHandle destination, uint64_t destinationOffset, uint64_t size) {
@@ -469,6 +717,19 @@ void VKCommandList::copyBuffer(BufferHandle source, uint64_t sourceOffset, Buffe
 	++m_stats.copies;
 }
 
+namespace {
+	// Bölge -> Vulkan kopya bölgesi: dizilerde z/depth katmanlar, 3D texture'da derinlik dilimleri.
+	VkBufferImageCopy imageCopyRegion(const VKTexture& texture, uint32_t mipLevel, const TextureRegion& region, uint64_t bufferOffset) {
+		const bool volume = texture.dimension == TextureDimension::Texture3D;
+		VkBufferImageCopy vkRegion{};
+		vkRegion.bufferOffset = bufferOffset;
+		vkRegion.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, mipLevel, volume ? 0u : region.z, volume ? 1u : region.depth };
+		vkRegion.imageOffset = { static_cast<int32_t>(region.x), static_cast<int32_t>(region.y), volume ? static_cast<int32_t>(region.z) : 0 };
+		vkRegion.imageExtent = { region.width, region.height, volume ? region.depth : 1u };
+		return vkRegion;
+	}
+}
+
 void VKCommandList::copyTextureToBuffer(TextureHandle source, uint32_t mipLevel, const TextureRegion& region, BufferHandle destination,
 	uint64_t destinationOffset) {
 	Validation::TextureBufferCopy copy;
@@ -483,11 +744,7 @@ void VKCommandList::copyTextureToBuffer(TextureHandle source, uint32_t mipLevel,
 	barriers.memory(VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_WRITE_BIT, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
 	barriers.flush(m_commandBuffer);
 
-	VkBufferImageCopy vkRegion{};
-	vkRegion.bufferOffset = destinationOffset;
-	vkRegion.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, mipLevel, 0, 1 };
-	vkRegion.imageOffset = { static_cast<int32_t>(copy.region.x), static_cast<int32_t>(copy.region.y), 0 };
-	vkRegion.imageExtent = { copy.region.width, copy.region.height, 1 };
+	const VkBufferImageCopy vkRegion = imageCopyRegion(texture, mipLevel, copy.region, destinationOffset);
 	vkCmdCopyImageToBuffer(m_commandBuffer, texture.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, buffer.buffer, 1, &vkRegion);
 
 	barriers.image(texture.image, texture.aspect, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, texture.restingLayout, false, mipLevel, 1);
@@ -512,11 +769,7 @@ void VKCommandList::copyBufferToTexture(BufferHandle source, uint64_t sourceOffs
 	barriers.memory(VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_WRITE_BIT, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
 	barriers.flush(m_commandBuffer);
 
-	VkBufferImageCopy vkRegion{};
-	vkRegion.bufferOffset = sourceOffset;
-	vkRegion.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, mipLevel, 0, 1 };
-	vkRegion.imageOffset = { static_cast<int32_t>(copy.region.x), static_cast<int32_t>(copy.region.y), 0 };
-	vkRegion.imageExtent = { copy.region.width, copy.region.height, 1 };
+	const VkBufferImageCopy vkRegion = imageCopyRegion(texture, mipLevel, copy.region, sourceOffset);
 	vkCmdCopyBufferToImage(m_commandBuffer, buffer.buffer, texture.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &vkRegion);
 
 	barriers.image(texture.image, texture.aspect, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, texture.restingLayout, false, mipLevel, 1);
@@ -524,7 +777,7 @@ void VKCommandList::copyBufferToTexture(BufferHandle source, uint64_t sourceOffs
 	++m_stats.copies;
 }
 
-// --- Etiketler ---
+// --- Etiketler ve zaman ölçümü ---
 
 void VKCommandList::beginLabel(const char* name) {
 	if (!m_backend.hasDebugUtils())
@@ -537,4 +790,10 @@ void VKCommandList::beginLabel(const char* name) {
 void VKCommandList::endLabel() {
 	if (m_backend.hasDebugUtils())
 		vkCmdEndDebugUtilsLabelEXT(m_commandBuffer);
+}
+
+void VKCommandList::writeTimestamp(uint32_t query) {
+	// Önceki bütün komutlar bitince yazılır: aralık = arada kaydedilen işin GPU'daki süresi.
+	if (m_timestampPool)
+		vkCmdWriteTimestamp2(m_commandBuffer, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, m_timestampPool, query);
 }

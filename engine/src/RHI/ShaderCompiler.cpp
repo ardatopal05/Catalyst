@@ -11,6 +11,7 @@
 
 #include <spirv_cross/spirv_glsl.hpp>
 
+#include <algorithm>
 #include <cstring>
 #include <format>
 #include <fstream>
@@ -23,7 +24,7 @@ using Microsoft::WRL::ComPtr;
 
 namespace {
 	// Derleyici ya da ayarlar değişince önbellek geçersiz olsun diye anahtara katılır.
-	constexpr std::string_view CacheVersionTag = "dxc-1.9.2609|spirv-cross-vulkan-sdk-1.4.363.0|catalyst-2";
+	constexpr std::string_view CacheVersionTag = "dxc-1.9.2609|spirv-cross-vulkan-sdk-1.4.363.0|catalyst-3";
 
 	uint64_t fnv1a(std::string_view data, uint64_t hash = 14695981039346656037ull) {
 		for (unsigned char c : data) {
@@ -82,6 +83,7 @@ namespace {
 		switch (stage) {
 		case ShaderStage::Vertex:   return "vs_6_0";
 		case ShaderStage::Fragment: return "ps_6_0";
+		case ShaderStage::Compute:  return "cs_6_0";
 		default:                    return "";
 		}
 	}
@@ -137,6 +139,103 @@ namespace {
 		}
 		reflection.uniformBuffers.push_back(std::move(ubo));
 	}
+
+	TextureDimension dimensionOf(const spirv_cross::SPIRType& type) {
+		switch (type.image.dim) {
+		case spv::DimCube: return type.image.arrayed ? TextureDimension::TextureCubeArray : TextureDimension::TextureCube;
+		case spv::Dim3D:   return TextureDimension::Texture3D;
+		default:           return type.image.arrayed ? TextureDimension::Texture2DArray : TextureDimension::Texture2D;
+		}
+	}
+
+	Format formatOf(spv::ImageFormat format) {
+		switch (format) {
+		case spv::ImageFormatRgba32f:      return Format::R32G32B32A32_Float;
+		case spv::ImageFormatRgba16f:      return Format::R16G16B16A16_Float;
+		case spv::ImageFormatR32f:         return Format::R32_Float;
+		case spv::ImageFormatRg32f:        return Format::R32G32_Float;
+		case spv::ImageFormatRg16f:        return Format::R16G16_Float;
+		case spv::ImageFormatR16f:         return Format::R16_Float;
+		case spv::ImageFormatR11fG11fB10f: return Format::R11G11B10_Float;
+		case spv::ImageFormatRgb10A2:      return Format::R10G10B10A2_UNorm;
+		case spv::ImageFormatRgba8:        return Format::R8G8B8A8_UNorm;
+		case spv::ImageFormatRg8:          return Format::R8G8_UNorm;
+		case spv::ImageFormatR8:           return Format::R8_UNorm;
+		case spv::ImageFormatR32ui:        return Format::R32_UInt;
+		case spv::ImageFormatR32i:         return Format::R32_SInt;
+		default:                           return Format::Unknown;
+		}
+	}
+
+	// #include edilen dosyaları kaydeden DXC include handler'ı: asıl işi DXC'nin varsayılan handler'ı yapar (-I
+	// klasörlerinde arama, dosyayı okuma). Yığında yaşar; COM sayacı kullanılmaz.
+	class RecordingIncludeHandler final : public IDxcIncludeHandler {
+	public:
+		explicit RecordingIncludeHandler(IDxcIncludeHandler* inner) : m_inner(inner) {}
+
+		HRESULT STDMETHODCALLTYPE LoadSource(LPCWSTR filename, IDxcBlob** includeSource) override {
+			const HRESULT result = m_inner->LoadSource(filename, includeSource);
+			if (SUCCEEDED(result) && filename) {
+				std::error_code ec;
+				std::filesystem::path path = std::filesystem::absolute(std::filesystem::path(filename), ec).lexically_normal();
+				if (std::find(files.begin(), files.end(), path) == files.end())
+					files.push_back(std::move(path));
+			}
+			return result;
+		}
+		HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void** object) override {
+			if (id == __uuidof(IDxcIncludeHandler) || id == __uuidof(IUnknown)) {
+				*object = static_cast<IDxcIncludeHandler*>(this);
+				return S_OK;
+			}
+			*object = nullptr;
+			return E_NOINTERFACE;
+		}
+		ULONG STDMETHODCALLTYPE AddRef() override { return 1; }
+		ULONG STDMETHODCALLTYPE Release() override { return 1; }
+
+		std::vector<std::filesystem::path> files;
+	private:
+		IDxcIncludeHandler* m_inner;
+	};
+
+	// Önbellek kaydının bağımlılıkları: her satır "<özet>\t<yol>" (yol UTF-8).
+	std::filesystem::path dependencyFile(const std::filesystem::path& cacheFile) {
+		std::filesystem::path path = cacheFile;
+		path.replace_extension(".deps");
+		return path;
+	}
+
+	void writeDependencies(const std::filesystem::path& cacheFile, const std::vector<std::filesystem::path>& files) {
+		std::ofstream out(dependencyFile(cacheFile), std::ios::binary | std::ios::trunc);
+		for (const std::filesystem::path& file : files) {
+			const std::optional<std::string> text = readTextFile(file);
+			const std::u8string utf8 = file.u8string();
+			out << std::format("{:016x}\t", text ? fnv1a(*text) : 0ull) << std::string(utf8.begin(), utf8.end()) << '\n';
+		}
+	}
+
+	// Kayıttaki bütün bağımlılıklar aynı içerikte mi? Değilse (ya da dosya yoksa) nullopt: önbellek kullanılmaz.
+	std::optional<std::vector<std::filesystem::path>> readDependencies(const std::filesystem::path& cacheFile) {
+		std::ifstream in(dependencyFile(cacheFile), std::ios::binary);
+		if (!in)
+			return std::nullopt;
+		std::vector<std::filesystem::path> files;
+		std::string line;
+		while (std::getline(in, line)) {
+			if (!line.empty() && line.back() == '\r')
+				line.pop_back();
+			const size_t tab = line.find('\t');
+			if (tab == std::string::npos)
+				continue;
+			const std::filesystem::path path(std::u8string(line.begin() + static_cast<std::ptrdiff_t>(tab) + 1, line.end()));
+			const std::optional<std::string> text = readTextFile(path);
+			if (!text || std::format("{:016x}", fnv1a(*text)) != line.substr(0, tab))
+				return std::nullopt;
+			files.push_back(path);
+		}
+		return files;
+	}
 }
 
 struct ShaderCompiler::Impl {
@@ -173,9 +272,10 @@ struct ShaderCompiler::Impl {
 
 	bool isAvailable() const { return compiler != nullptr; }
 
-	// HLSL -> SPIR-V. Başarısızsa errors doldurulur.
+	// HLSL -> SPIR-V. Başarısızsa errors doldurulur; include edilen dosyalar includes'a eklenir.
 	std::optional<std::vector<uint32_t>> compileToSpirv(const std::string& source, const std::filesystem::path& sourcePath,
-		const std::string& entryPoint, ShaderStage stage, ShaderTarget target, std::string& errors) {
+		const std::string& entryPoint, ShaderStage stage, ShaderTarget target, const std::vector<std::string>& defines,
+		const std::vector<std::filesystem::path>& includeDirectories, std::string& errors, std::vector<std::filesystem::path>& includes) {
 		CATALYST_PROFILE_SCOPE("DXC::Compile");
 		const std::wstring path = sourcePath.wstring();
 		const std::wstring entry = widen(entryPoint);
@@ -183,6 +283,7 @@ struct ShaderCompiler::Impl {
 		const std::wstring includeDir = sourcePath.parent_path().wstring();
 		const std::wstring textureShift = std::to_wstring(SpirvBindingShift::Texture);
 		const std::wstring samplerShift = std::to_wstring(SpirvBindingShift::Sampler);
+		const std::wstring storageShift = std::to_wstring(SpirvBindingShift::Storage);
 
 		std::vector<LPCWSTR> arguments = {
 			path.c_str(),
@@ -192,18 +293,37 @@ struct ShaderCompiler::Impl {
 			L"-spirv",
 			targetEnvironment(target),
 			L"-fvk-use-dx-layout",		// cbuffer düzeni D3D12 ile aynı: C++ struct'ları her backend'de aynı
-			// b/t/s register'ları SPIR-V'de aynı set içinde çakışmasın (bkz. SpirvBindingShift)
+			// b/t/s/u register'ları SPIR-V'de aynı set içinde çakışmasın (bkz. SpirvBindingShift)
 			L"-fvk-t-shift", textureShift.c_str(), L"all",
 			L"-fvk-s-shift", samplerShift.c_str(), L"all",
+			L"-fvk-u-shift", storageShift.c_str(), L"all",
 			L"-I", includeDir.c_str(),
 #ifdef CATALYST_DEBUG
 			L"-Od",
 #endif
 		};
+		std::vector<std::wstring> extra;
+		extra.reserve(includeDirectories.size() + defines.size());
+		for (const std::filesystem::path& directory : includeDirectories)
+			extra.push_back(directory.wstring());
+		for (size_t i = 0; i < includeDirectories.size(); ++i) {
+			arguments.push_back(L"-I");
+			arguments.push_back(extra[i].c_str());
+		}
+		for (const std::string& define : defines)
+			extra.push_back(widen(define));
+		for (size_t i = includeDirectories.size(); i < extra.size(); ++i) {
+			arguments.push_back(L"-D");
+			arguments.push_back(extra[i].c_str());
+		}
 
+		RecordingIncludeHandler recorder(includeHandler.Get());
 		const DxcBuffer buffer{ source.data(), source.size(), DXC_CP_UTF8 };
 		ComPtr<IDxcResult> result;
-		HRESULT hr = compiler->Compile(&buffer, arguments.data(), static_cast<UINT32>(arguments.size()), includeHandler.Get(), IID_PPV_ARGS(&result));
+		HRESULT hr = compiler->Compile(&buffer, arguments.data(), static_cast<UINT32>(arguments.size()), &recorder, IID_PPV_ARGS(&result));
+		for (std::filesystem::path& file : recorder.files)
+			if (std::find(includes.begin(), includes.end(), file) == includes.end())
+				includes.push_back(std::move(file));
 
 		HRESULT status = E_FAIL;
 		if (SUCCEEDED(hr))
@@ -241,6 +361,11 @@ bool ShaderCompiler::isAvailable() const {
 	return m_impl->isAvailable();
 }
 
+void ShaderCompiler::addIncludeDirectory(const std::filesystem::path& directory) {
+	if (std::find(m_includeDirectories.begin(), m_includeDirectories.end(), directory) == m_includeDirectories.end())
+		m_includeDirectories.push_back(directory);
+}
+
 ShaderCompileResult ShaderCompiler::compile(const std::filesystem::path& sourcePath, const ShaderDesc& desc, ShaderTarget target) {
 	CATALYST_PROFILE_FUNCTION();
 	ShaderCompileResult result;
@@ -260,9 +385,30 @@ ShaderCompileResult ShaderCompiler::compile(const std::filesystem::path& sourceP
 		return result;
 	}
 
-	const std::pair<ShaderStage, const std::string*> stages[] = {
-		{ ShaderStage::Vertex, &desc.vertexEntry },
-		{ ShaderStage::Fragment, &desc.fragmentEntry },
+	std::vector<std::pair<ShaderStage, const std::string*>> stages;
+	if (desc.isCompute()) {
+		stages.push_back({ ShaderStage::Compute, &desc.computeEntry });
+	}
+	else {
+		stages.push_back({ ShaderStage::Vertex, &desc.vertexEntry });
+		stages.push_back({ ShaderStage::Fragment, &desc.fragmentEntry });
+	}
+
+	// OpenGL: okunup yazılan kaynakların bağlama noktası register'dan gelir (set'ten bağımsız); bir shader'da iki set
+	// aynı noktaya düşmesin.
+	const auto addStorageBinding = [&](GLSLStorageBinding binding, const std::string& name) {
+		for (const GLSLStorageBinding& existing : result.shader.glslStorage) {
+			const bool sameNamespace = (existing.kind == GLSLStorageBinding::Kind::StorageTexture) == (binding.kind == GLSLStorageBinding::Kind::StorageTexture);
+			if (!sameNamespace || existing.glBinding != binding.glBinding)
+				continue;
+			if (existing.kind == binding.kind && existing.set == binding.set && existing.binding == binding.binding)
+				return true;
+			result.errors += std::format("'{}': OpenGL'de aynı shader'da register numarası (space{} ve space{}) çakışıyor; farklı bir register kullanın.\n",
+				name, existing.set, binding.set);
+			return false;
+		}
+		result.shader.glslStorage.push_back(binding);
+		return true;
 	};
 
 	for (const auto& [stage, entryPoint] : stages) {
@@ -276,6 +422,8 @@ ShaderCompileResult ShaderCompiler::compile(const std::filesystem::path& sourceP
 			uint64_t key = fnv1a(*source);
 			key = fnv1a(*entryPoint, key);
 			key = fnv1a(stageProfile(stage), key);
+			for (const std::string& define : desc.defines)
+				key = fnv1a(define + ";", key);
 #ifdef CATALYST_DEBUG
 			key = fnv1a("debug", key);
 #endif
@@ -285,17 +433,31 @@ ShaderCompileResult ShaderCompiler::compile(const std::filesystem::path& sourceP
 		}
 
 		std::optional<std::vector<uint32_t>> spirv;
-		if (!cacheFile.empty())
-			spirv = readSpirvFile(cacheFile);
+		if (!cacheFile.empty()) {
+			if (std::optional<std::vector<std::filesystem::path>> dependencies = readDependencies(cacheFile)) {
+				spirv = readSpirvFile(cacheFile);
+				if (spirv)
+					for (std::filesystem::path& file : *dependencies)
+						if (std::find(result.dependencies.begin(), result.dependencies.end(), file) == result.dependencies.end())
+							result.dependencies.push_back(std::move(file));
+			}
+		}
 		if (spirv) {
 			++result.stagesFromCache;
 		}
 		else {
-			spirv = m_impl->compileToSpirv(*source, sourcePath, *entryPoint, stage, target, result.errors);
+			std::vector<std::filesystem::path> includes;
+			spirv = m_impl->compileToSpirv(*source, sourcePath, *entryPoint, stage, target, desc.defines, m_includeDirectories, result.errors, includes);
+			// Kopyalanır (taşınmaz): aşağıda önbellek kaydının bağımlılıkları olarak da yazılır.
+			for (const std::filesystem::path& file : includes)
+				if (std::find(result.dependencies.begin(), result.dependencies.end(), file) == result.dependencies.end())
+					result.dependencies.push_back(file);
 			if (!spirv)
 				return result;
-			if (!cacheFile.empty())
+			if (!cacheFile.empty()) {
 				writeSpirvFile(cacheFile, *spirv);
+				writeDependencies(cacheFile, includes);
+			}
 		}
 
 		// 2) Reflection ve (GL için) SPIR-V -> GLSL
@@ -352,13 +514,57 @@ ShaderCompileResult ShaderCompiler::compile(const std::filesystem::path& sourceP
 				uint32_t set = 0, binding = 0;
 				if (!resolveRegister(image, SpirvBindingShift::Texture, MaxTexturesPerSet, 't', set, binding))
 					return result;
-				mergeResource(result.shader.reflection.textures, { hlslName(image), set, binding, stage });
+				ResourceReflection reflected{ hlslName(image), set, binding, stage };
+				reflected.dimension = dimensionOf(glsl.get_type(image.type_id));
+				mergeResource(result.shader.reflection.textures, std::move(reflected));
 			}
 			for (const auto& sampler : resources.separate_samplers) {
 				uint32_t set = 0, binding = 0;
 				if (!resolveRegister(sampler, SpirvBindingShift::Sampler, MaxSamplersPerSet, 's', set, binding))
 					return result;
 				mergeResource(result.shader.reflection.samplers, { hlslName(sampler), set, binding, stage });
+			}
+
+			// RWTexture (uN): formatı shader'da yazılı olmalı (OpenGL'de zorunlu, Vulkan'da formatsız erişim isteğe bağlı bir özellik).
+			for (const auto& image : resources.storage_images) {
+				uint32_t set = 0, binding = 0;
+				if (!resolveRegister(image, SpirvBindingShift::Storage, MaxStorageResourcesPerSet, 'u', set, binding))
+					return result;
+				const spirv_cross::SPIRType& type = glsl.get_type(image.type_id);
+				ResourceReflection reflected{ hlslName(image), set, binding, stage };
+				reflected.dimension = dimensionOf(type);
+				reflected.format = formatOf(type.image.format);
+				if (reflected.format == Format::Unknown) {
+					result.errors += std::format("'{}': RWTexture'ın formatı yazılmalı, ör. [[vk::image_format(\"rgba16f\")]] RWTexture2D<float4> {};\n",
+						reflected.name, reflected.name);
+					return result;
+				}
+				if (target == ShaderTarget::GLSL) {
+					if (!addStorageBinding({ GLSLStorageBinding::Kind::StorageTexture, set, binding, binding }, reflected.name))
+						return result;
+					glsl.unset_decoration(image.id, spv::DecorationDescriptorSet);
+					glsl.set_decoration(image.id, spv::DecorationBinding, binding);
+				}
+				mergeResource(result.shader.reflection.storageTextures, std::move(reflected));
+			}
+
+			// StructuredBuffer (tN) ve RWStructuredBuffer (uN): SPIR-V'de ikisi de storage buffer; register tipi kaydırmadan anlaşılır.
+			for (const auto& buffer : resources.storage_buffers) {
+				const uint32_t spirvBinding = glsl.get_decoration(buffer.id, spv::DecorationBinding);
+				const bool writable = spirvBinding >= SpirvBindingShift::Storage;
+				uint32_t set = 0, binding = 0;
+				if (writable ? !resolveRegister(buffer, SpirvBindingShift::Storage, MaxStorageResourcesPerSet, 'u', set, binding)
+					: !resolveRegister(buffer, SpirvBindingShift::Texture, MaxStructuredBuffersPerSet, 't', set, binding))
+					return result;
+				const std::string name = hlslName(buffer);
+				if (target == ShaderTarget::GLSL) {
+					const uint32_t glBinding = writable ? MaxStructuredBuffersPerSet + binding : binding;
+					if (!addStorageBinding({ writable ? GLSLStorageBinding::Kind::StorageBuffer : GLSLStorageBinding::Kind::StructuredBuffer, set, binding, glBinding }, name))
+						return result;
+					glsl.unset_decoration(buffer.id, spv::DecorationDescriptorSet);
+					glsl.set_decoration(buffer.id, spv::DecorationBinding, glBinding);
+				}
+				mergeResource(writable ? result.shader.reflection.storageBuffers : result.shader.reflection.structuredBuffers, { name, set, binding, stage });
 			}
 
 			for (const auto& pushConstants : resources.push_constant_buffers) {
@@ -384,6 +590,10 @@ ShaderCompileResult ShaderCompiler::compile(const std::filesystem::path& sourceP
 				}
 				std::sort(result.shader.reflection.vertexInputs.begin(), result.shader.reflection.vertexInputs.end(),
 					[](const auto& a, const auto& b) { return a.location < b.location; });
+			}
+			if (stage == ShaderStage::Compute) {
+				for (uint32_t axis = 0; axis < 3; ++axis)
+					result.shader.reflection.threadGroupSize[axis] = glsl.get_execution_mode_argument(spv::ExecutionModeLocalSize, axis);
 			}
 
 			if (target == ShaderTarget::GLSL) {
@@ -425,8 +635,9 @@ ShaderCompileResult ShaderCompiler::compile(const std::filesystem::path& sourceP
 		catch (const std::exception& e) {
 			result.errors += std::format("SPIRV-Cross hatası ({}, {}): {}\n", PathText::toUtf8(sourcePath.filename()), *entryPoint, e.what());
 			if (std::string_view(e.what()).find("cannot be expressed") != std::string_view::npos)
-				result.errors += "  Açıklama: bir cbuffer üyesi OpenGL'in (std140) hizalamasına uymuyor. float2 üyeler 8, float3/float4 üyeler 16 baytın "
-					"katında başlamalı: üyelerin sırasını değiştirin (ör. float3'ü bir float4'ün hemen ardına, tek float'ları sona koyun).\n";
+				result.errors += "  Açıklama: bir cbuffer, push constant ya da StructuredBuffer üyesi OpenGL'in (std140/std430) hizalamasına uymuyor. float2 üyeler 8, "
+					"float3/float4 üyeler 16 baytın katında başlamalı: üyelerin sırasını değiştirin (ör. float3'ü bir float4'ün hemen ardına, tek "
+					"float'ları sona koyun).\n";
 			return result;
 		}
 

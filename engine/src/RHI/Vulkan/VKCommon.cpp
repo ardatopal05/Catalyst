@@ -46,6 +46,11 @@ VkFormat Vulkan::toVkFormat(Format format) {
 	case Format::R8G8B8A8_SRGB:      return VK_FORMAT_R8G8B8A8_SRGB;
 	case Format::B8G8R8A8_UNorm:     return VK_FORMAT_B8G8R8A8_UNORM;
 	case Format::B8G8R8A8_SRGB:      return VK_FORMAT_B8G8R8A8_SRGB;
+	// Paketli formatlarda bileşen sırası: Vulkan en anlamlı bitten yazar, R en düşük bitlerde (DXGI/GL ile aynı bellek).
+	case Format::R10G10B10A2_UNorm:  return VK_FORMAT_A2B10G10R10_UNORM_PACK32;
+	case Format::R11G11B10_Float:    return VK_FORMAT_B10G11R11_UFLOAT_PACK32;
+	case Format::R16_Float:          return VK_FORMAT_R16_SFLOAT;
+	case Format::R16G16_Float:       return VK_FORMAT_R16G16_SFLOAT;
 	case Format::R16G16B16A16_Float: return VK_FORMAT_R16G16B16A16_SFLOAT;
 	case Format::R32_Float:          return VK_FORMAT_R32_SFLOAT;
 	case Format::R32G32_Float:       return VK_FORMAT_R32G32_SFLOAT;
@@ -53,6 +58,7 @@ VkFormat Vulkan::toVkFormat(Format format) {
 	case Format::R32G32B32A32_Float: return VK_FORMAT_R32G32B32A32_SFLOAT;
 	case Format::R32_UInt:           return VK_FORMAT_R32_UINT;
 	case Format::R32_SInt:           return VK_FORMAT_R32_SINT;
+	case Format::D16_UNorm:          return VK_FORMAT_D16_UNORM;
 	case Format::D32_Float:          return VK_FORMAT_D32_SFLOAT;
 	case Format::D24_UNorm_S8_UInt:  return VK_FORMAT_D24_UNORM_S8_UINT;
 	case Format::SwapchainColor:
@@ -68,6 +74,7 @@ Format Vulkan::fromVkFormat(VkFormat format) {
 	case VK_FORMAT_R8G8B8A8_SRGB:  return Format::R8G8B8A8_SRGB;
 	case VK_FORMAT_B8G8R8A8_UNORM: return Format::B8G8R8A8_UNorm;
 	case VK_FORMAT_B8G8R8A8_SRGB:  return Format::B8G8R8A8_SRGB;
+	case VK_FORMAT_A2B10G10R10_UNORM_PACK32: return Format::R10G10B10A2_UNorm;
 	case VK_FORMAT_D32_SFLOAT:     return Format::D32_Float;
 	case VK_FORMAT_D24_UNORM_S8_UINT: return Format::D24_UNorm_S8_UInt;
 	default:                       return Format::Unknown;
@@ -100,13 +107,65 @@ VkImageAspectFlags Vulkan::aspectMask(Format format) {
 	return hasStencil(format) ? (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT) : VK_IMAGE_ASPECT_DEPTH_BIT;
 }
 
+VkImageViewType Vulkan::toVkViewType(TextureDimension dimension) {
+	switch (dimension) {
+	case TextureDimension::Texture2D:        return VK_IMAGE_VIEW_TYPE_2D;
+	case TextureDimension::Texture2DArray:   return VK_IMAGE_VIEW_TYPE_2D_ARRAY;
+	case TextureDimension::TextureCube:      return VK_IMAGE_VIEW_TYPE_CUBE;
+	case TextureDimension::TextureCubeArray: return VK_IMAGE_VIEW_TYPE_CUBE_ARRAY;
+	case TextureDimension::Texture3D:        return VK_IMAGE_VIEW_TYPE_3D;
+	}
+	return VK_IMAGE_VIEW_TYPE_2D;
+}
+
+Vulkan::StageAccess Vulkan::stateStageAccess(ResourceState state, bool source) {
+	constexpr VkPipelineStageFlags2 depthTests = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
+	switch (state) {
+	case ResourceState::Undefined:
+		// İçerik atılır ama önceki kullanımlar (hangisi olduğu bilinmiyor) bitmiş olmalı: yalnızca yürütme bağımlılığı.
+		return { VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_NONE };
+	case ResourceState::ShaderRead:
+		return { ShaderStages2, source ? VK_ACCESS_2_NONE
+			: (VK_ACCESS_2_SHADER_SAMPLED_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_UNIFORM_READ_BIT) };
+	case ResourceState::StorageReadWrite:
+		return { ShaderStages2, source ? VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT
+			: (VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT) };
+	case ResourceState::ColorAttachment:
+		return { VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+			source ? VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT : (VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT) };
+	case ResourceState::DepthAttachment:
+		return { depthTests, source ? VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT
+			: (VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT) };
+	case ResourceState::DepthRead:
+		return { depthTests | ShaderStages2, source ? VK_ACCESS_2_NONE
+			: (VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT) };
+	case ResourceState::CopySource:
+		return { VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, source ? VK_ACCESS_2_NONE : VK_ACCESS_2_TRANSFER_READ_BIT };
+	case ResourceState::CopyDest:
+		return { VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT };
+	case ResourceState::IndirectArgument:
+		return { VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT, source ? VK_ACCESS_2_NONE : VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT };
+	case ResourceState::VertexIndex:
+		return { VK_PIPELINE_STAGE_2_VERTEX_INPUT_BIT, source ? VK_ACCESS_2_NONE
+			: (VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_2_INDEX_READ_BIT) };
+	}
+	return { VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT };
+}
+
 Vulkan::StageAccess Vulkan::layoutStageAccess(VkImageLayout layout, bool source) {
 	switch (layout) {
 	case VK_IMAGE_LAYOUT_UNDEFINED:
 		return { VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE };
 	case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL:
-		return { VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
-			source ? VK_ACCESS_2_NONE : VK_ACCESS_2_SHADER_SAMPLED_READ_BIT };
+		return { ShaderStages2, source ? VK_ACCESS_2_NONE : VK_ACCESS_2_SHADER_SAMPLED_READ_BIT };
+	case VK_IMAGE_LAYOUT_GENERAL:
+		// Storage texture'lar okunurken de GENERAL'da kalır (bkz. VKTexture::layoutFor).
+		return { ShaderStages2, source ? VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT
+			: (VK_ACCESS_2_SHADER_SAMPLED_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT) };
+	case VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL:
+		// Depth texture'ların örnekleme ve salt okunur attachment düzeni.
+		return { VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT | ShaderStages2,
+			source ? VK_ACCESS_2_NONE : (VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT) };
 	case VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL:
 		return { VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
 			source ? VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT : (VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT) };
@@ -128,7 +187,7 @@ Vulkan::StageAccess Vulkan::layoutStageAccess(VkImageLayout layout, bool source)
 // --- BarrierBatch ---
 
 void Vulkan::BarrierBatch::image(VkImage image, VkImageAspectFlags aspect, VkImageLayout fromLayout, VkImageLayout toLayout, bool discard,
-	uint32_t baseMip, uint32_t mipCount) {
+	uint32_t baseMip, uint32_t mipCount, uint32_t baseLayer, uint32_t layerCount) {
 	const StageAccess src = layoutStageAccess(fromLayout, true);
 	const StageAccess dst = layoutStageAccess(toLayout, false);
 	VkImageMemoryBarrier2 barrier{ VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2 };
@@ -141,16 +200,24 @@ void Vulkan::BarrierBatch::image(VkImage image, VkImageAspectFlags aspect, VkIma
 	barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
 	barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
 	barrier.image = image;
-	barrier.subresourceRange = { aspect, baseMip, mipCount, 0, 1 };
+	barrier.subresourceRange = { aspect, baseMip, mipCount, baseLayer, layerCount };
 	push(barrier);
 }
 
 void Vulkan::BarrierBatch::push(const VkImageMemoryBarrier2& barrier) {
-	if (m_imageCount == Capacity) {
-		CATALYST_CORE_ERROR("Vulkan: bariyer grubu doldu ({0}).", Capacity);
+	if (m_imageCount == ImageCapacity) {
+		CATALYST_CORE_ERROR("Vulkan: bariyer grubu doldu ({0}).", ImageCapacity);
 		return;
 	}
 	m_images[m_imageCount++] = barrier;
+}
+
+void Vulkan::BarrierBatch::buffer(const VkBufferMemoryBarrier2& barrier) {
+	if (m_bufferCount == BufferCapacity) {
+		CATALYST_CORE_ERROR("Vulkan: buffer bariyer grubu doldu ({0}).", BufferCapacity);
+		return;
+	}
+	m_buffers[m_bufferCount++] = barrier;
 }
 
 void Vulkan::BarrierBatch::memory(VkPipelineStageFlags2 srcStage, VkAccessFlags2 srcAccess, VkPipelineStageFlags2 dstStage, VkAccessFlags2 dstAccess) {
@@ -172,7 +239,10 @@ void Vulkan::BarrierBatch::flush(VkCommandBuffer commandBuffer) {
 	dependency.pMemoryBarriers = m_hasMemory ? &m_memory : nullptr;
 	dependency.imageMemoryBarrierCount = m_imageCount;
 	dependency.pImageMemoryBarriers = m_images;
+	dependency.bufferMemoryBarrierCount = m_bufferCount;
+	dependency.pBufferMemoryBarriers = m_buffers;
 	vkCmdPipelineBarrier2(commandBuffer, &dependency);
 	m_imageCount = 0;
+	m_bufferCount = 0;
 	m_hasMemory = false;
 }

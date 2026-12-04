@@ -58,12 +58,15 @@ Device::Device(GraphicsAPI api, Window& window) {
 	CATALYST_PROFILE_FUNCTION();
 	const std::filesystem::path cacheDirectory = FileSystem::resolve("project://Library/ShaderCache");
 	m_shaderCompiler.setCacheDirectory(cacheDirectory);
+	// Motorun ortak shader dosyaları (#include "Common.hlsli") projelerin shader'larından da bulunsun.
+	m_shaderCompiler.addIncludeDirectory(FileSystem::resolve("engine://shaders"));
 	attachBackend(api, window);
 }
 
 Device::~Device() {
 	releaseBackend();
 	m_resourceSets.clear();
+	m_computePipelines.clear();
 	m_pipelines.clear();
 	m_shaders.clear();
 	m_samplers.clear();
@@ -82,6 +85,11 @@ Format Device::getSwapchainFormat() const {
 
 Format Device::getSwapchainDepthFormat() const {
 	return m_backend ? m_backend->getSwapchainDepthFormat() : Format::Unknown;
+}
+
+const std::vector<GpuTiming>& Device::getGpuTimings() const {
+	static const std::vector<GpuTiming> empty;
+	return m_backend ? m_backend->getGpuTimings() : empty;
 }
 
 // --- Buffer ---
@@ -172,9 +180,44 @@ TextureHandle Device::createTexture(const TextureDesc& inputDesc, std::span<cons
 		CATALYST_CORE_ERROR("createTexture('{0}'): depth attachment için depth formatı gerekli.", name);
 		return {};
 	}
+	if (hasFlag(inputDesc.usage, TextureUsage::Storage) && (isDepthFormat(inputDesc.format) || isSRGBFormat(inputDesc.format))) {
+		CATALYST_CORE_ERROR("createTexture('{0}'): depth ve sRGB formatlı texture'lar Storage olamaz.", name);
+		return {};
+	}
 
 	TextureDesc desc = inputDesc;
-	const uint32_t fullChain = calculateMipLevels(desc.width, desc.height);
+	switch (desc.dimension) {
+	case TextureDimension::Texture2D:
+		desc.arrayLayers = 1;
+		desc.depth = 1;
+		break;
+	case TextureDimension::Texture2DArray:
+		desc.depth = 1;
+		if (desc.arrayLayers == 0) {
+			CATALYST_CORE_ERROR("createTexture('{0}'): dizi en az bir katmanlı olmalı.", name);
+			return {};
+		}
+		break;
+	case TextureDimension::TextureCube:
+	case TextureDimension::TextureCubeArray:
+		desc.depth = 1;
+		if (desc.dimension == TextureDimension::TextureCube)
+			desc.arrayLayers = 6;
+		if (desc.width != desc.height || desc.arrayLayers == 0 || desc.arrayLayers % 6 != 0) {
+			CATALYST_CORE_ERROR("createTexture('{0}'): küp texture kare olmalı ve katman sayısı 6'nın katı olmalı ({1}x{2}, {3} katman).", name,
+				desc.width, desc.height, desc.arrayLayers);
+			return {};
+		}
+		break;
+	case TextureDimension::Texture3D:
+		desc.arrayLayers = 1;
+		if (desc.depth == 0 || isDepthFormat(desc.format) || hasFlag(desc.usage, TextureUsage::DepthStencilAttachment)) {
+			CATALYST_CORE_ERROR("createTexture('{0}'): 3D texture'ın derinliği 0 olamaz ve depth formatı olamaz.", name);
+			return {};
+		}
+		break;
+	}
+	const uint32_t fullChain = calculateMipLevels(desc.width, desc.height, desc.dimension == TextureDimension::Texture3D ? desc.depth : 1);
 	if (desc.mipLevels == 0) {
 		desc.mipLevels = fullChain;
 	}
@@ -183,9 +226,11 @@ TextureHandle Device::createTexture(const TextureDesc& inputDesc, std::span<cons
 		desc.mipLevels = fullChain;
 	}
 
-	const uint64_t expectedSize = static_cast<uint64_t>(desc.width) * desc.height * getFormatSize(desc.format);
+	// Başlangıç verisi: mip 0'ın bütün katmanları (ya da 3D'de dilimleri) art arda.
+	const uint64_t expectedSize = static_cast<uint64_t>(desc.width) * desc.height * desc.depth * desc.arrayLayers * getFormatSize(desc.format);
 	if (!mip0Data.empty() && mip0Data.size() != expectedSize) {
-		CATALYST_CORE_ERROR("createTexture('{0}'): veri {1} bayt, {2}x{3} için {4} bayt olmalı.", name, mip0Data.size(), desc.width, desc.height, expectedSize);
+		CATALYST_CORE_ERROR("createTexture('{0}'): veri {1} bayt, {2}x{3}x{4} ({5} katman) için {6} bayt olmalı.", name, mip0Data.size(), desc.width,
+			desc.height, desc.depth, desc.arrayLayers, expectedSize);
 		return {};
 	}
 
@@ -209,29 +254,29 @@ void Device::updateTexture(TextureHandle handle, std::span<const std::byte> data
 		CATALYST_CORE_ERROR("updateTexture('{0}'): mip {1} yok ({2} seviye).", desc.debugName, mipLevel, desc.mipLevels);
 		return;
 	}
-	const uint32_t mipWidth = std::max(desc.width >> mipLevel, 1u);
-	const uint32_t mipHeight = std::max(desc.height >> mipLevel, 1u);
 	TextureRegion region = inputRegion;
-	if (region.width == 0 || region.height == 0)
-		region = { 0, 0, mipWidth, mipHeight };
-	if (region.x + region.width > mipWidth || region.y + region.height > mipHeight) {
-		CATALYST_CORE_ERROR("updateTexture('{0}'): bölge ({1},{2} {3}x{4}) mip boyutunu ({5}x{6}) aşıyor.", desc.debugName,
-			region.x, region.y, region.width, region.height, mipWidth, mipHeight);
+	if (!resolveTextureRegion(desc, mipLevel, region)) {
+		CATALYST_CORE_ERROR("updateTexture('{0}'): bölge ({1},{2},{3} {4}x{5}x{6}) mip {7} boyutunu aşıyor.", desc.debugName,
+			region.x, region.y, region.z, region.width, region.height, region.depth, mipLevel);
 		return;
 	}
 	const size_t pixelSize = getFormatSize(desc.format);
 	const size_t rowSize = static_cast<size_t>(region.width) * pixelSize;
-	if (data.size() != rowSize * region.height) {
-		CATALYST_CORE_ERROR("updateTexture('{0}'): veri {1} bayt, bölge için {2} bayt olmalı.", desc.debugName, data.size(), rowSize * region.height);
+	const size_t sliceSize = rowSize * region.height;
+	if (data.size() != sliceSize * region.depth) {
+		CATALYST_CORE_ERROR("updateTexture('{0}'): veri {1} bayt, bölge için {2} bayt olmalı.", desc.debugName, data.size(), sliceSize * region.depth);
 		return;
 	}
 
 	// Tutulan kopya (mip 0) güncel kalmalı: cihaz yeniden kurulunca son hali yüklensin.
 	if (mipLevel == 0 && desc.recreatePolicy == RecreatePolicy::RetainInitialData) {
 		const size_t fullRow = static_cast<size_t>(desc.width) * pixelSize;
-		texture->retainedData.resize(fullRow * desc.height);
-		for (uint32_t row = 0; row < region.height; ++row)
-			std::memcpy(texture->retainedData.data() + (region.y + row) * fullRow + region.x * pixelSize, data.data() + row * rowSize, rowSize);
+		const size_t fullSlice = fullRow * desc.height;
+		texture->retainedData.resize(fullSlice * desc.depth * desc.arrayLayers);
+		for (uint32_t slice = 0; slice < region.depth; ++slice)
+			for (uint32_t row = 0; row < region.height; ++row)
+				std::memcpy(texture->retainedData.data() + (region.z + slice) * fullSlice + (region.y + row) * fullRow + region.x * pixelSize,
+					data.data() + slice * sliceSize + row * rowSize, rowSize);
 	}
 	if (texture->native)
 		m_backend->updateTexture(*texture->native, desc, mipLevel, region, data);
@@ -297,6 +342,13 @@ bool Device::compileShader(Shader& shader) {
 	const std::string& name = displayName(shader.desc.debugName, shader.desc.path);
 
 	ShaderCompileResult result = m_shaderCompiler.compile(shader.sourcePath, shader.desc, m_backend->getShaderTarget());
+	// Bağımlılıklar başarısız derlemede de güncellenir: hata bir include'daysa o dosya kaydedilince yeniden denensin.
+	if (!result.dependencies.empty() || result.success) {
+		shader.dependencies = std::move(result.dependencies);
+		shader.dependencyWriteTimes.clear();
+		for (const std::filesystem::path& dependency : shader.dependencies)
+			shader.dependencyWriteTimes.push_back(lastWriteTimeOrMin(dependency));
+	}
 	if (!result.success) {
 		CATALYST_CORE_ERROR("Shader derlenemedi ({0}):\n{1}", name, result.errors);
 		shader.lastError = std::move(result.errors);
@@ -387,6 +439,42 @@ void Device::createPipelineNative(GraphicsPipeline& pipeline) {
 	pipeline.pushConstantSize = shader->reflection.pushConstantSize;
 }
 
+ComputePipelineHandle Device::createComputePipeline(const ComputePipelineDesc& desc) {
+	auto pipeline = std::make_unique<ComputePipeline>();
+	pipeline->desc = desc;
+	if (m_backend)
+		createPipelineNative(*pipeline);
+	return m_computePipelines.add(std::move(pipeline));
+}
+
+void Device::destroyPipeline(ComputePipelineHandle handle) {
+	std::unique_ptr<ComputePipeline> pipeline = m_computePipelines.take(handle);
+	if (pipeline && pipeline->native)
+		deferDestroy(std::move(pipeline->native));
+}
+
+void Device::createPipelineNative(ComputePipeline& pipeline) {
+	const std::string& name = displayName(pipeline.desc.debugName, "compute pipeline");
+	const Shader* shader = m_shaders.resolve(pipeline.desc.shader);
+	if (!shader) {
+		CATALYST_CORE_ERROR("Compute pipeline '{0}': geçersiz ShaderHandle.", name);
+		return;
+	}
+	if (!shader->desc.isCompute()) {
+		CATALYST_CORE_ERROR("Compute pipeline '{0}': shader compute değil (ShaderDesc::computeEntry boş).", name);
+		return;
+	}
+	if (!shader->native)
+		return;	// shader derlenemedi; düzeltilince hot reload pipeline'ı yeniden kurar
+	std::unique_ptr<NativeComputePipeline> native = m_backend->createComputePipeline(pipeline.desc, *shader->native);
+	if (!native)
+		return;
+	if (pipeline.native)
+		deferDestroy(std::move(pipeline.native));
+	pipeline.native = std::move(native);
+	pipeline.pushConstantSize = shader->reflection.pushConstantSize;
+}
+
 // --- Resource set ---
 
 ResourceSetHandle Device::createResourceSet(const ResourceSetDesc& desc) {
@@ -413,6 +501,31 @@ ResourceSetHandle Device::createResourceSet(const ResourceSetDesc& desc) {
 			CATALYST_CORE_ERROR("ResourceSet '{0}': s{1} geçersiz bir sampler'a işaret ediyor.", desc.debugName, binding.binding);
 		if (binding.binding >= MaxSamplersPerSet)
 			CATALYST_CORE_ERROR("ResourceSet '{0}': s{1} sınırın dışında (en fazla s{2}).", desc.debugName, binding.binding, MaxSamplersPerSet - 1);
+	}
+	const auto checkStorageBuffer = [&](const BufferBinding& binding, char registerType, uint32_t limit) {
+		const Buffer* buffer = m_buffers.resolve(binding.buffer);
+		if (!buffer)
+			CATALYST_CORE_ERROR("ResourceSet '{0}': {1}{2} geçersiz bir buffer'a işaret ediyor.", desc.debugName, registerType, binding.binding);
+		else if (!hasFlag(buffer->desc.usage, BufferUsage::Storage))
+			CATALYST_CORE_ERROR("ResourceSet '{0}': {1}{2} ('{3}') Storage kullanımıyla oluşturulmamış.", desc.debugName, registerType, binding.binding,
+				buffer->desc.debugName);
+		if (binding.binding >= limit)
+			CATALYST_CORE_ERROR("ResourceSet '{0}': {1}{2} sınırın dışında (en fazla {1}{3}).", desc.debugName, registerType, binding.binding, limit - 1);
+	};
+	for (const BufferBinding& binding : desc.structuredBuffers)
+		checkStorageBuffer(binding, 't', MaxStructuredBuffersPerSet);
+	for (const BufferBinding& binding : desc.storageBuffers)
+		checkStorageBuffer(binding, 'u', MaxStorageResourcesPerSet);
+	for (const StorageTextureBinding& binding : desc.storageTextures) {
+		const Texture* texture = m_textures.resolve(binding.texture);
+		if (!texture)
+			CATALYST_CORE_ERROR("ResourceSet '{0}': u{1} geçersiz bir texture'a işaret ediyor.", desc.debugName, binding.binding);
+		else if (!hasFlag(texture->desc.usage, TextureUsage::Storage))
+			CATALYST_CORE_ERROR("ResourceSet '{0}': u{1} ('{2}') Storage kullanımıyla oluşturulmamış.", desc.debugName, binding.binding, texture->desc.debugName);
+		else if (binding.mipLevel >= texture->desc.mipLevels)
+			CATALYST_CORE_ERROR("ResourceSet '{0}': u{1} ('{2}') mip {3} yok.", desc.debugName, binding.binding, texture->desc.debugName, binding.mipLevel);
+		if (binding.binding >= MaxStorageResourcesPerSet)
+			CATALYST_CORE_ERROR("ResourceSet '{0}': u{1} sınırın dışında (en fazla u{2}).", desc.debugName, binding.binding, MaxStorageResourcesPerSet - 1);
 	}
 	auto resourceSet = std::make_unique<ResourceSet>();
 	resourceSet->desc = desc;
@@ -493,13 +606,25 @@ std::vector<ShaderHandle> Device::onFilesChanged(std::span<const FileChange> cha
 	if (changed.empty())
 		return reloaded;
 	m_shaders.forEach([&](ShaderHandle handle, Shader& shader) {
-		if (std::find(changed.begin(), changed.end(), key(shader.sourcePath)) == changed.end())
+		if (!shaderUsesAny(shader, changed))
 			return;
+		// Aynı içerik için ikinci olay (editörler dosyayı birkaç adımda yazar) yeniden derletmesin: kaynak ya da
+		// include'lardan birinin zamanı gerçekten değişmiş olmalı.
+		bool modified = false;
 		const auto writeTime = lastWriteTimeOrMin(shader.sourcePath);
-		// Aynı içerik için ikinci olay (editörler dosyayı birkaç adımda yazar) yeniden derletmesin.
-		if (writeTime == std::filesystem::file_time_type::min() || writeTime == shader.lastWriteTime)
+		if (writeTime != std::filesystem::file_time_type::min() && writeTime != shader.lastWriteTime) {
+			shader.lastWriteTime = writeTime;
+			modified = true;
+		}
+		for (size_t i = 0; i < shader.dependencies.size(); ++i) {
+			const auto dependencyTime = lastWriteTimeOrMin(shader.dependencies[i]);
+			if (dependencyTime != std::filesystem::file_time_type::min() && dependencyTime != shader.dependencyWriteTimes[i]) {
+				shader.dependencyWriteTimes[i] = dependencyTime;
+				modified = true;
+			}
+		}
+		if (!modified)
 			return;
-		shader.lastWriteTime = writeTime;
 
 		const std::string& name = displayName(shader.desc.debugName, shader.desc.path);
 		CATALYST_CORE_INFO("Shader değişti, yeniden derleniyor: {0}", name);
@@ -516,8 +641,27 @@ std::vector<ShaderHandle> Device::onFilesChanged(std::span<const FileChange> cha
 	return reloaded;
 }
 
+bool Device::shaderUsesAny(const Shader& shader, const std::vector<std::wstring>& changedKeys) const {
+	const auto key = [](const std::filesystem::path& path) {
+		std::wstring text = path.lexically_normal().native();
+		for (wchar_t& c : text)
+			c = static_cast<wchar_t>(std::towlower(c));
+		return text;
+	};
+	if (std::find(changedKeys.begin(), changedKeys.end(), key(shader.sourcePath)) != changedKeys.end())
+		return true;
+	for (const std::filesystem::path& dependency : shader.dependencies)
+		if (std::find(changedKeys.begin(), changedKeys.end(), key(dependency)) != changedKeys.end())
+			return true;
+	return false;
+}
+
 void Device::rebuildPipelinesUsing(ShaderHandle shader) {
 	m_pipelines.forEach([&](PipelineHandle, GraphicsPipeline& pipeline) {
+		if (pipeline.desc.shader == shader)
+			createPipelineNative(pipeline);
+	});
+	m_computePipelines.forEach([&](ComputePipelineHandle, ComputePipeline& pipeline) {
 		if (pipeline.desc.shader == shader)
 			createPipelineNative(pipeline);
 	});
@@ -574,6 +718,7 @@ void Device::releaseBackend() {
 	// Bağımlılık sırasıyla (kullananlar önce): resource set -> pipeline -> shader -> sampler/texture/buffer.
 	m_resourceSets.forEach([](ResourceSetHandle, ResourceSet& resourceSet) { resourceSet.native.reset(); });
 	m_pipelines.forEach([](PipelineHandle, GraphicsPipeline& pipeline) { pipeline.native.reset(); });
+	m_computePipelines.forEach([](ComputePipelineHandle, ComputePipeline& pipeline) { pipeline.native.reset(); });
 	m_shaders.forEach([](ShaderHandle, Shader& shader) { shader.native.reset(); });
 	m_samplers.forEach([](SamplerHandle, Sampler& sampler) { sampler.native.reset(); });
 	m_textures.forEach([](TextureHandle, Texture& texture) { texture.native.reset(); });
@@ -647,6 +792,10 @@ void Device::recreateAllNatives() {
 		++shaders;
 	});
 	m_pipelines.forEach([&](PipelineHandle, GraphicsPipeline& pipeline) {
+		createPipelineNative(pipeline);
+		++pipelines;
+	});
+	m_computePipelines.forEach([&](ComputePipelineHandle, ComputePipeline& pipeline) {
 		createPipelineNative(pipeline);
 		++pipelines;
 	});

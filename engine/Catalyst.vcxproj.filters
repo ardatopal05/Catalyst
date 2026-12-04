@@ -606,6 +606,9 @@
     <ClCompile Include="src\Renderer\TextureLoader.cpp">
       <Filter>src\Renderer</Filter>
     </ClCompile>
+    <ClCompile Include="src\RHI\CommandList.cpp">
+      <Filter>src\RHI</Filter>
+    </ClCompile>
     <ClCompile Include="src\RHI\CommandValidation.cpp">
       <Filter>src\RHI</Filter>
     </ClCompile>

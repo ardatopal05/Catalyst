@@ -498,6 +498,7 @@
     <ClCompile Include="src\Renderer\RenderView.cpp" />
     <ClCompile Include="src\Renderer\SceneRenderer.cpp" />
     <ClCompile Include="src\Renderer\TextureLoader.cpp" />
+    <ClCompile Include="src\RHI\CommandList.cpp" />
     <ClCompile Include="src\RHI\CommandValidation.cpp" />
     <ClCompile Include="src\RHI\OpenGL\GLBackend.cpp" />
     <ClCompile Include="src\RHI\OpenGL\GLCommandList.cpp" />

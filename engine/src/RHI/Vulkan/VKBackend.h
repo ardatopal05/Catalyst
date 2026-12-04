@@ -44,6 +44,7 @@ namespace Catalyst::RHI {
 		std::unique_ptr<NativeSampler> createSampler(const SamplerDesc& desc) override;
 		std::unique_ptr<NativeShader> createShader(const ShaderDesc& desc, const CompiledShader& compiled) override;
 		std::unique_ptr<NativePipeline> createGraphicsPipeline(const GraphicsPipelineDesc& desc, const NativeShader& shader) override;
+		std::unique_ptr<NativeComputePipeline> createComputePipeline(const ComputePipelineDesc& desc, const NativeShader& shader) override;
 		std::unique_ptr<NativeResourceSet> createResourceSet(const ResourceSetDesc& desc) override;
 
 		CommandList& beginFrame(uint32_t frameSlot) override;
@@ -51,11 +52,13 @@ namespace Catalyst::RHI {
 		void waitIdle() override;
 		void setVSync(bool enabled) override;
 		void resizeSwapchain(uint32_t width, uint32_t height) override;
+		const std::vector<GpuTiming>& getGpuTimings() const override { return m_gpuTimings; }
 
 		// --- VKCommandList ve native nesneler için ---
 		VkDevice getDevice() const { return m_device; }
 		const VkPhysicalDeviceLimits& getLimits() const { return m_limits; }
 		bool hasDebugUtils() const { return m_debugUtils; }
+		bool hasMultiDrawIndirect() const { return m_multiDrawIndirect; }
 		void setObjectName(VkObjectType type, uint64_t handle, const std::string& name) const;
 
 		// Bu frame'de alınmış bir swapchain görüntüsü var mı? (Pencere küçültülmüşken ya da swapchain kurulamadıysa yok.)
@@ -93,6 +96,11 @@ namespace Catalyst::RHI {
 			VkSemaphore imageAvailable = VK_NULL_HANDLE;
 			std::vector<StagingChunk> staging;
 			std::vector<std::unique_ptr<VKTexture>> retiredTextures;	// backend'in kendi texture'ları (swapchain depth)
+			// GPU zaman ölçümü: frame'in zaman damgaları ve aralıkları (fence beklenince okunur).
+			VkQueryPool timestampPool = VK_NULL_HANDLE;
+			std::vector<GpuTimerZone> timerZones;
+			uint32_t timerQueries = 0;
+			bool timersPending = false;	// frame gönderildi, sonuçları henüz okunmadı
 			bool prepared = false;			// fence beklendi, havuz sıfırlandı: bu yuvaya kayıt yapılabilir
 			bool uploadsRecording = false;	// yükleme tamponu açık (en az bir yükleme var)
 			// Bu yükleme tamponunda kopyayla yazılan buffer'lar: aynı buffer'a ikinci kopyadan önce bariyer gerekir
@@ -123,12 +131,16 @@ namespace Catalyst::RHI {
 			bool discardContents);
 		void generateMips(VkCommandBuffer commandBuffer, VKTexture& texture);
 		std::unique_ptr<VKTexture> createImage(const TextureDesc& desc);
+		void resolveTimestamps(FrameResources& frame);
 
 		// Descriptor'lar
-		const VKSetLayout* getSetLayout(std::vector<VkDescriptorSetLayoutBinding> bindings);
+		const VKSetLayout* getSetLayout(std::vector<VKSetLayout::Binding> bindings);
 		VkPipelineLayout getPipelineLayout(const std::array<const VKSetLayout*, MaxResourceSets>& setLayouts);
 		bool allocateDescriptorSet(VkDescriptorSetLayout layout, VkDescriptorSet& set, VkDescriptorPool& pool);
-		void writeDescriptorSet(VkDescriptorSet set, const VKSetLayout& layout, const ResourceSetDesc* desc);
+		// false: shader'ın yazdığı (uN) bir kaynak bağlı değil ya da uyumsuz; set kullanılamaz.
+		bool writeDescriptorSet(VkDescriptorSet set, const VKSetLayout& layout, const ResourceSetDesc* desc);
+		// Bağlanmamış texture'ın yerine, shader'daki şekle uygun boş görünüm.
+		VkImageView getFallbackView(TextureDimension dimension) const;
 
 		Device& m_rhiDevice;
 		bool m_valid = false;
@@ -149,6 +161,17 @@ namespace Catalyst::RHI {
 		bool m_fillModeNonSolid = false;
 		bool m_samplerAnisotropy = false;
 		bool m_scalarBlockLayout = false;
+		bool m_depthClamp = false;
+		bool m_depthBiasClamp = false;
+		bool m_imageCubeArray = false;
+		bool m_multiDrawIndirect = false;
+		bool m_vertexStores = false;	// vertex shader'da RWTexture/RWStructuredBuffer
+		bool m_fragmentStores = false;	// pixel shader'da RWTexture/RWStructuredBuffer
+
+		// GPU zaman ölçümü (kuyruk ailesi zaman damgası destekliyorsa)
+		uint32_t m_timestampValidBits = 0;
+		double m_timestampPeriod = 1.0;	// ns / tik
+		std::vector<GpuTiming> m_gpuTimings;
 
 		VKSwapchain m_swapchain;
 		Format m_swapchainFormat = Format::B8G8R8A8_UNorm;
@@ -175,8 +198,11 @@ namespace Catalyst::RHI {
 		std::vector<VkDescriptorPool> m_descriptorPools;
 
 		// Boş kaynaklar: bağlanmamış ya da silinmiş kaynakların yerine (GL'de bağlanmamış birim siyah/sıfır okur).
-		std::unique_ptr<VKTexture> m_fallbackTexture;
+		std::unique_ptr<VKTexture> m_fallbackTexture;	// 2D ve 2D dizi
+		std::unique_ptr<VKTexture> m_fallbackCube;		// küp ve küp dizisi
+		std::unique_ptr<VKTexture> m_fallback3D;
 		std::unique_ptr<VKBuffer> m_fallbackUniformBuffer;
+		std::unique_ptr<VKBuffer> m_fallbackStorageBuffer;	// StructuredBuffer (tN)
 		VkSampler m_fallbackSampler = VK_NULL_HANDLE;
 	};
 }

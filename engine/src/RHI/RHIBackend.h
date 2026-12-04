@@ -5,6 +5,7 @@
 
 #include <memory>
 #include <span>
+#include <vector>
 
 namespace Catalyst { class Window; }
 
@@ -35,6 +36,7 @@ namespace Catalyst::RHI {
 		virtual std::unique_ptr<NativeSampler> createSampler(const SamplerDesc& desc) = 0;
 		virtual std::unique_ptr<NativeShader> createShader(const ShaderDesc& desc, const CompiledShader& compiled) = 0;
 		virtual std::unique_ptr<NativePipeline> createGraphicsPipeline(const GraphicsPipelineDesc& desc, const NativeShader& shader) = 0;
+		virtual std::unique_ptr<NativeComputePipeline> createComputePipeline(const ComputePipelineDesc& desc, const NativeShader& shader) = 0;
 		virtual std::unique_ptr<NativeResourceSet> createResourceSet(const ResourceSetDesc& desc) = 0;
 
 		// frameSlot: [0, MaxFramesInFlight) arasında dönen frame yuvası (Device::getFrameIndex). Dönmeden önce bu yuvanın
@@ -47,6 +49,9 @@ namespace Catalyst::RHI {
 
 		virtual void setVSync(bool enabled) = 0;
 		virtual void resizeSwapchain(uint32_t width, uint32_t height) = 0;
+
+		// Son tamamlanan frame'in GPU zaman aralıkları (desteklenmiyorsa boş).
+		virtual const std::vector<GpuTiming>& getGpuTimings() const = 0;
 	};
 
 	// Backend fabrikaları (her backend kendi .cpp'sinde tanımlar).

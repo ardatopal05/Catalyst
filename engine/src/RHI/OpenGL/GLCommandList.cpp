@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <format>
 
 using namespace Catalyst;
 using namespace Catalyst::RHI;
@@ -74,14 +75,94 @@ namespace {
 		const Texture* texture = device.getTexture(handle);
 		return (texture && texture->native) ? static_cast<const GLTexture*>(texture->native.get()) : nullptr;
 	}
+
+	const char* dimensionName(TextureDimension dimension) {
+		switch (dimension) {
+		case TextureDimension::Texture2D:        return "Texture2D";
+		case TextureDimension::Texture2DArray:   return "Texture2DArray";
+		case TextureDimension::TextureCube:      return "TextureCube";
+		case TextureDimension::TextureCubeArray: return "TextureCubeArray";
+		case TextureDimension::Texture3D:        return "Texture3D";
+		}
+		return "?";
+	}
+
+	// Shader'daki şekle uygun texture (gerekirse glTextureView); okunamıyorsa 0. Kurallar Vulkan backend'iyle aynı:
+	// Texture2D dizinin/küpün subresource.baseLayer katmanını okur, küp/küp dizisi yalnızca küp texture'lardan, 3D yalnızca 3D'den.
+	GLuint sampledTextureId(const GLTexture& texture, TextureDimension shaderDimension, const TextureSubresource& subresource) {
+		if (subresource.baseMip >= texture.mipLevels || subresource.baseLayer >= texture.layers)
+			return 0;
+		const uint32_t baseMip = subresource.baseMip;
+		const uint32_t mipCount = subresource.mipCount ? std::min(subresource.mipCount, texture.mipLevels - baseMip) : texture.mipLevels - baseMip;
+		const uint32_t baseLayer = subresource.baseLayer;
+		uint32_t layerCount = subresource.layerCount ? std::min(subresource.layerCount, texture.layers - baseLayer) : texture.layers - baseLayer;
+		const bool volume = texture.dimension == TextureDimension::Texture3D;
+		const bool cube = isCubeDimension(texture.dimension);
+		switch (shaderDimension) {
+		case TextureDimension::Texture2D:
+			if (volume)
+				return 0;
+			layerCount = 1;
+			break;
+		case TextureDimension::Texture2DArray:
+			if (volume)
+				return 0;
+			break;
+		case TextureDimension::TextureCube:
+		case TextureDimension::TextureCubeArray:
+			if (!cube || baseLayer % 6 != 0 || layerCount < 6)
+				return 0;
+			layerCount = shaderDimension == TextureDimension::TextureCube ? 6 : layerCount - layerCount % 6;
+			break;
+		case TextureDimension::Texture3D:
+			if (!volume)
+				return 0;
+			break;
+		}
+		return texture.getView(toGLTarget(shaderDimension), baseMip, mipCount, baseLayer, layerCount);
+	}
+
+	// glMemoryBarrier: shader'ın yazdığı (StorageReadWrite) veriyi sonraki kullanım için görünür yapan bitler. GL diğer
+	// geçişleri (kopya, render target) kendisi senkronlar.
+	GLbitfield memoryBarrierBits(ResourceState after) {
+		switch (after) {
+		case ResourceState::ShaderRead:
+			return GL_TEXTURE_FETCH_BARRIER_BIT | GL_SHADER_STORAGE_BARRIER_BIT | GL_UNIFORM_BARRIER_BIT | GL_SHADER_IMAGE_ACCESS_BARRIER_BIT;
+		case ResourceState::StorageReadWrite:
+			return GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_SHADER_STORAGE_BARRIER_BIT;
+		case ResourceState::ColorAttachment:
+		case ResourceState::DepthAttachment:
+		case ResourceState::DepthRead:
+			return GL_FRAMEBUFFER_BARRIER_BIT;
+		case ResourceState::CopySource:
+		case ResourceState::CopyDest:
+			return GL_TEXTURE_UPDATE_BARRIER_BIT | GL_BUFFER_UPDATE_BARRIER_BIT | GL_PIXEL_BUFFER_BARRIER_BIT;
+		case ResourceState::IndirectArgument:
+			return GL_COMMAND_BARRIER_BIT;
+		case ResourceState::VertexIndex:
+			return GL_VERTEX_ATTRIB_ARRAY_BARRIER_BIT | GL_ELEMENT_ARRAY_BARRIER_BIT;
+		case ResourceState::Undefined:
+			break;
+		}
+		return 0;
+	}
 }
 
 GLCommandList::GLCommandList(Device& device, GLBackend& backend) : m_device(device), m_backend(backend) {}
 
-void GLCommandList::beginFrame() {
+void GLCommandList::beginFrame(const GLuint* timestampQueries) {
+	m_timestampQueries = timestampQueries;
 	// Push constant'ların bulunduğu ring bölgesi frame başında yeniden kullanılır: ilk çizimde yeniden gönderilsin.
 	m_pushConstantsDirty = m_pushConstantExtent > 0;
+	m_pushConstantsUploaded = 0;
 }
+
+void GLCommandList::reportOnce(std::string message) {
+	if (m_reported.insert(message).second)
+		CATALYST_CORE_ERROR("{0}", message);
+}
+
+// --- Render pass ---
 
 void GLCommandList::beginRendering(const RenderingInfo& info) {
 	m_inRendering = true;
@@ -101,6 +182,10 @@ void GLCommandList::beginRendering(const RenderingInfo& info) {
 		CATALYST_CORE_ERROR("beginRendering: swapchain ve texture hedefleri aynı pass'te kullanılamaz.");
 		return;
 	}
+	if (info.hasDepth && info.depthAttachment.readOnly && info.depthAttachment.loadOp != LoadOp::Load) {
+		CATALYST_CORE_ERROR("beginRendering: salt okunur derinlik (readOnly) yüklenmeli (LoadOp::Load).");
+		return;
+	}
 
 	uint32_t width = 0, height = 0;
 	GLuint framebuffer = 0;
@@ -112,33 +197,46 @@ void GLCommandList::beginRendering(const RenderingInfo& info) {
 		++m_stats.swapchainPasses;
 	}
 	else {
-		std::array<GLuint, MaxColorAttachments> colors{};
-		const auto resolveTarget = [&](TextureHandle handle, GLuint& id) {
+		std::array<GLBackend::Attachment, MaxColorAttachments> colors{};
+		const auto resolveTarget = [&](TextureHandle handle, TextureUsage usage, const char* usageName, uint32_t mipLevel, uint32_t layer,
+			GLBackend::Attachment& out) {
 			const GLTexture* texture = nativeTexture(m_device, handle);
 			const TextureDesc* desc = m_device.getTextureDesc(handle);
 			if (!texture || !desc)
 				return false;
-			if (width == 0) {
-				width = desc->width;
-				height = desc->height;
-			}
-			else if (desc->width != width || desc->height != height) {
-				CATALYST_CORE_ERROR("beginRendering: hedeflerin boyutları farklı ('{0}' {1}x{2}, beklenen {3}x{4}).",
-					desc->debugName, desc->width, desc->height, width, height);
+			if (!hasFlag(desc->usage, usage)) {
+				CATALYST_CORE_ERROR("beginRendering: '{0}' {1} kullanımıyla oluşturulmamış.", desc->debugName, usageName);
 				return false;
 			}
-			id = texture->id;
+			if (mipLevel >= desc->mipLevels || layer >= desc->arrayLayers || desc->dimension == TextureDimension::Texture3D) {
+				CATALYST_CORE_ERROR("beginRendering: '{0}' hedefinde mip {1} / katman {2} yok.", desc->debugName, mipLevel, layer);
+				return false;
+			}
+			const uint32_t targetWidth = mipSize(desc->width, mipLevel), targetHeight = mipSize(desc->height, mipLevel);
+			if (width == 0) {
+				width = targetWidth;
+				height = targetHeight;
+			}
+			else if (targetWidth != width || targetHeight != height) {
+				CATALYST_CORE_ERROR("beginRendering: hedeflerin boyutları farklı ('{0}' {1}x{2}, beklenen {3}x{4}).",
+					desc->debugName, targetWidth, targetHeight, width, height);
+				return false;
+			}
+			out = { texture->id, texture->target, mipLevel, layer };
 			return true;
 		};
 		for (size_t i = 0; i < info.colorAttachments.size(); ++i) {
-			if (!resolveTarget(info.colorAttachments[i].texture, colors[i]))
+			const ColorAttachment& attachment = info.colorAttachments[i];
+			if (!resolveTarget(attachment.texture, TextureUsage::ColorAttachment, "ColorAttachment", attachment.mipLevel, attachment.arrayLayer, colors[i]))
 				return;
 		}
-		GLuint depth = 0;
+		GLBackend::Attachment depth;
 		if (depthIsTexture) {
-			if (!resolveTarget(info.depthAttachment.texture, depth))
+			const DepthAttachment& attachment = info.depthAttachment;
+			if (!resolveTarget(attachment.texture, TextureUsage::DepthStencilAttachment, "DepthStencilAttachment", attachment.mipLevel,
+				attachment.arrayLayer, depth))
 				return;
-			m_depthHasStencil = hasStencil(m_device.getTextureDesc(info.depthAttachment.texture)->format);
+			m_depthHasStencil = hasStencil(m_device.getTextureDesc(attachment.texture)->format);
 		}
 		framebuffer = m_backend.getFramebuffer(std::span(colors.data(), info.colorAttachments.size()), depth, m_depthHasStencil);
 		if (!framebuffer)
@@ -191,6 +289,7 @@ void GLCommandList::beginRendering(const RenderingInfo& info) {
 		}
 	}
 	m_discardDepth = false;
+	m_depthReadOnly = info.hasDepth && info.depthAttachment.readOnly;
 	if (info.hasDepth) {
 		if (info.depthAttachment.loadOp == LoadOp::Clear) {
 			setDepthWrite(true);	// GL'de clear, depth yazma maskesine uyar
@@ -199,8 +298,13 @@ void GLCommandList::beginRendering(const RenderingInfo& info) {
 			else
 				glClearNamedFramebufferfv(framebuffer, GL_DEPTH, 0, &info.depthAttachment.clearDepth);
 		}
-		m_discardDepth = info.depthAttachment.storeOp == StoreOp::DontCare;
+		m_discardDepth = info.depthAttachment.storeOp == StoreOp::DontCare && !m_depthReadOnly;
 	}
+	// Salt okunur derinlik: aynı pass'te örneklenebilsin diye (geri besleme döngüsü olmasın) yazma kapalı.
+	if (m_depthReadOnly)
+		setDepthWrite(false);
+	else if (m_pipeline)
+		setDepthWrite(m_pipeline->depthStencil.depthWrite);
 }
 
 void GLCommandList::endRendering() {
@@ -211,8 +315,20 @@ void GLCommandList::endRendering() {
 			attachment = m_depthHasStencil ? GL_DEPTH_STENCIL_ATTACHMENT : GL_DEPTH_ATTACHMENT;
 		glInvalidateNamedFramebufferData(m_framebuffer, 1, &attachment);
 	}
+	if (m_depthReadOnly && m_pipeline)
+		setDepthWrite(m_pipeline->depthStencil.depthWrite);
+	m_depthReadOnly = false;
 	m_inRendering = false;
 	m_skipPass = false;
+}
+
+// --- Bağlamalar ---
+
+void GLCommandList::useProgram(GLuint program) {
+	if (program != m_boundProgram) {
+		glUseProgram(program);
+		m_boundProgram = program;
+	}
 }
 
 void GLCommandList::setPipeline(PipelineHandle handle) {
@@ -226,13 +342,10 @@ void GLCommandList::setPipeline(PipelineHandle handle) {
 		return;	// çizimler atlanacak (shader henüz derlenemedi)
 
 	m_pipelinePushConstantSize = pipeline->pushConstantSize;
-	m_samplersDirty = !native->samplers.empty();
+	m_resourcesDirty = true;
 	++m_stats.pipelineChanges;
 
-	if (native->program != m_boundProgram) {
-		glUseProgram(native->program);
-		m_boundProgram = native->program;
-	}
+	useProgram(native->program);
 	if (native->vao != m_boundVAO) {
 		glBindVertexArray(native->vao);
 		m_boundVAO = native->vao;
@@ -243,22 +356,48 @@ void GLCommandList::setPipeline(PipelineHandle handle) {
 	applyPipelineState(*native);
 }
 
+void GLCommandList::setComputePipeline(ComputePipelineHandle handle) {
+	const ComputePipeline* pipeline = m_device.getComputePipeline(handle);
+	const GLComputePipeline* native = (pipeline && pipeline->native) ? static_cast<const GLComputePipeline*>(pipeline->native.get()) : nullptr;
+	if (native == m_computePipeline)
+		return;
+	m_computePipeline = native;
+	if (!native)
+		return;	// dispatch'ler atlanacak (shader henüz derlenemedi)
+	m_computePushConstantSize = pipeline->pushConstantSize;
+	m_resourcesDirty = true;
+	++m_stats.pipelineChanges;
+}
+
 void GLCommandList::applyPipelineState(const GLPipeline& pipeline) {
 	const bool force = !m_state.known;
 	m_state.known = true;
 
-	const bool cullEnabled = pipeline.rasterizer.cullMode != CullMode::None;
+	const RasterizerState& rasterizer = pipeline.rasterizer;
+	const bool cullEnabled = rasterizer.cullMode != CullMode::None;
 	if (force || cullEnabled != m_state.cullEnabled) { setCapability(GL_CULL_FACE, cullEnabled); m_state.cullEnabled = cullEnabled; }
-	const GLenum cullFace = toGL(pipeline.rasterizer.cullMode);
+	const GLenum cullFace = toGL(rasterizer.cullMode);
 	if (cullEnabled && (force || cullFace != m_state.cullFace)) { glCullFace(cullFace); m_state.cullFace = cullFace; }
-	const GLenum frontFace = pipeline.rasterizer.frontFace == FrontFace::CounterClockwise ? GL_CCW : GL_CW;
+	const GLenum frontFace = rasterizer.frontFace == FrontFace::CounterClockwise ? GL_CCW : GL_CW;
 	if (force || frontFace != m_state.frontFace) { m_state.frontFace = frontFace; applyFrontFace(); }
-	const GLenum polygonMode = pipeline.rasterizer.polygonMode == PolygonMode::Line ? GL_LINE : GL_FILL;
+	const GLenum polygonMode = rasterizer.polygonMode == PolygonMode::Line ? GL_LINE : GL_FILL;
 	if (force || polygonMode != m_state.polygonMode) { glPolygonMode(GL_FRONT_AND_BACK, polygonMode); m_state.polygonMode = polygonMode; }
+	if (force || rasterizer.depthClamp != m_state.depthClamp) { setCapability(GL_DEPTH_CLAMP, rasterizer.depthClamp); m_state.depthClamp = rasterizer.depthClamp; }
+	// Derinlik kaydırma: GL'de factor = eğim, units = sabit (Vulkan'daki depthBiasSlope/Constant).
+	const bool polygonOffset = rasterizer.depthBiasConstant != 0.0f || rasterizer.depthBiasSlope != 0.0f;
+	if (force || polygonOffset != m_state.polygonOffset) { setCapability(GL_POLYGON_OFFSET_FILL, polygonOffset); m_state.polygonOffset = polygonOffset; }
+	if (polygonOffset && (force || rasterizer.depthBiasSlope != m_state.offsetSlope || rasterizer.depthBiasConstant != m_state.offsetConstant
+		|| rasterizer.depthBiasClamp != m_state.offsetClamp)) {
+		glPolygonOffsetClamp(rasterizer.depthBiasSlope, rasterizer.depthBiasConstant, rasterizer.depthBiasClamp);
+		m_state.offsetSlope = rasterizer.depthBiasSlope;
+		m_state.offsetConstant = rasterizer.depthBiasConstant;
+		m_state.offsetClamp = rasterizer.depthBiasClamp;
+	}
 
 	if (force || pipeline.depthStencil.depthTest != m_state.depthTest) { setCapability(GL_DEPTH_TEST, pipeline.depthStencil.depthTest); m_state.depthTest = pipeline.depthStencil.depthTest; }
-	if (force) m_state.depthWrite = !pipeline.depthStencil.depthWrite;	// setDepthWrite'ı zorla
-	setDepthWrite(pipeline.depthStencil.depthWrite);
+	const bool depthWrite = pipeline.depthStencil.depthWrite && !m_depthReadOnly;
+	if (force) m_state.depthWrite = !depthWrite;	// setDepthWrite'ı zorla
+	setDepthWrite(depthWrite);
 	const GLenum depthFunc = toGL(pipeline.depthStencil.depthCompare);
 	if (force || depthFunc != m_state.depthFunc) { glDepthFunc(depthFunc); m_state.depthFunc = depthFunc; }
 
@@ -325,17 +464,9 @@ void GLCommandList::bindResourceSet(uint32_t set, ResourceSetHandle handle) {
 		return;
 	}
 	m_boundSets[set] = handle;
-	m_samplersDirty = true;
+	m_resourcesDirty = true;
 
-	for (const TextureBinding& binding : resourceSet->desc.textures) {
-		const GLTexture* texture = nativeTexture(m_device, binding.texture);
-		const GLuint id = texture ? texture->id : 0;
-		const uint32_t unit = GLSLBindings::texture(set, binding.binding);
-		if (unit < m_boundTextures.size() && m_boundTextures[unit] != id) {
-			glBindTextureUnit(unit, id);
-			m_boundTextures[unit] = id;
-		}
-	}
+	// cbuffer'lar set'e göre sabit noktalara bağlanır (programdan bağımsız): hemen.
 	for (const BufferBinding& binding : resourceSet->desc.buffers) {
 		const Buffer* buffer = m_device.getBuffer(binding.buffer);
 		if (!buffer || !buffer->native)
@@ -372,9 +503,18 @@ void GLCommandList::setScissor(const Rect& scissor) {
 	glScissorIndexed(0, scissor.x, y, static_cast<GLsizei>(scissor.width), static_cast<GLsizei>(scissor.height));
 }
 
-void GLCommandList::bindSamplers() {
+// --- Kaynaklar ---
+
+void GLCommandList::bindTextureUnit(uint32_t unit, GLuint id) {
+	if (unit < m_boundTextures.size() && m_boundTextures[unit] != id) {
+		glBindTextureUnit(unit, id);
+		m_boundTextures[unit] = id;
+	}
+}
+
+void GLCommandList::bindSamplers(const GLProgramResources& resources) {
 	// HLSL'deki ayrı sampler'lar GL'de texture'ın birimine bağlanır (bkz. GLSLSamplerBinding).
-	for (const GLSLSamplerBinding& binding : m_pipeline->samplers) {
+	for (const GLSLSamplerBinding& binding : resources.samplers) {
 		GLuint id = 0;
 		if (binding.hasSampler && binding.samplerSet < MaxResourceSets) {
 			if (const ResourceSet* resourceSet = m_device.getResourceSet(m_boundSets[binding.samplerSet])) {
@@ -393,12 +533,123 @@ void GLCommandList::bindSamplers() {
 			m_boundSamplers[binding.textureUnit] = id;
 		}
 	}
-	m_samplersDirty = false;
+}
+
+bool GLCommandList::applyResources(const GLProgramResources& resources) {
+	// Texture'lar: shader'daki şekle uygun görünüm, birimine. Bağlanmamış birim siyah okur.
+	for (const GLProgramResources::Texture& slot : resources.textures) {
+		GLuint id = 0;
+		if (const ResourceSet* resourceSet = m_device.getResourceSet(m_boundSets[slot.set])) {
+			for (const TextureBinding& binding : resourceSet->desc.textures) {
+				if (binding.binding != slot.binding)
+					continue;
+				const Texture* texture = m_device.getTexture(binding.texture);
+				if (texture && texture->native && hasFlag(texture->desc.usage, TextureUsage::Sampled)) {
+					id = sampledTextureId(static_cast<const GLTexture&>(*texture->native), slot.dimension, binding.subresource);
+					if (!id)
+						reportOnce(std::format("ResourceSet '{}': t{} ('{}', {}, {} katman) shader'daki {} bildirimiyle okunamıyor.",
+							resourceSet->desc.debugName, slot.binding, texture->desc.debugName, dimensionName(texture->desc.dimension),
+							texture->desc.arrayLayers, dimensionName(slot.dimension)));
+				}
+				break;
+			}
+		}
+		bindTextureUnit(slot.unit, id);
+	}
+	bindSamplers(resources);
+
+	// StructuredBuffer (tN, yoksa sıfırlarla dolu yedek), RWStructuredBuffer ve RWTexture (uN, yoksa çağrı atlanır).
+	for (const GLProgramResources::Storage& slot : resources.storage) {
+		const ResourceSet* resourceSet = m_device.getResourceSet(m_boundSets[slot.set]);
+		const std::string setName = resourceSet ? resourceSet->desc.debugName : std::string("(bağlanmamış)");
+		if (slot.kind == GLSLStorageBinding::Kind::StorageTexture) {
+			std::string problem = "bağlı değil";
+			if (resourceSet) {
+				for (const StorageTextureBinding& binding : resourceSet->desc.storageTextures) {
+					if (binding.binding != slot.binding)
+						continue;
+					const Texture* texture = m_device.getTexture(binding.texture);
+					if (!texture || !texture->native || !hasFlag(texture->desc.usage, TextureUsage::Storage)) {
+						problem = "geçersiz ya da Storage kullanımlı değil";
+						break;
+					}
+					if (texture->desc.format != slot.format) {
+						problem = std::format("shader {} bekliyor, '{}' {}", getFormatName(slot.format), texture->desc.debugName,
+							getFormatName(texture->desc.format));
+						break;
+					}
+					const auto& glTexture = static_cast<const GLTexture&>(*texture->native);
+					GLuint id = 0;
+					GLboolean layered = GL_TRUE;
+					if (slot.dimension == TextureDimension::Texture2D && glTexture.dimension == TextureDimension::Texture2D) {
+						id = glTexture.id;
+						layered = GL_FALSE;
+					}
+					else if (slot.dimension == TextureDimension::Texture2DArray && glTexture.dimension != TextureDimension::Texture3D) {
+						// image2DArray: küplerin yüzleri katman olarak (2D dizi görünümü).
+						id = glTexture.getView(GL_TEXTURE_2D_ARRAY, 0, glTexture.mipLevels, 0, glTexture.layers);
+					}
+					else if (slot.dimension == TextureDimension::Texture3D && glTexture.dimension == TextureDimension::Texture3D) {
+						id = glTexture.id;
+					}
+					if (!id || binding.mipLevel >= glTexture.mipLevels) {
+						problem = std::format("'{}' ({}) shader'daki RW{} bildirimiyle yazılamıyor", texture->desc.debugName,
+							dimensionName(texture->desc.dimension), dimensionName(slot.dimension));
+						break;
+					}
+					glBindImageTexture(slot.glBinding, id, static_cast<GLint>(binding.mipLevel), layered, 0, GL_READ_WRITE, glTexture.format.internalFormat);
+					problem.clear();
+					break;
+				}
+			}
+			if (!problem.empty()) {
+				reportOnce(std::format("ResourceSet '{}': shader'ın yazdığı u{} kullanılamıyor ({}); bu set'le yapılan çizim ve dispatch'ler atlanıyor.",
+					setName, slot.binding, problem));
+				return false;
+			}
+			continue;
+		}
+
+		const bool readOnly = slot.kind == GLSLStorageBinding::Kind::StructuredBuffer;
+		const char registerType = readOnly ? 't' : 'u';
+		std::string problem = "bağlı değil";
+		if (resourceSet) {
+			for (const BufferBinding& binding : readOnly ? resourceSet->desc.structuredBuffers : resourceSet->desc.storageBuffers) {
+				if (binding.binding != slot.binding)
+					continue;
+				const Buffer* buffer = m_device.getBuffer(binding.buffer);
+				if (!buffer || !buffer->native || !hasFlag(buffer->desc.usage, BufferUsage::Storage)) {
+					problem = "geçersiz ya da Storage kullanımlı değil";
+				}
+				else if (binding.offset % static_cast<uint64_t>(m_backend.getStorageBufferAlignment()) != 0 || binding.offset >= buffer->desc.size) {
+					problem = std::format("offset {} hizalı değil, {}'ün katı olmalı", binding.offset, m_backend.getStorageBufferAlignment());
+				}
+				else {
+					const uint64_t size = binding.size ? std::min(binding.size, buffer->desc.size - binding.offset) : buffer->desc.size - binding.offset;
+					glBindBufferRange(GL_SHADER_STORAGE_BUFFER, slot.glBinding, static_cast<const GLBuffer&>(*buffer->native).id,
+						static_cast<GLintptr>(binding.offset), static_cast<GLsizeiptr>(size));
+					problem.clear();
+				}
+				break;
+			}
+		}
+		if (problem.empty())
+			continue;
+		if (readOnly) {
+			glBindBufferBase(GL_SHADER_STORAGE_BUFFER, slot.glBinding, m_backend.getFallbackStorageBuffer());
+			continue;
+		}
+		reportOnce(std::format("ResourceSet '{}': shader'ın yazdığı {}{} kullanılamıyor ({}); bu set'le yapılan çizim ve dispatch'ler atlanıyor.",
+			setName, registerType, slot.binding, problem));
+		return false;
+	}
+	return true;
 }
 
 void GLCommandList::onTextureDestroyed(GLuint id) {
 	for (GLuint& bound : m_boundTextures)
 		if (bound == id) bound = 0;
+	m_resourcesDirty = true;
 }
 
 void GLCommandList::onSamplerDestroyed(GLuint id) {
@@ -406,11 +657,31 @@ void GLCommandList::onSamplerDestroyed(GLuint id) {
 		if (bound == id) bound = 0;
 }
 
+void GLCommandList::flushPushConstants(uint32_t programSize) {
+	// Push constant'lar: frame'in upload ring'ine kopyalanır ve ayrılmış uniform binding'ine bağlanır (grafik ve compute ortak).
+	const uint32_t size = std::max(m_pushConstantExtent, programSize);
+	if (!m_pushConstantsDirty && size <= m_pushConstantsUploaded)
+		return;
+	if (size > 0) {
+		const GLBackend::UniformAllocation allocation = m_backend.allocateUniform(size);
+		if (allocation.cpu)
+			std::memcpy(allocation.cpu, m_pushConstants.data(), size);
+		else
+			glNamedBufferSubData(allocation.buffer, 0, size, m_pushConstants.data());
+		glBindBufferRange(GL_UNIFORM_BUFFER, GLSLBindings::PushConstants, allocation.buffer, allocation.offset, size);
+	}
+	m_pushConstantsUploaded = size;
+	m_pushConstantsDirty = false;
+}
+
+// --- Çizim ---
+
 bool GLCommandList::prepareDraw() {
-	if (!m_pipeline || m_skipPass) {
+	if (!m_pipeline || m_skipPass || !m_inRendering) {
 		++m_stats.skippedDraws;
 		return false;
 	}
+	useProgram(m_pipeline->program);	// arada dispatch yapıldıysa compute programı bağlı olabilir
 
 	// Vertex buffer'lar: format pipeline'ın VAO'sunda; buffer'lar burada bağlanır.
 	for (uint32_t slot = 0; m_dirtyVertexBuffers != 0 && slot < MaxVertexBuffers; ++slot) {
@@ -429,22 +700,15 @@ bool GLCommandList::prepareDraw() {
 		m_indexBufferDirty = false;
 	}
 
-	if (m_samplersDirty)
-		bindSamplers();
-
-	// Push constant'lar: frame'in upload ring'ine kopyalanır ve ayrılmış uniform binding'ine bağlanır.
-	if (m_pushConstantsDirty) {
-		const uint32_t size = std::max(m_pushConstantExtent, m_pipelinePushConstantSize);
-		if (size > 0) {
-			const GLBackend::UniformAllocation allocation = m_backend.allocateUniform(size);
-			if (allocation.cpu)
-				std::memcpy(allocation.cpu, m_pushConstants.data(), size);
-			else
-				glNamedBufferSubData(allocation.buffer, 0, size, m_pushConstants.data());
-			glBindBufferRange(GL_UNIFORM_BUFFER, GLSLBindings::PushConstants, allocation.buffer, allocation.offset, size);
+	if (m_resourcesDirty || m_appliedResources != &m_pipeline->resources) {
+		if (!applyResources(m_pipeline->resources)) {
+			++m_stats.skippedDraws;
+			return false;
 		}
-		m_pushConstantsDirty = false;
+		m_appliedResources = &m_pipeline->resources;
+		m_resourcesDirty = false;
 	}
+	flushPushConstants(m_pipelinePushConstantSize);
 	return true;
 }
 
@@ -476,6 +740,112 @@ void GLCommandList::drawIndexed(uint32_t indexCount, uint32_t instanceCount, uin
 	countPrimitives(indexCount, instanceCount);
 }
 
+void GLCommandList::recordDrawIndirect(bool indexed, BufferHandle arguments, uint64_t offset, uint32_t drawCount, uint32_t stride) {
+	const char* command = indexed ? "drawIndexedIndirect" : "drawIndirect";
+	uint64_t bytes = 0;
+	if (drawCount == 0)
+		return;
+	if (!Validation::drawIndirectLayout(command, indexed, drawCount, stride, bytes)) {
+		++m_stats.skippedDraws;
+		return;
+	}
+	const Buffer* buffer = Validation::indirectArguments(m_device, command, arguments, offset, bytes);
+	if (!buffer || (indexed && !Validation::indirectIndexOffset(command, m_indexOffset))) {
+		++m_stats.skippedDraws;
+		return;
+	}
+	if (!prepareDraw())
+		return;
+	const GLuint id = static_cast<const GLBuffer&>(*buffer->native).id;
+	if (id != m_boundIndirectBuffer) {
+		glBindBuffer(GL_DRAW_INDIRECT_BUFFER, id);
+		m_boundIndirectBuffer = id;
+	}
+	const void* at = reinterpret_cast<const void*>(static_cast<uintptr_t>(offset));
+	if (indexed)
+		glMultiDrawElementsIndirect(m_pipeline->topology, m_indexType == IndexType::U16 ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT, at,
+			static_cast<GLsizei>(drawCount), static_cast<GLsizei>(stride));
+	else
+		glMultiDrawArraysIndirect(m_pipeline->topology, at, static_cast<GLsizei>(drawCount), static_cast<GLsizei>(stride));
+	m_stats.drawCalls += drawCount;
+}
+
+void GLCommandList::drawIndirect(BufferHandle arguments, uint64_t offset, uint32_t drawCount, uint32_t stride) {
+	recordDrawIndirect(false, arguments, offset, drawCount, stride);
+}
+
+void GLCommandList::drawIndexedIndirect(BufferHandle arguments, uint64_t offset, uint32_t drawCount, uint32_t stride) {
+	recordDrawIndirect(true, arguments, offset, drawCount, stride);
+}
+
+// --- Compute ---
+
+bool GLCommandList::prepareDispatch(const char* command) {
+	if (!checkOutsideRendering(command))
+		return false;
+	if (!m_computePipeline) {
+		++m_stats.skippedDraws;
+		return false;
+	}
+	useProgram(m_computePipeline->program);
+	if (m_resourcesDirty || m_appliedResources != &m_computePipeline->resources) {
+		if (!applyResources(m_computePipeline->resources)) {
+			++m_stats.skippedDraws;
+			return false;
+		}
+		m_appliedResources = &m_computePipeline->resources;
+		m_resourcesDirty = false;
+	}
+	flushPushConstants(m_computePushConstantSize);
+	return true;
+}
+
+void GLCommandList::dispatch(uint32_t groupsX, uint32_t groupsY, uint32_t groupsZ) {
+	if (groupsX == 0 || groupsY == 0 || groupsZ == 0)
+		return;
+	const GLint* limits = m_backend.getMaxWorkGroupCount();
+	if (groupsX > static_cast<uint32_t>(limits[0]) || groupsY > static_cast<uint32_t>(limits[1]) || groupsZ > static_cast<uint32_t>(limits[2])) {
+		CATALYST_CORE_ERROR("dispatch: {0}x{1}x{2} grup, en fazla {3}x{4}x{5}.", groupsX, groupsY, groupsZ, limits[0], limits[1], limits[2]);
+		return;
+	}
+	if (!prepareDispatch("dispatch"))
+		return;
+	glDispatchCompute(groupsX, groupsY, groupsZ);
+	++m_stats.dispatches;
+}
+
+void GLCommandList::dispatchIndirect(BufferHandle arguments, uint64_t offset) {
+	const Buffer* buffer = Validation::indirectArguments(m_device, "dispatchIndirect", arguments, offset, sizeof(DispatchIndirectArguments));
+	if (!buffer || !prepareDispatch("dispatchIndirect"))
+		return;
+	glBindBuffer(GL_DISPATCH_INDIRECT_BUFFER, static_cast<const GLBuffer&>(*buffer->native).id);
+	glDispatchComputeIndirect(static_cast<GLintptr>(offset));
+	++m_stats.dispatches;
+}
+
+// --- Kaynak durumları ---
+
+void GLCommandList::barrier(std::span<const TextureBarrier> textures, std::span<const BufferBarrier> buffers) {
+	if (!checkOutsideRendering("barrier"))
+		return;
+	// GL düzen bilmez; yalnızca shader'ın yazdığı (StorageReadWrite) veriyi sonraki kullanıma görünür yapmak gerekir.
+	GLbitfield bits = 0;
+	for (const TextureBarrier& request : textures) {
+		if (request.before == ResourceState::StorageReadWrite)
+			bits |= memoryBarrierBits(request.after);
+		++m_stats.barriers;
+	}
+	for (const BufferBarrier& request : buffers) {
+		if (request.before == ResourceState::StorageReadWrite)
+			bits |= memoryBarrierBits(request.after);
+		++m_stats.barriers;
+	}
+	if (bits)
+		glMemoryBarrier(bits);
+}
+
+// --- Kopyalar ---
+
 bool GLCommandList::checkOutsideRendering(const char* command) const {
 	// GL buna izin verir ama Vulkan/D3D12 vermez: aynı kod her backend'de aynı davransın.
 	if (m_inRendering) {
@@ -483,6 +853,18 @@ bool GLCommandList::checkOutsideRendering(const char* command) const {
 		return false;
 	}
 	return true;
+}
+
+void GLCommandList::fillBuffer(BufferHandle handle, uint64_t offset, uint64_t size, uint32_t value) {
+	if (!checkOutsideRendering("fillBuffer"))
+		return;
+	const Buffer* buffer = Validation::fillBuffer(m_device, handle, offset, size);
+	if (!buffer)
+		return;
+	const uint64_t range = size ? size : (buffer->desc.size - offset) / 4 * 4;
+	glClearNamedBufferSubData(static_cast<const GLBuffer&>(*buffer->native).id, GL_R32UI, static_cast<GLintptr>(offset),
+		static_cast<GLsizeiptr>(range), GL_RED_INTEGER, GL_UNSIGNED_INT, &value);
+	++m_stats.copies;
 }
 
 void GLCommandList::copyBuffer(BufferHandle source, uint64_t sourceOffset, BufferHandle destination, uint64_t destinationOffset, uint64_t size) {
@@ -503,10 +885,12 @@ void GLCommandList::copyTextureToBuffer(TextureHandle source, uint32_t mipLevel,
 	const auto& texture = static_cast<const GLTexture&>(*copy.texture->native);
 	const GLuint buffer = static_cast<const GLBuffer&>(*copy.buffer->native).id;
 	// Render target'lar sol üst orijinle çizildiği için 0. satır görüntünün üstüdür: satır sırası Vulkan/D3D12 ile aynı.
+	// z/depth: dizilerde katmanlar (küpte yüzler), 3D'de derinlik dilimleri.
 	glBindBuffer(GL_PIXEL_PACK_BUFFER, buffer);
-	glGetTextureSubImage(texture.id, static_cast<GLint>(mipLevel), static_cast<GLint>(copy.region.x), static_cast<GLint>(copy.region.y), 0,
-		static_cast<GLsizei>(copy.region.width), static_cast<GLsizei>(copy.region.height), 1, texture.format.format, texture.format.type,
-		static_cast<GLsizei>(copy.byteSize), reinterpret_cast<void*>(static_cast<uintptr_t>(destinationOffset)));
+	glGetTextureSubImage(texture.id, static_cast<GLint>(mipLevel), static_cast<GLint>(copy.region.x), static_cast<GLint>(copy.region.y),
+		static_cast<GLint>(copy.region.z), static_cast<GLsizei>(copy.region.width), static_cast<GLsizei>(copy.region.height),
+		static_cast<GLsizei>(copy.region.depth), texture.format.format, texture.format.type, static_cast<GLsizei>(copy.byteSize),
+		reinterpret_cast<void*>(static_cast<uintptr_t>(destinationOffset)));
 	glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
 	++m_stats.copies;
 }
@@ -520,12 +904,12 @@ void GLCommandList::copyBufferToTexture(BufferHandle source, uint64_t sourceOffs
 	const auto& texture = static_cast<const GLTexture&>(*copy.texture->native);
 	const GLuint buffer = static_cast<const GLBuffer&>(*copy.buffer->native).id;
 	glBindBuffer(GL_PIXEL_UNPACK_BUFFER, buffer);
-	glTextureSubImage2D(texture.id, static_cast<GLint>(mipLevel), static_cast<GLint>(copy.region.x), static_cast<GLint>(copy.region.y),
-		static_cast<GLsizei>(copy.region.width), static_cast<GLsizei>(copy.region.height), texture.format.format, texture.format.type,
-		reinterpret_cast<const void*>(static_cast<uintptr_t>(sourceOffset)));
+	texture.upload(mipLevel, copy.region, reinterpret_cast<const void*>(static_cast<uintptr_t>(sourceOffset)));
 	glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
 	++m_stats.copies;
 }
+
+// --- Etiketler ve zaman ölçümü ---
 
 void GLCommandList::beginLabel(const char* name) {
 	glPushDebugGroup(GL_DEBUG_SOURCE_APPLICATION, 0, -1, name);
@@ -533,4 +917,10 @@ void GLCommandList::beginLabel(const char* name) {
 
 void GLCommandList::endLabel() {
 	glPopDebugGroup();
+}
+
+void GLCommandList::writeTimestamp(uint32_t query) {
+	// Önceki bütün komutlar bitince yazılır (Vulkan'daki ALL_COMMANDS zaman damgası gibi).
+	if (m_timestampQueries)
+		glQueryCounter(m_timestampQueries[query], GL_TIMESTAMP);
 }

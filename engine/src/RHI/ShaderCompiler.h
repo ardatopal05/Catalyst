@@ -41,12 +41,15 @@ namespace Catalyst::RHI {
 		std::vector<UniformMemberReflection> members;
 	};
 
-	// Texture (tN) ve sampler (sN) bağlamaları. binding, HLSL'deki register numarasıdır.
+	// Texture (tN), sampler (sN), StructuredBuffer (tN) ve okunup yazılan kaynak (uN) bağlamaları. binding, HLSL'deki
+	// register numarasıdır.
 	struct ResourceReflection {
 		std::string name;
 		uint32_t set = 0;
 		uint32_t binding = 0;
 		ShaderStage stages = ShaderStage::None;
+		TextureDimension dimension = TextureDimension::Texture2D;	// texture'larda
+		Format format = Format::Unknown;	// RWTexture'larda: [[vk::image_format("...")]] ile verilen format
 	};
 
 	struct VertexInputReflection {
@@ -62,6 +65,10 @@ namespace Catalyst::RHI {
 		std::vector<ResourceReflection> textures;
 		std::vector<ResourceReflection> samplers;
 		std::vector<VertexInputReflection> vertexInputs;
+		std::vector<ResourceReflection> structuredBuffers;	// tN: StructuredBuffer / ByteAddressBuffer
+		std::vector<ResourceReflection> storageBuffers;		// uN: RWStructuredBuffer / RWByteAddressBuffer
+		std::vector<ResourceReflection> storageTextures;	// uN: RWTexture*
+		uint32_t threadGroupSize[3] = { 0, 0, 0 };			// compute: [numthreads(x, y, z)]
 	};
 
 	// OpenGL: HLSL'de ayrı olan texture ve sampler, GLSL'de birleşik `sampler2D` olur. Texture kendi birimine
@@ -72,6 +79,17 @@ namespace Catalyst::RHI {
 		bool hasSampler = true;		// false: texture sampler'sız okunuyor (Texture2D.Load)
 		uint32_t samplerSet = 0;
 		uint32_t samplerBinding = 0;
+	};
+
+	// OpenGL'de okunup yazılan kaynakların bağlama noktaları (set'ten bağımsız, register'a göre): StructuredBuffer tN ->
+	// SSBO N, RWStructuredBuffer uN -> SSBO 8 + N, RWTexture uN -> image birimi N. Bir shader'da aynı register numarası
+	// iki set'te kullanılamaz (derleyici hata verir). Çizimde/dispatch'te bu tabloya göre bağlanır.
+	struct GLSLStorageBinding {
+		enum class Kind : uint8_t { StructuredBuffer, StorageBuffer, StorageTexture };
+		Kind kind = Kind::StructuredBuffer;
+		uint32_t set = 0;
+		uint32_t binding = 0;	// HLSL register
+		uint32_t glBinding = 0;
 	};
 
 	struct CompiledShaderStage {
@@ -85,6 +103,7 @@ namespace Catalyst::RHI {
 		std::vector<CompiledShaderStage> stages;
 		ShaderReflection reflection;
 		std::vector<GLSLSamplerBinding> glslSamplers;	// yalnızca ShaderTarget::GLSL
+		std::vector<GLSLStorageBinding> glslStorage;	// yalnızca ShaderTarget::GLSL
 	};
 
 	struct ShaderCompileResult {
@@ -92,6 +111,9 @@ namespace Catalyst::RHI {
 		CompiledShader shader;
 		std::string errors;
 		uint32_t stagesFromCache = 0;
+		// #include edilen dosyalar (çözülmüş gerçek yollar; başarısız derlemede de dolu olabilir: hata bir include'daysa
+		// o dosya düzeltilince yeniden denenir).
+		std::vector<std::filesystem::path> dependencies;
 	};
 
 	// SPIR-V'de bir set içindeki bütün kaynaklar tek binding uzayını paylaşır (Vulkan descriptor set layout'u).
@@ -101,7 +123,8 @@ namespace Catalyst::RHI {
 		constexpr uint32_t UniformBuffer = 0;
 		constexpr uint32_t Texture = 16;
 		constexpr uint32_t Sampler = 32;
-		static_assert(MaxUniformBuffersPerSet <= Texture && Texture + MaxTexturesPerSet <= Sampler);
+		constexpr uint32_t Storage = 48;
+		static_assert(MaxUniformBuffersPerSet <= Texture && Texture + MaxTexturesPerSet <= Sampler && Sampler + MaxSamplersPerSet <= Storage);
 	}
 
 	// OpenGL'in tip başına tek düz binding uzayına, (set, register) çiftlerinin eşlenmesi.
@@ -128,9 +151,12 @@ namespace Catalyst::RHI {
 
 		bool isAvailable() const;
 
-		// SPIR-V önbelleği (kaynak + giriş noktası + derleyici sürümü + argümanlar -> SPIR-V). Boş yol = kapalı.
-		// TODO(Faz 6): #include edilen dosyalar anahtara dahil değil; dosya izleyici ile bağımlılık takibi gelecek.
+		// SPIR-V önbelleği (kaynak + giriş noktası + tanımlar + derleyici sürümü + argümanlar -> SPIR-V). Her kaydın
+		// yanında #include ettiği dosyaların içerik özetleri tutulur; biri değişmişse kayıt kullanılmaz. Boş yol = kapalı.
 		void setCacheDirectory(const std::filesystem::path& directory) { m_cacheDirectory = directory; }
+		// #include "..." aramasına eklenen klasör (önce shader'ın kendi klasörüne bakılır). Motorun ortak shader
+		// dosyaları için engine://shaders.
+		void addIncludeDirectory(const std::filesystem::path& directory);
 
 		// sourcePath gerçek dosya yolu olmalı (sanal yol değil); #include'lar onun klasörüne göre çözülür.
 		ShaderCompileResult compile(const std::filesystem::path& sourcePath, const ShaderDesc& desc, ShaderTarget target);
@@ -138,5 +164,6 @@ namespace Catalyst::RHI {
 		struct Impl;
 		std::unique_ptr<Impl> m_impl;
 		std::filesystem::path m_cacheDirectory;
+		std::vector<std::filesystem::path> m_includeDirectories;
 	};
 }

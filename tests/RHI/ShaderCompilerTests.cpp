@@ -23,7 +23,59 @@ namespace {
 			std::error_code ec;
 			std::filesystem::remove_all(directory, ec);
 		}
+		// Yanına başka bir dosya (ör. #include edilen) yazar.
+		std::filesystem::path write(const std::string& name, const std::string& text) const {
+			const std::filesystem::path file = directory / name;
+			std::filesystem::create_directories(file.parent_path());
+			std::ofstream(file, std::ios::binary | std::ios::trunc) << text;
+			return file;
+		}
 	};
+
+	const ResourceReflection* findResource(const std::vector<ResourceReflection>& list, const char* name) {
+		for (const ResourceReflection& resource : list)
+			if (resource.name == name)
+				return &resource;
+		return nullptr;
+	}
+
+	const GLSLStorageBinding* findStorage(const CompiledShader& shader, GLSLStorageBinding::Kind kind, uint32_t binding) {
+		for (const GLSLStorageBinding& storage : shader.glslStorage)
+			if (storage.kind == kind && storage.binding == binding)
+				return &storage;
+		return nullptr;
+	}
+
+	const char* ComputeShader = R"(
+struct Particle { float4 position; float4 velocity; };
+StructuredBuffer<Particle> u_Input : register(t1, space0);
+RWStructuredBuffer<Particle> u_Output : register(u0, space0);
+RWStructuredBuffer<uint> u_Counter : register(u2, space1);
+[[vk::image_format("rgba16f")]] RWTexture2D<float4> u_Image : register(u1, space0);
+[[vk::image_format("r32f")]] RWTexture3D<float> u_Volume : register(u3, space1);
+[[vk::image_format("rgba8")]] RWTexture2DArray<float4> u_Layers : register(u4, space0);
+Texture2DArray u_Shadows : register(t2, space1);
+TextureCube u_Sky : register(t3, space1);
+Texture3D u_Noise : register(t4, space1);
+SamplerState u_Sampler : register(s0, space1);
+struct Params { uint count; float scale; };
+[[vk::push_constant]] ConstantBuffer<Params> u_Params;
+
+[numthreads(64, 2, 1)]
+void CSMain(uint3 id : SV_DispatchThreadID) {
+	if (id.x >= u_Params.count) return;
+	Particle p = u_Input[id.x];
+	float4 sampled = u_Shadows.SampleLevel(u_Sampler, float3(0.5, 0.5, 1), 0) + u_Sky.SampleLevel(u_Sampler, float3(1, 0, 0), 0)
+		+ u_Noise.SampleLevel(u_Sampler, float3(0.5, 0.5, 0.5), 0);
+	p.position += p.velocity * u_Params.scale + sampled;
+	u_Output[id.x] = p;
+	uint previous;
+	InterlockedAdd(u_Counter[0], 1, previous);
+	u_Image[id.xy] = p.position;
+	u_Volume[uint3(id.x, 0, 0)] = p.position.x;
+	u_Layers[uint3(id.xy, 2)] = p.velocity;
+}
+)";
 
 	const char* ValidShader = R"(
 cbuffer Camera : register(b0, space0) { float4x4 u_ViewProjection; };
@@ -263,5 +315,216 @@ float4 PSMain() : SV_Target { return u_Big.b[0]; }
 		const ShaderCompileResult result = compiler.compile(shader.path, {}, ShaderTarget::GLSL);
 		CHECK_FALSE(result.success);
 		CHECK(result.errors.find("128") != std::string::npos);
+	}
+
+	TEST_CASE("compute: thread grubu, okunup yazılan kaynaklar ve GL bağlama noktaları") {
+		ShaderCompiler compiler;
+		REQUIRE(compiler.isAvailable());
+		TempShader shader(ComputeShader);
+		ShaderDesc desc;
+		desc.computeEntry = "CSMain";
+		REQUIRE(desc.isCompute());
+
+		for (ShaderTarget target : { ShaderTarget::GLSL, ShaderTarget::SPIRV }) {
+			const ShaderCompileResult result = compiler.compile(shader.path, desc, target);
+			INFO(result.errors);
+			REQUIRE(result.success);
+			REQUIRE(result.shader.stages.size() == 1);
+			CHECK(result.shader.stages[0].stage == ShaderStage::Compute);
+			const ShaderReflection& reflection = result.shader.reflection;
+			CHECK(reflection.threadGroupSize[0] == 64);
+			CHECK(reflection.threadGroupSize[1] == 2);
+			CHECK(reflection.threadGroupSize[2] == 1);
+			CHECK(reflection.pushConstantSize == 8);
+
+			// StructuredBuffer tN, RWStructuredBuffer uN ayrı listelerde; register numaraları HLSL'deki gibi.
+			REQUIRE(reflection.structuredBuffers.size() == 1);
+			CHECK(reflection.structuredBuffers[0].name == "u_Input");
+			CHECK(reflection.structuredBuffers[0].binding == 1);
+			CHECK(reflection.structuredBuffers[0].stages == ShaderStage::Compute);
+			REQUIRE(reflection.storageBuffers.size() == 2);
+			REQUIRE(findResource(reflection.storageBuffers, "u_Output"));
+			CHECK(findResource(reflection.storageBuffers, "u_Output")->binding == 0);
+			REQUIRE(findResource(reflection.storageBuffers, "u_Counter"));
+			CHECK(findResource(reflection.storageBuffers, "u_Counter")->set == 1);
+			CHECK(findResource(reflection.storageBuffers, "u_Counter")->binding == 2);
+
+			// RWTexture'lar: şekil ve shader'da yazılan format.
+			REQUIRE(reflection.storageTextures.size() == 3);
+			const ResourceReflection* image = findResource(reflection.storageTextures, "u_Image");
+			const ResourceReflection* volume = findResource(reflection.storageTextures, "u_Volume");
+			const ResourceReflection* layers = findResource(reflection.storageTextures, "u_Layers");
+			REQUIRE(image);
+			REQUIRE(volume);
+			REQUIRE(layers);
+			CHECK(image->binding == 1);
+			CHECK(image->format == Format::R16G16B16A16_Float);
+			CHECK(image->dimension == TextureDimension::Texture2D);
+			CHECK(volume->set == 1);
+			CHECK(volume->format == Format::R32_Float);
+			CHECK(volume->dimension == TextureDimension::Texture3D);
+			CHECK(layers->format == Format::R8G8B8A8_UNorm);
+			CHECK(layers->dimension == TextureDimension::Texture2DArray);
+
+			// Örneklenen texture'ların şekli de yansıtılır (görünüm bildirime göre seçilir).
+			REQUIRE(reflection.textures.size() == 3);
+			CHECK(findResource(reflection.textures, "u_Shadows")->dimension == TextureDimension::Texture2DArray);
+			CHECK(findResource(reflection.textures, "u_Sky")->dimension == TextureDimension::TextureCube);
+			CHECK(findResource(reflection.textures, "u_Noise")->dimension == TextureDimension::Texture3D);
+
+			if (target == ShaderTarget::GLSL) {
+				// GL: StructuredBuffer tN -> SSBO N, RWStructuredBuffer uN -> SSBO 8 + N, RWTexture uN -> image birimi N.
+				using Kind = GLSLStorageBinding::Kind;
+				REQUIRE(result.shader.glslStorage.size() == 6);
+				REQUIRE(findStorage(result.shader, Kind::StructuredBuffer, 1));
+				CHECK(findStorage(result.shader, Kind::StructuredBuffer, 1)->glBinding == 1);
+				REQUIRE(findStorage(result.shader, Kind::StorageBuffer, 0));
+				CHECK(findStorage(result.shader, Kind::StorageBuffer, 0)->glBinding == MaxStructuredBuffersPerSet + 0);
+				REQUIRE(findStorage(result.shader, Kind::StorageBuffer, 2));
+				CHECK(findStorage(result.shader, Kind::StorageBuffer, 2)->glBinding == MaxStructuredBuffersPerSet + 2);
+				CHECK(findStorage(result.shader, Kind::StorageBuffer, 2)->set == 1);
+				REQUIRE(findStorage(result.shader, Kind::StorageTexture, 3));
+				CHECK(findStorage(result.shader, Kind::StorageTexture, 3)->glBinding == 3);
+				const std::string& glsl = result.shader.stages[0].glsl;
+				CHECK(glsl.find("local_size_x = 64") != std::string::npos);
+				CHECK(glsl.find("rgba16f") != std::string::npos);
+				CHECK(glsl.find("sampler2DArray") != std::string::npos);
+				CHECK(glsl.find("samplerCube") != std::string::npos);
+				CHECK(glsl.find("sampler3D") != std::string::npos);
+			}
+			else {
+				CHECK(result.shader.glslStorage.empty());
+			}
+		}
+	}
+
+	TEST_CASE("compute: hatalı kaynak bildirimleri reddedilir") {
+		ShaderCompiler compiler;
+		REQUIRE(compiler.isAvailable());
+		ShaderDesc desc;
+		desc.computeEntry = "CSMain";
+
+		// Format yazılmazsa DXC eleman tipinden çıkarır (float4 -> rgba32f, float -> r32f); çıkaramadığında format yazılmalı
+		// (GL'de zorunlu).
+		TempShader inferred(R"(
+RWTexture2D<float4> u_Color : register(u0);
+RWTexture2D<float> u_Single : register(u1);
+[numthreads(8, 8, 1)] void CSMain(uint3 id : SV_DispatchThreadID) { u_Color[id.xy] = 1; u_Single[id.xy] = 2; }
+)");
+		const ShaderCompileResult implicitFormats = compiler.compile(inferred.path, desc, ShaderTarget::GLSL);
+		INFO(implicitFormats.errors);
+		REQUIRE(implicitFormats.success);
+		REQUIRE(findResource(implicitFormats.shader.reflection.storageTextures, "u_Color"));
+		CHECK(findResource(implicitFormats.shader.reflection.storageTextures, "u_Color")->format == Format::R32G32B32A32_Float);
+		CHECK(findResource(implicitFormats.shader.reflection.storageTextures, "u_Single")->format == Format::R32_Float);
+
+		TempShader noFormat(R"(
+RWTexture2D<float3> u_Image : register(u0);
+[numthreads(8, 8, 1)] void CSMain(uint3 id : SV_DispatchThreadID) { u_Image[id.xy] = 1; }
+)");
+		const ShaderCompileResult formatless = compiler.compile(noFormat.path, desc, ShaderTarget::GLSL);
+		CHECK_FALSE(formatless.success);
+		CHECK(formatless.errors.find("image_format") != std::string::npos);
+
+		// StructuredBuffer t0-t7 aralığında.
+		TempShader highStructured(R"(
+StructuredBuffer<float> u_Input : register(t9);
+RWStructuredBuffer<float> u_Output : register(u0);
+[numthreads(64, 1, 1)] void CSMain(uint3 id : SV_DispatchThreadID) { u_Output[id.x] = u_Input[id.x]; }
+)");
+		const ShaderCompileResult structured = compiler.compile(highStructured.path, desc, ShaderTarget::GLSL);
+		CHECK_FALSE(structured.success);
+		CHECK(structured.errors.find("t9") != std::string::npos);
+
+		// GL'de aynı u register'ı iki set'te kullanılamaz.
+		TempShader clash(R"(
+RWStructuredBuffer<float> u_A : register(u1, space0);
+RWStructuredBuffer<float> u_B : register(u1, space2);
+[numthreads(64, 1, 1)] void CSMain(uint3 id : SV_DispatchThreadID) { u_A[id.x] = u_B[id.x]; }
+)");
+		const ShaderCompileResult clashing = compiler.compile(clash.path, desc, ShaderTarget::GLSL);
+		CHECK_FALSE(clashing.success);
+		CHECK(clashing.errors.find("çakışıyor") != std::string::npos);
+		// Vulkan'da set'ler ayrı binding uzayları: sorun yok.
+		CHECK(compiler.compile(clash.path, desc, ShaderTarget::SPIRV).success);
+	}
+
+	TEST_CASE("ön işlemci tanımları varyant üretir") {
+		ShaderCompiler compiler;
+		REQUIRE(compiler.isAvailable());
+		TempShader shader(R"(
+#ifndef QUALITY
+#define QUALITY 1
+#endif
+RWStructuredBuffer<uint> u_Output : register(u0);
+[numthreads(QUALITY * 8, 1, 1)] void CSMain(uint3 id : SV_DispatchThreadID) { u_Output[id.x] = QUALITY; }
+)");
+		compiler.setCacheDirectory(shader.directory / "cache");
+		ShaderDesc desc;
+		desc.computeEntry = "CSMain";
+		const ShaderCompileResult low = compiler.compile(shader.path, desc, ShaderTarget::GLSL);
+		desc.defines = { "QUALITY=4" };
+		const ShaderCompileResult high = compiler.compile(shader.path, desc, ShaderTarget::GLSL);
+		INFO(low.errors, high.errors);
+		REQUIRE(low.success);
+		REQUIRE(high.success);
+		CHECK(low.shader.reflection.threadGroupSize[0] == 8);
+		CHECK(high.shader.reflection.threadGroupSize[0] == 32);	// tanımlar önbellek anahtarında: ayrı kayıt
+		CHECK(high.stagesFromCache == 0);
+		const ShaderCompileResult again = compiler.compile(shader.path, desc, ShaderTarget::GLSL);
+		CHECK(again.stagesFromCache == 1);
+		CHECK(again.shader.reflection.threadGroupSize[0] == 32);
+	}
+
+	TEST_CASE("#include: bağımlılıklar kaydedilir, include değişince önbellek kullanılmaz") {
+		ShaderCompiler compiler;
+		REQUIRE(compiler.isAvailable());
+		TempShader shader(R"(
+#include "Common/Value.hlsli"
+#include "Shared.hlsli"
+RWStructuredBuffer<uint> u_Output : register(u0);
+[numthreads(1, 1, 1)] void CSMain(uint3 id : SV_DispatchThreadID) { u_Output[0] = VALUE + SHARED; }
+)");
+		const std::filesystem::path value = shader.write("Common/Value.hlsli", "#define VALUE 3\n");
+		// Ek include klasöründen (motorda engine://shaders gibi).
+		const std::filesystem::path shared = shader.write("extra/Shared.hlsli", "#define SHARED 10\n");
+		compiler.addIncludeDirectory(shader.directory / "extra");
+		compiler.setCacheDirectory(shader.directory / "cache");
+		ShaderDesc desc;
+		desc.computeEntry = "CSMain";
+
+		const auto contains = [](const std::vector<std::filesystem::path>& files, const std::filesystem::path& file) {
+			for (const std::filesystem::path& candidate : files)
+				if (std::filesystem::equivalent(candidate, file))
+					return true;
+			return false;
+		};
+		const ShaderCompileResult first = compiler.compile(shader.path, desc, ShaderTarget::GLSL);
+		INFO(first.errors);
+		REQUIRE(first.success);
+		CHECK(first.dependencies.size() == 2);
+		CHECK(contains(first.dependencies, value));
+		CHECK(contains(first.dependencies, shared));
+		CHECK(first.shader.stages[0].glsl.find("13u") != std::string::npos);
+
+		// Önbellekten gelen derleme de bağımlılıkları bilir (hot reload include değişikliğini görebilsin).
+		const ShaderCompileResult cached = compiler.compile(shader.path, desc, ShaderTarget::GLSL);
+		CHECK(cached.stagesFromCache == 1);
+		CHECK(cached.dependencies.size() == 2);
+		CHECK(contains(cached.dependencies, value));
+
+		// Ana dosya aynı, include değişti: önbellek kaydı geçersiz.
+		shader.write("Common/Value.hlsli", "#define VALUE 5\n");
+		const ShaderCompileResult changed = compiler.compile(shader.path, desc, ShaderTarget::GLSL);
+		INFO(changed.errors);
+		REQUIRE(changed.success);
+		CHECK(changed.stagesFromCache == 0);
+		CHECK(changed.shader.stages[0].glsl.find("15u") != std::string::npos);
+
+		// Hatalı include'da da bağımlılık bilinir: dosya düzeltilince yeniden denenir.
+		shader.write("Common/Value.hlsli", "#define VALUE (5 +\n");
+		const ShaderCompileResult broken = compiler.compile(shader.path, desc, ShaderTarget::GLSL);
+		CHECK_FALSE(broken.success);
+		CHECK(contains(broken.dependencies, value));
 	}
 }
