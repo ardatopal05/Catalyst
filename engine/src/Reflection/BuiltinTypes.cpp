@@ -20,6 +20,7 @@ using namespace Catalyst;
 void Reflection::registerBuiltinTypes() {
 	reflectEnum<ProjectionType>({ { "Perspective", ProjectionType::Perspective }, { "Orthographic", ProjectionType::Orthographic } });
 	reflectEnum<LightType>({ { "Directional", LightType::Directional }, { "Point", LightType::Point }, { "Spot", LightType::Spot } });
+	reflectEnum<ShadowResolution>({ { "Low", ShadowResolution::Low }, { "Medium", ShadowResolution::Medium }, { "High", ShadowResolution::High } });
 
 	reflect<Transform>("Transform")
 		.field("position", &Transform::position)
@@ -40,7 +41,15 @@ void Reflection::registerBuiltinTypes() {
 		.field("color", &Light::color)
 		.field("intensity", &Light::intensity, { .minimum = 0.0f, .hasMinimum = true })
 		.field("range", &Light::range, { .minimum = 0.0f, .hasMinimum = true, .tooltip = "Nokta / spot: ışığın ulaştığı mesafe (birim)" })
-		.field("spotAngle", &Light::spotAngle, { .rangeMin = 1.0f, .rangeMax = 179.0f, .hasRange = true, .tooltip = "Spot: koninin tam açısı (derece)" });
+		.field("spotAngle", &Light::spotAngle, { .rangeMin = 1.0f, .rangeMax = 179.0f, .hasRange = true, .tooltip = "Spot: koninin tam açısı (derece)" })
+		.field("shadows", &Light::shadows, { .tooltip = "Işığın önündeki nesneler gölge düşürür" })
+		.field("shadowResolution", &Light::shadowResolution, { .tooltip = "Gölgenin keskinliği: yüksek daha ince ayrıntı, daha fazla GPU süresi ve belleği" })
+		.field("shadowStrength", &Light::shadowStrength, { .rangeMin = 0.0f, .rangeMax = 1.0f, .hasRange = true, .tooltip = "0: gölge yok, 1: tam gölge" })
+		.field("shadowDistance", &Light::shadowDistance, { .minimum = 1.0f, .hasMinimum = true, .tooltip = "Directional: kameradan bu uzaklığa kadar gölge (birim). Küçük değer daha keskin gölge verir" })
+		.field("shadowBias", &Light::shadowBias, { .rangeMin = 0.0f, .rangeMax = 10.0f, .hasRange = true,
+			.tooltip = "Yüzeylerde çizgili lekeler varsa artırın; gölge nesneden kopuk görünüyorsa azaltın (1: otomatik)" })
+		.field("shadowNormalBias", &Light::shadowNormalBias, { .rangeMin = 0.0f, .rangeMax = 10.0f, .hasRange = true,
+			.tooltip = "Eğik yüzeylerdeki lekelere karşı; çok büyükse ince nesnelerin gölgesi incelir (1: otomatik)" });
 
 	// Fizik (roadmap 9.1)
 	reflectEnum<BodyType>({ { "Static", BodyType::Static }, { "Kinematic", BodyType::Kinematic }, { "Dynamic", BodyType::Dynamic } });
@@ -118,13 +127,15 @@ void Reflection::registerBuiltinTypes() {
 	reflect<MeshRenderer>("MeshRenderer")
 		.field("mesh", &MeshRenderer::mesh)
 		.field("materials", &MeshRenderer::materials)
-		.field("enabled", &MeshRenderer::enabled);
+		.field("enabled", &MeshRenderer::enabled)
+		.field("castShadows", &MeshRenderer::castShadows, { .tooltip = "Işıkların önündeyse gölge düşürür" });
 
 	reflect<SkinnedMeshRenderer>("SkinnedMeshRenderer")
 		.field("mesh", &SkinnedMeshRenderer::mesh)
 		.field("materials", &SkinnedMeshRenderer::materials)
 		.field("bones", &SkinnedMeshRenderer::bones, { .hideInInspector = true, .tooltip = "Mesh'in eklem sırasıyla kemik nesneleri" })
-		.field("enabled", &SkinnedMeshRenderer::enabled);
+		.field("enabled", &SkinnedMeshRenderer::enabled)
+		.field("castShadows", &SkinnedMeshRenderer::castShadows, { .tooltip = "Işıkların önündeyse gölge düşürür" });
 
 	reflect<Animator>("Animator")
 		.field("clips", &Animator::clips, { .tooltip = "Adıyla oynatılabilen klipler (animator->play(\"Walk\")). İlki oyun başında çalar." })

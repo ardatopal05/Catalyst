@@ -298,6 +298,59 @@ entities: []
 		CHECK(environment.sky == SkyMode::Color);
 	}
 
+	TEST_CASE("gölge ayarları kaydedilir; eski sahnelerde gölgeler açık") {
+		Scene scene;
+		Entity lamp = scene.createEntity("Lamba");
+		Light& light = lamp.addComponent<Light>();
+		light.type = LightType::Spot;
+		light.shadows = false;
+		light.shadowResolution = ShadowResolution::High;
+		light.shadowStrength = 0.6f;
+		light.shadowDistance = 45.0f;
+		light.shadowBias = 2.0f;
+		light.shadowNormalBias = 0.5f;
+		Entity box = scene.createEntity("Kutu");
+		box.addComponent<MeshRenderer>().castShadows = false;
+
+		Scene loaded;
+		REQUIRE(SceneSerializer::deserialize(loaded, SceneSerializer::serialize(scene)));
+		const Light& result = *loaded.findByName("Lamba").getComponent<Light>();
+		CHECK_FALSE(result.shadows);
+		CHECK(result.shadowResolution == ShadowResolution::High);
+		CHECK(result.shadowStrength == 0.6f);
+		CHECK(result.shadowDistance == 45.0f);
+		CHECK(result.shadowBias == 2.0f);
+		CHECK(result.shadowNormalBias == 0.5f);
+		CHECK_FALSE(loaded.findByName("Kutu").getComponent<MeshRenderer>()->castShadows);
+
+		const std::string old = R"(formatVersion: 1
+entities:
+  - id: "00000000000000A1"
+    name: "Güneş"
+    tag: ""
+    active: true
+    components:
+      Light:
+        type: Directional
+        intensity: 2
+  - id: "00000000000000A2"
+    name: "Kutu"
+    tag: ""
+    active: true
+    components:
+      MeshRenderer:
+        enabled: true
+)";
+		Scene oldScene;
+		std::string error;
+		REQUIRE_MESSAGE(SceneSerializer::deserialize(oldScene, old, &error), error);
+		const Light& sun = *oldScene.findByName("Güneş").getComponent<Light>();
+		CHECK(sun.shadows);
+		CHECK(sun.shadowResolution == ShadowResolution::Medium);
+		CHECK(sun.shadowDistance == 80.0f);
+		CHECK(oldScene.findByName("Kutu").getComponent<MeshRenderer>()->castShadows);
+	}
+
 	TEST_CASE("yeni sahnelerin gökyüzü atmosfer") {
 		Scene scene;
 		CHECK(scene.getEnvironment().sky == SkyMode::Atmosphere);

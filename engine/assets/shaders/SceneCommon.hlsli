@@ -1,7 +1,8 @@
 // Sahne shader'larının ortak sözleşmesi: frame verisi (set 0), standart vertex düzeni, nesne verisi (push constant)
 // ve skin'li mesh'lerin eklemleri (set 2). Materyal shader'ları bunu içerir: #include "SceneCommon.hlsli"
 // C++ karşılıkları: Renderer/SceneRenderer.h (FrameUniforms, LocalLightData, ObjectData, MaxLocalLights, MaxJoints).
-// Frame set'i (space0): b0 Frame, t0 BRDF tablosu (Lit.hlsl), t1 yansıma küpü, t2 küresel harmonikler, s0 linear sampler.
+// Frame set'i (space0): b0 Frame, t0 BRDF tablosu (Lit.hlsl), t1 yansıma küpü, t2 küresel harmonikler, t3 kaskatlar ve t4
+// gölge atlası (Shadows.hlsli), s0 linear sampler, s1 gölge karşılaştırma sampler'ı.
 //
 // Derinlik ters çevrilmiştir (reverse-Z): u_ViewProjection yakın düzlemi 1'e, uzak düzlemi 0'a götürür.
 #ifndef SCENE_COMMON_HLSLI
@@ -11,9 +12,19 @@ struct LocalLight {
 	float4 position;	// xyz, w: menzil
 	float4 color;		// rgb: linear renk * yoğunluk, w: 0 nokta, 1 spot
 	float4 direction;	// xyz: spot'un yönü (normalize), w: cos(dış yarım açı)
-	float4 parameters;	// x: cos(iç yarım açı)
+	float4 parameters;	// x: cos(iç yarım açı), y: gölgesinin u_LocalShadows'taki sırası + 1 (0: gölgesiz)
 };
 static const uint MaxLocalLights = 16;
+
+// Spot ve point ışıkların gölgesi (ShadowRenderer::LocalShadowData). Haritaları gölge atlasında (Shadows.hlsli).
+struct LocalShadow {
+	float4x4 matrices[6];	// dünya -> haritanın kırpma uzayı; spot: [0], point: küpün yüzleri (+X, -X, +Y, -Y, +Z, -Z)
+	float4 rects[6];		// haritaların atlastaki yeri (uv): xy sol üst köşe, zw boyut
+	float4 params;			// x: güç, y: bias, z: normal bias, w: ışıktan 1 birim uzakta bir texel'in dünya boyutu
+	float4 extra;			// x: 0 spot, 1 point
+};
+static const uint ShadowCascadeCount = 4;
+static const uint MaxLocalShadows = 16;
 
 cbuffer Frame : register(b0, space0) {
 	float4x4 u_ViewProjection;
@@ -28,6 +39,15 @@ cbuffer Frame : register(b0, space0) {
 	float4 u_SunDiskRadiance;	// rgb: güneş diskinin parlaklığı (atmosferden geçmiş; güneş yoksa 0)
 	float4 u_SkyParams;			// x: gökyüzü (0 renk, 1 atmosfer, 2 HDR görüntü), y: görüntünün dönüşü (radyan), z: parlaklık, w: 1 = ışık gökyüzünden (IBL)
 	float4 u_SkyExtra;			// x: kameranın yüksekliği (km), y: HDR görüntünün genişliği (texel)
+	float4 u_CameraForward;		// xyz: kameranın baktığı yön
+	// Directional ışığın kaskatlı gölgesi (Shadows.hlsli; ShadowRenderer::ShadowUniforms).
+	float4x4 u_CascadeMatrices[ShadowCascadeCount];	// dünya -> kaskatın kırpma uzayı
+	float4 u_CascadeSplits;		// kaskatların kameradan uzak sınırı (görüş derinliği)
+	float4 u_CascadeTexelSizes;	// kaskatların bir texel'inin dünya boyutu
+	float4 u_DirectionalShadow;	// x: güç (0: gölge yok), y: bias, z: normal bias, w: haritanın kenarı (texel)
+	float4 u_ShadowOptions;		// x: gölgenin bittiği derinlik, y: sönmenin başladığı derinlik, z: kaskat geçişinin payı, w: 1 = kaskatları renklendir
+	float4 u_ShadowAtlasSize;	// x: atlasın kenarı (texel), y: 1 / kenar
+	LocalShadow u_LocalShadows[MaxLocalShadows];
 };
 
 // Gökyüzünden gelen ışık (u_SkyParams.w = 1): pürüzlülüğe göre bulanıklaştırılmış yansıma küpü ve yayılan ışığın küresel

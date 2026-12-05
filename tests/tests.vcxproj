@@ -102,6 +102,7 @@
     <ClCompile Include="Renderer\MeshTests.cpp" />
     <ClCompile Include="Renderer\ModelLoaderTests.cpp" />
     <ClCompile Include="Renderer\AtmosphereTests.cpp" />
+    <ClCompile Include="Renderer\ShadowTests.cpp" />
     <ClCompile Include="Renderer\RenderGraphTests.cpp" />
     <ClCompile Include="RHI\RHITypesTests.cpp" />
     <ClCompile Include="RHI\ShaderCompilerTests.cpp" />

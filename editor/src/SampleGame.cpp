@@ -149,6 +149,16 @@ namespace {
 			forEachDescendant(root, remap);
 		}
 
+		// Gölge atmayan model (gökyüzü küresi, oyuncunun altındaki yardımcı gölge).
+		void noShadows(Entity root) {
+			const auto disable = [](Entity entity) {
+				if (MeshRenderer* renderer = entity.getComponent<MeshRenderer>())
+					renderer->castShadows = false;
+			};
+			disable(root);
+			forEachDescendant(root, disable);
+		}
+
 		// Modelin mesh'li nesnelerine şeklinin aynısı olan collider (hareket etmeyen arazi, taşlar).
 		void meshColliders(Entity root) {
 			forEachDescendant(root, [](Entity entity) {
@@ -455,7 +465,7 @@ std::vector<std::string> SampleGame::buildScene(EditorContext& context) {
 		light.color = Color(1.0f, 0.95f, 0.84f);
 		light.intensity = 1.7f;
 	}
-	s.model("Models/Gokyuzu.glb", Vector3::zero, 0.0f, 400.0f, {}, "Gökyüzü");
+	s.noShadows(s.model("Models/Gokyuzu.glb", Vector3::zero, 0.0f, 400.0f, {}, "Gökyüzü"));
 	const Entity camera = scene.findByName("Ana Kamera");
 	if (!camera) {
 		s.errors.push_back("Ana Kamera yok");
@@ -771,7 +781,9 @@ std::vector<std::string> SampleGame::buildScene(EditorContext& context) {
 		capsule.center = Vector3(0.0f, 0.5f, 0.0f);
 	}
 	const Entity fox = s.model("Models/Fox.glb", Vector3::zero, 180.0f, 0.01f, player, "Tilki");
+	// Oyuncunun hemen altındaki yardımcı gölge: güneş eğik gelse de zıplarken nereye konulacağı görünür.
 	const Entity playerShadow = s.model("Models/Golge.glb", player.getTransform().position, 0.0f, 1.0f, {}, "Oyuncunun Gölgesi");
+	s.noShadows(playerShadow);
 	if (s.script(player, "PlayerController")) {
 		s.set(player, "PlayerController", "model", fox);
 		s.set(player, "PlayerController", "cameraRig", camera);

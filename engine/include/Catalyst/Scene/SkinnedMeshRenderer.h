@@ -13,6 +13,7 @@ namespace Catalyst {
 		std::vector<Material> materials;	// alt mesh başına bir materyal (MeshRenderer gibi)
 		std::vector<Entity> bones;			// mesh'in eklem sırasıyla kemik nesneleri
 		bool enabled = true;
+		bool castShadows = true;			// ışıkların önündeyse gölge düşürür
 	};
 
 	template<>

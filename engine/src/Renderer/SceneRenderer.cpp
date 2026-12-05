@@ -6,6 +6,7 @@
 #include "Math/MathInterop.h"
 #include "Renderer/Atmosphere.h"
 #include "Renderer/DebugDraw.h"
+#include "Renderer/Frustum.h"
 #include "Renderer/Image.h"
 #include "Renderer/GpuMesh.h"
 #include "Renderer/RenderTarget.h"
@@ -75,35 +76,6 @@ namespace {
 	}
 	const glm::mat4 Identity{ 1.0f };
 
-	// viewProjection'ın görüş hacmi (derinlik 0..1): ax + by + cz + d >= 0 içeride.
-	struct Frustum {
-		glm::vec4 planes[6];
-
-		explicit Frustum(const glm::mat4& m) {
-			const glm::vec4 row0(m[0][0], m[1][0], m[2][0], m[3][0]);
-			const glm::vec4 row1(m[0][1], m[1][1], m[2][1], m[3][1]);
-			const glm::vec4 row2(m[0][2], m[1][2], m[2][2], m[3][2]);
-			const glm::vec4 row3(m[0][3], m[1][3], m[2][3], m[3][3]);
-			planes[0] = row3 + row0;	// sol
-			planes[1] = row3 - row0;	// sağ
-			planes[2] = row3 + row1;	// alt
-			planes[3] = row3 - row1;	// üst
-			planes[4] = row2;			// yakın (z >= 0)
-			planes[5] = row3 - row2;	// uzak (z <= w)
-		}
-
-		bool intersects(const AABB& box) const {
-			for (const glm::vec4& plane : planes) {
-				// Kutunun düzlemin normali yönündeki en uzak köşesi bile dışarıdaysa kutu tamamen dışarıda.
-				const glm::vec3 positive(plane.x >= 0.0f ? box.max.x : box.min.x, plane.y >= 0.0f ? box.max.y : box.min.y,
-					plane.z >= 0.0f ? box.max.z : box.min.z);
-				if (glm::dot(glm::vec3(plane), positive) + plane.w < 0.0f)
-					return false;
-			}
-			return true;
-		}
-	};
-
 	// Sıralama anahtarı: [63] saydam, opaklarda [62..61] pipeline (çift taraflı, skin) + [32..60] materyal + [0..31] uzaklık
 	// (önden arkaya); saydamlarda [31..62] ters uzaklık (arkadan öne). Pozitif float'ların bit deseni sırayı korur.
 	uint64_t makeSortKey(bool transparent, bool doubleSided, bool skinned, uint32_t material, float distance) {
@@ -120,6 +92,29 @@ SceneRenderer::SceneRenderer(RHI::Device& device, AssetManager& assets) : m_devi
 	CATALYST_PROFILE_FUNCTION();
 	m_ui = std::make_unique<UIRenderer>(device, assets);
 	m_sky = std::make_unique<SkyRenderer>(device, assets, ColorFormat, DepthFormat);
+	m_shadows = std::make_unique<ShadowRenderer>(device, assets);
+	m_shadowSampler = device.createSampler({
+		.mipFilter = RHI::Filter::Nearest,
+		.addressU = RHI::AddressMode::ClampToEdge, .addressV = RHI::AddressMode::ClampToEdge, .addressW = RHI::AddressMode::ClampToEdge,
+		.maxLod = 0.0f,
+		.debugName = "ShadowCompare",
+		.compareEnabled = true,
+		.compareOp = RHI::CompareOp::LessOrEqual,
+	});
+	// Gölgesiz görünümlerin boş haritaları: içerikleri (derinlik 1) graph'ta, cihaz her kurulunca temizlenir.
+	m_defaultCascades = device.createTexture({
+		.format = ShadowRenderer::DepthFormat,
+		.usage = RHI::TextureUsage::Sampled | RHI::TextureUsage::DepthStencilAttachment,
+		.recreatePolicy = RHI::RecreatePolicy::OwnerReuploads,
+		.debugName = "DefaultShadowCascades",
+		.dimension = RHI::TextureDimension::Texture2DArray,
+	});
+	m_defaultAtlas = device.createTexture({
+		.format = ShadowRenderer::DepthFormat,
+		.usage = RHI::TextureUsage::Sampled | RHI::TextureUsage::DepthStencilAttachment,
+		.recreatePolicy = RHI::RecreatePolicy::OwnerReuploads,
+		.debugName = "DefaultShadowAtlas",
+	});
 	m_compositeSampler = device.createSampler({
 		.mipFilter = RHI::Filter::Nearest,
 		.addressU = RHI::AddressMode::ClampToEdge, .addressV = RHI::AddressMode::ClampToEdge, .addressW = RHI::AddressMode::ClampToEdge,
@@ -200,6 +195,9 @@ SceneRenderer::~SceneRenderer() {
 			m_device.destroyBuffer(m_frameBuffers[frame][view]);
 	}
 	m_device.destroyTexture(m_brdfLut);
+	m_device.destroyTexture(m_defaultCascades);
+	m_device.destroyTexture(m_defaultAtlas);
+	m_device.destroySampler(m_shadowSampler);
 	m_device.destroyShader(m_debugShader);
 	m_device.destroyShader(m_compositeShader);
 	m_device.destroySampler(m_compositeSampler);
@@ -356,7 +354,7 @@ void SceneRenderer::renderEntityIds(RHI::CommandList& commandList, Scene& scene,
 	// Görünümün istatistikleri (son çizilen görünümün) bu geçişten etkilenmesin.
 	const SceneRenderStats stats = m_stats;
 	SceneHost::updateTransforms(scene);
-	extractDrawItems(scene, view);
+	extractDrawItems(scene, view, false);
 	m_stats = stats;
 
 	FrameUniforms uniforms{};
@@ -458,12 +456,13 @@ RHI::PipelineHandle SceneRenderer::getDebugViewPipeline(DebugViewMode mode, RHI:
 
 size_t SceneRenderer::SetKeyHash::operator()(const SetKey& key) const {
 	uint64_t hash = static_cast<uint64_t>(key.kind) * 0x9E3779B97F4A7C15ull;
-	for (const uint64_t value : { key.texture, key.first, key.second })
+	for (const uint64_t value : { key.texture, key.first, key.second, key.cascades, key.atlas })
 		hash = (hash ^ value) * 0xBF58476D1CE4E5B9ull + (hash >> 29);
 	return static_cast<size_t>(hash);
 }
 
-RHI::ResourceSetHandle SceneRenderer::getResourceSet(SetKind kind, RHI::TextureHandle texture, RHI::BufferHandle first, RHI::BufferHandle second) {
+RHI::ResourceSetHandle SceneRenderer::getResourceSet(SetKind kind, RHI::TextureHandle texture, RHI::BufferHandle first, RHI::BufferHandle second,
+	RHI::TextureHandle cascades, RHI::TextureHandle atlas) {
 	const uint64_t frame = m_device.getFrameNumber();
 	// Kullanılmayanlar (ör. boyutlanınca bırakılan eski texture'ların set'leri) temizlenir.
 	std::erase_if(m_resourceSets, [&](const auto& entry) {
@@ -473,7 +472,13 @@ RHI::ResourceSetHandle SceneRenderer::getResourceSet(SetKind kind, RHI::TextureH
 		return unused;
 	});
 
-	const SetKey key{ handleKey(texture), handleKey(first), handleKey(second), kind };
+	if (kind == SetKind::Frame) {
+		if (!cascades.isValid())
+			cascades = m_defaultCascades;
+		if (!atlas.isValid())
+			atlas = m_defaultAtlas;
+	}
+	const SetKey key{ handleKey(texture), handleKey(first), handleKey(second), handleKey(cascades), handleKey(atlas), kind };
 	auto it = m_resourceSets.find(key);
 	if (it == m_resourceSets.end()) {
 		RHI::ResourceSetDesc desc;
@@ -503,10 +508,12 @@ RHI::ResourceSetHandle SceneRenderer::getResourceSet(SetKind kind, RHI::TextureH
 			desc.debugName = "AutoExposure";
 			break;
 		case SetKind::Frame:
-			// SceneCommon.hlsli: b0 frame verisi, t0 BRDF tablosu, t1 yansıma küpü, t2 küresel harmonikler, s0 linear.
+			// SceneCommon.hlsli: b0 frame verisi, t0 BRDF tablosu, t1 yansıma küpü, t2 küresel harmonikler, t3 kaskatlar,
+			// t4 gölge atlası, s0 linear, s1 gölge karşılaştırması.
 			desc.buffers = { { .binding = 0, .buffer = first } };
-			desc.textures = { { .binding = 0, .texture = m_brdfLut }, { .binding = 1, .texture = texture } };
-			desc.samplers = { { .binding = 0, .sampler = m_sky->getLinearSampler() } };
+			desc.textures = { { .binding = 0, .texture = m_brdfLut }, { .binding = 1, .texture = texture }, { .binding = 3, .texture = cascades },
+				{ .binding = 4, .texture = atlas } };
+			desc.samplers = { { .binding = 0, .sampler = m_sky->getLinearSampler() }, { .binding = 1, .sampler = m_shadowSampler } };
 			desc.structuredBuffers = { { .binding = 2, .buffer = second } };
 			desc.debugName = "SceneFrame";
 			break;
@@ -562,7 +569,13 @@ void SceneRenderer::extractLights(Scene& scene, const RenderView& view, FrameUni
 	struct Candidate {
 		float distanceSquared;
 		LocalLightData data;
+		bool shadows;
+		ShadowRenderer::LocalLight shadow;
 	};
+	m_shadowLocals.clear();
+	m_shadowLightSlots.clear();
+	m_hasDirectionalShadow = false;
+	const auto resolution = [](ShadowResolution value, uint32_t low) { return low << std::min(static_cast<uint32_t>(value), 2u); };
 	std::vector<Candidate> locals;
 	bool hasDirectional = false;
 	uint32_t lightCount = 0;
@@ -582,6 +595,11 @@ void SceneRenderer::extractLights(Scene& scene, const RenderView& view, FrameUni
 				uniforms.lightColor = glm::vec4(radiance, 1.0f);
 				sun.direction = -direction;
 				sun.radiance = radiance;
+				if (light.shadows) {
+					m_hasDirectionalShadow = true;
+					m_directionalShadow = { direction, light.shadowStrength, light.shadowBias, light.shadowNormalBias, light.shadowDistance,
+						resolution(light.shadowResolution, 1024) };
+				}
 			}
 			continue;
 		}
@@ -593,7 +611,18 @@ void SceneRenderer::extractLights(Scene& scene, const RenderView& view, FrameUni
 		data.direction = glm::vec4(direction, std::cos(halfAngle));
 		data.parameters = glm::vec4(std::cos(halfAngle * 0.75f), 0.0f, 0.0f, 0.0f);
 		const glm::vec3 offset = position - view.cameraPosition;
-		locals.push_back({ glm::dot(offset, offset), data });
+		ShadowRenderer::LocalLight shadow;
+		shadow.position = position;
+		shadow.direction = direction;
+		shadow.range = data.position.w;
+		shadow.spot = light.type == LightType::Spot;
+		shadow.halfAngle = halfAngle;
+		shadow.strength = light.shadowStrength;
+		shadow.bias = light.shadowBias;
+		shadow.normalBias = light.shadowNormalBias;
+		shadow.resolution = resolution(light.shadowResolution, 256);
+		shadow.priority = glm::dot(offset, offset);
+		locals.push_back({ glm::dot(offset, offset), data, light.shadows, shadow });
 	}
 	// Sınırdan fazlaysa kameraya en yakınlar.
 	if (locals.size() > MaxLocalLights) {
@@ -601,8 +630,13 @@ void SceneRenderer::extractLights(Scene& scene, const RenderView& view, FrameUni
 			[](const Candidate& a, const Candidate& b) { return a.distanceSquared < b.distanceSquared; });
 		locals.resize(MaxLocalLights);
 	}
-	for (size_t i = 0; i < locals.size(); ++i)
+	for (size_t i = 0; i < locals.size(); ++i) {
 		uniforms.lights[i] = locals[i].data;
+		if (locals[i].shadows) {
+			m_shadowLocals.push_back(locals[i].shadow);
+			m_shadowLightSlots.push_back(static_cast<uint32_t>(i));
+		}
+	}
 	uniforms.lightCount.x = static_cast<uint32_t>(locals.size());
 	m_stats.lights = lightCount;
 
@@ -629,11 +663,12 @@ void SceneRenderer::applySky(const Environment& environment, const RenderView& v
 	uniforms.sunDiskRadiance = glm::vec4(glm::min(disk, glm::vec3(30000.0f)), 0.0f);
 }
 
-void SceneRenderer::extractDrawItems(Scene& scene, const RenderView& view) {
+void SceneRenderer::extractDrawItems(Scene& scene, const RenderView& view, bool collectCasters) {
 	CATALYST_PROFILE_FUNCTION();
 	const entt::registry& registry = SceneHost::getRegistry(scene);
 	const Frustum frustum(view.getViewProjection());
 	m_drawItems.clear();
+	m_shadows->clearCasters();
 	const GpuMaterial* defaultMaterial = m_assets.getMaterial(BuiltinAssets::DefaultMaterial);
 	for (const auto [entity, renderer, world] : registry.view<const MeshRenderer, const WorldTransformComponent>().each()) {
 		if (!renderer.enabled || !world.activeInHierarchy)
@@ -648,13 +683,19 @@ void SceneRenderer::extractDrawItems(Scene& scene, const RenderView& view) {
 		++m_stats.renderers;
 		const GpuMesh& mesh = *resolvedMesh;
 		glm::vec3 center(world.world[3]);
+		AABB bounds;
+		bool visible = true;
 		if (mesh.bounds.isValid()) {
-			const AABB bounds = mesh.bounds.transformed(world.world);
-			if (m_settings.frustumCulling && !frustum.intersects(bounds)) {
-				++m_stats.culled;
-				continue;
-			}
+			bounds = mesh.bounds.transformed(world.world);
+			visible = !m_settings.frustumCulling || frustum.intersects(bounds);
 			center = bounds.getCenter();
+		}
+		// Görüşün dışındaki nesne de görüşün içine gölge atabilir.
+		const bool casts = collectCasters && renderer.castShadows;
+		if (!visible) {
+			++m_stats.culled;
+			if (!casts)
+				continue;
 		}
 		const glm::vec3 offset = center - view.cameraPosition;
 		const float distance = std::sqrt(glm::dot(offset, offset));
@@ -665,9 +706,13 @@ void SceneRenderer::extractDrawItems(Scene& scene, const RenderView& view) {
 				material = defaultMaterial;
 			if (!material || !material->isValid())
 				continue;
-			const RHI::PipelineHandle pipeline = getMaterialPipeline(material->getShader(), material->isDoubleSided(), m_settings.wireframe);
-			// Saydamlar (AlphaMode::Blend) şimdilik opak pipeline'la ama opaklardan sonra, arkadan öne çizilir (Faz 10).
+			// Saydamlar (AlphaMode::Blend) opak pipeline'la ama opaklardan sonra, arkadan öne çizilir; gölge atmazlar.
 			const bool transparent = material->getAlphaMode() == AlphaMode::Blend;
+			if (casts && !transparent)
+				m_shadows->addCaster(mesh, mesh.submeshes[i], *material, world.world, {}, bounds);
+			if (!visible)
+				continue;
+			const RHI::PipelineHandle pipeline = getMaterialPipeline(material->getShader(), material->isDoubleSided(), m_settings.wireframe);
 			m_drawItems.push_back({ makeSortKey(transparent, material->isDoubleSided(), false, material->getResourceSet().index, distance), &mesh,
 				&mesh.submeshes[i], material, pipeline, &world.world, &world.normalMatrix, static_cast<uint32_t>(entity), {} });
 		}
@@ -692,12 +737,16 @@ void SceneRenderer::extractDrawItems(Scene& scene, const RenderView& view) {
 		else if (mesh.bounds.isValid())
 			bounds = mesh.bounds.transformed(world.world);	// skin'siz mesh: MeshRenderer gibi
 		glm::vec3 center(world.world[3]);
+		bool visible = true;
 		if (bounds.isValid()) {
-			if (m_settings.frustumCulling && !frustum.intersects(bounds)) {
-				++m_stats.culled;
-				continue;
-			}
+			visible = !m_settings.frustumCulling || frustum.intersects(bounds);
 			center = bounds.getCenter();
+		}
+		const bool casts = collectCasters && renderer.castShadows;
+		if (!visible) {
+			++m_stats.culled;
+			if (!casts)
+				continue;
 		}
 		const glm::vec3 offset = center - view.cameraPosition;
 		const float distance = std::sqrt(glm::dot(offset, offset));
@@ -709,8 +758,12 @@ void SceneRenderer::extractDrawItems(Scene& scene, const RenderView& view) {
 				material = defaultMaterial;
 			if (!material || !material->isValid())
 				continue;
-			const RHI::PipelineHandle pipeline = getMaterialPipeline(material->getShader(), material->isDoubleSided(), m_settings.wireframe, skinned);
 			const bool transparent = material->getAlphaMode() == AlphaMode::Blend;
+			if (casts && !transparent)
+				m_shadows->addCaster(mesh, mesh.submeshes[i], *material, skinned ? Identity : world.world, skin, bounds);
+			if (!visible)
+				continue;
+			const RHI::PipelineHandle pipeline = getMaterialPipeline(material->getShader(), material->isDoubleSided(), m_settings.wireframe, skinned);
 			m_drawItems.push_back({ makeSortKey(transparent, material->isDoubleSided(), skinned, material->getResourceSet().index, distance), &mesh,
 				&mesh.submeshes[i], material, pipeline, skinned ? &Identity : &world.world, skinned ? &Identity : &world.normalMatrix,
 				static_cast<uint32_t>(entity), skin });
@@ -799,7 +852,14 @@ void SceneRenderer::render(RHI::CommandList& commandList, Scene& scene, const Re
 	SkyRenderer::Sun sun;
 	extractLights(scene, view, uniforms, sun);
 	applySky(scene.getEnvironment(), view, sun, uniforms);
-	extractDrawItems(scene, view);
+	extractDrawItems(scene, view, true);
+	const glm::vec3 forward = -glm::vec3(view.view[0][2], view.view[1][2], view.view[2][2]);
+	uniforms.cameraForward = glm::vec4(glm::dot(forward, forward) > 0.0f ? glm::normalize(forward) : glm::vec3(0.0f, 0.0f, -1.0f), 0.0f);
+	// Gölgeler: directional ışığı atmosferde sönmüşse (gece) haritası da çizilmez.
+	const bool directionalShadow = m_hasDirectionalShadow && glm::dot(glm::vec3(uniforms.lightColor), glm::vec3(uniforms.lightColor)) > 0.0f;
+	m_shadows->prepare(view, directionalShadow ? &m_directionalShadow : nullptr, m_shadowLocals, m_settings.showShadowCascades, uniforms.shadows);
+	for (size_t i = 0; i < m_shadowLocals.size(); ++i)
+		uniforms.lights[m_shadowLightSlots[i]].parameters.y = static_cast<float>(m_shadowLocals[i].shadowIndex + 1);
 
 	// Dünyadaki arayüzlerin (WorldSpace canvas) geometrisi pass'lerden önce hazırlanır.
 	const bool worldUI = m_ui->prepareWorld(scene, glm::vec2(static_cast<float>(view.width), static_cast<float>(view.height)));
@@ -866,6 +926,8 @@ void SceneRenderer::render(RHI::CommandList& commandList, Scene& scene, const Re
 
 	// BRDF tablosu: ilk görünümde (ve cihaz yeniden kurulunca) bir kez üretilir, sonra yalnızca okunur.
 	const RGTexture brdfLut = graph.importTexture("BrdfLut", m_brdfLut, *m_device.getTextureDesc(m_brdfLut));
+	const RGTexture defaultCascades = graph.importTexture("DefaultShadowCascades", m_defaultCascades, *m_device.getTextureDesc(m_defaultCascades));
+	const RGTexture defaultAtlas = graph.importTexture("DefaultShadowAtlas", m_defaultAtlas, *m_device.getTextureDesc(m_defaultAtlas));
 	if (m_backendGeneration != m_device.getBackendGeneration()) {
 		m_backendGeneration = m_device.getBackendGeneration();
 		graph.addPass("BrdfLut", RGPassType::Compute).storageWrite(brdfLut).sideEffect()
@@ -874,6 +936,8 @@ void SceneRenderer::render(RHI::CommandList& commandList, Scene& scene, const Re
 				context.commandList.bindResourceSet(0, m_brdfLutSet);
 				context.commandList.dispatch(BrdfLutSize / 8, BrdfLutSize / 8, 1);
 			});
+		graph.addPass("DefaultShadowCascades").depth(defaultCascades, RHI::LoadOp::Clear, 1.0f).sideEffect().execute([](RGContext&) {});
+		graph.addPass("DefaultShadowAtlas").depth(defaultAtlas, RHI::LoadOp::Clear, 1.0f).sideEffect().execute([](RGContext&) {});
 		// Pozlama buffer'ları da baştan yüklendi (çarpan 1): uyum yeniden anında.
 		for (ExposureState& state : m_exposureStates) {
 			state.adapted = false;
@@ -887,16 +951,24 @@ void SceneRenderer::render(RHI::CommandList& commandList, Scene& scene, const Re
 	uniforms.skyExtra.y = static_cast<float>(sky.equirectWidth);
 	const uint32_t slot = m_device.getFrameIndex();
 	m_device.updateBuffer(m_frameBuffers[slot][viewIndex], uniforms);
-	const RHI::ResourceSetHandle frameSet = getResourceSet(SetKind::Frame, sky.specular, m_frameBuffers[slot][viewIndex], sky.diffuseSH);
+	// Frame set'i: gölgesiz (gökyüzü, çizgiler, debug) ve gölgeli (aydınlatan pass'ler; haritalar graph'ın geçici texture'ları).
+	const RHI::BufferHandle frameBuffer = m_frameBuffers[slot][viewIndex];
+	const RHI::ResourceSetHandle frameSet = getResourceSet(SetKind::Frame, sky.specular, frameBuffer, sky.diffuseSH);
 	const RGTexture skySpecular = sky.specularTexture;
 	const RGBuffer skyDiffuse = sky.diffuseBuffer;
+	const ShadowRenderer::ViewShadows shadows = m_shadows->addPasses(graph);
+	const RGTexture shadowCascades = shadows.cascades.isValid() ? shadows.cascades : defaultCascades;
+	const RGTexture shadowAtlas = shadows.atlas.isValid() ? shadows.atlas : defaultAtlas;
+	const auto litFrameSet = [this, specular = sky.specular, frameBuffer, diffuseSH = sky.diffuseSH, shadowCascades, shadowAtlas](RGContext& context) {
+		return getResourceSet(SetKind::Frame, specular, frameBuffer, diffuseSH, context.getTexture(shadowCascades), context.getTexture(shadowAtlas));
+	};
 
 	graph.addPass("Opaque")
 		.color(color, RHI::LoadOp::Clear, { clear.r, clear.g, clear.b, 1.0f })
 		.depth(depth, RHI::LoadOp::Clear, 0.0f)
-		.sample(brdfLut).sample(skySpecular).read(skyDiffuse)
-		.execute([this, frameSet, transparentBegin](RGContext& context) {
-			context.commandList.bindResourceSet(0, frameSet);
+		.sample(brdfLut).sample(skySpecular).read(skyDiffuse).sample(shadowCascades).sample(shadowAtlas)
+		.execute([this, litFrameSet, transparentBegin](RGContext& context) {
+			context.commandList.bindResourceSet(0, litFrameSet(context));
 			submitDrawItems(context.commandList, 0, transparentBegin, DrawMode::Lit);
 		});
 	// Gökyüzü opaklardan sonra (yalnızca boş pikseller), saydamlardan önce (arkalarında görünsün).
@@ -904,8 +976,9 @@ void SceneRenderer::render(RHI::CommandList& commandList, Scene& scene, const Re
 	if (transparentBegin < m_drawItems.size()) {
 		// Saydamlar arkadan öne, opakların derinliğiyle.
 		graph.addPass("Transparent").color(color, RHI::LoadOp::Load).depth(depth, RHI::LoadOp::Load).sample(brdfLut).sample(skySpecular).read(skyDiffuse)
-			.execute([this, frameSet, transparentBegin](RGContext& context) {
-				context.commandList.bindResourceSet(0, frameSet);
+			.sample(shadowCascades).sample(shadowAtlas)
+			.execute([this, litFrameSet, transparentBegin](RGContext& context) {
+				context.commandList.bindResourceSet(0, litFrameSet(context));
 				submitDrawItems(context.commandList, transparentBegin, m_drawItems.size(), DrawMode::Lit);
 			});
 	}
@@ -969,7 +1042,9 @@ void SceneRenderer::render(RHI::CommandList& commandList, Scene& scene, const Re
 		const RGTexture shown = graph.findTexture(view.debugTexture);
 		const RHI::Format format = shown.isValid() ? graph.getDesc(shown).format : RHI::Format::Unknown;
 		const bool integer = format == RHI::Format::R32_UInt || format == RHI::Format::R32_SInt;
-		if (shown.isValid() && shown != output && !integer) {
+		// Yalnızca düz 2D texture'lar (gölge kaskatları gibi diziler gösterilmez).
+		const bool flat = shown.isValid() && graph.getDesc(shown).dimension == RHI::TextureDimension::Texture2D;
+		if (shown.isValid() && shown != output && !integer && flat) {
 			DebugViewMode mode = DebugViewMode::UNorm;
 			if (RHI::isDepthFormat(format))
 				mode = DebugViewMode::Depth;
@@ -987,6 +1062,7 @@ void SceneRenderer::render(RHI::CommandList& commandList, Scene& scene, const Re
 	}
 	graph.compile();
 	graph.execute(commandList, m_pool);
+	m_stats.shadowDrawCalls = m_shadows->getDrawCalls();
 	storeGraphReport(view.name);
 }
 

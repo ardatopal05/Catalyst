@@ -2,6 +2,7 @@
 #include "Core/Base.h"
 #include "Renderer/GpuMaterial.h"
 #include "Renderer/RenderGraph.h"
+#include "Renderer/ShadowRenderer.h"
 #include "Renderer/SkyRenderer.h"
 #include "RHI/RHITypes.h"
 
@@ -36,6 +37,7 @@ namespace Catalyst {
 		bool wireframe = false;
 		bool debugDraw = true;			// RenderView::debugDraw açık görünümlerde
 		bool frustumCulling = true;
+		bool showShadowCascades = false;	// debug: yüzeyler directional gölgenin kaskatına göre renklenir
 	};
 
 	// Son çizilen görünümün sayıları (debug paneli).
@@ -45,6 +47,7 @@ namespace Catalyst {
 		uint32_t loading = 0;		// mesh'i henüz yüklenmemiş olanlar
 		uint32_t drawCalls = 0;
 		uint32_t lights = 0;		// directional dahil
+		uint32_t shadowDrawCalls = 0;	// gölge haritalarının çizimleri
 	};
 
 	// Sahneyi kendisi okuyan renderer (roadmap 5.5): kullanıcı çizim çağrısı yapmaz; sahnedeki her aktif
@@ -55,7 +58,8 @@ namespace Catalyst {
 	//   prepare : frustum culling, opak / saydam ayrımı, sıralama (opaklar durum + önden arkaya, saydamlar arkadan öne)
 	//   submit  : RHI komutları (PBR, bir directional + MaxLocalLights nokta/spot ışık + gökyüzünden gelen ışık)
 	//
-	// Her görünüm bir render graph'tır (Renderer/RenderGraph.h): (gökyüzü: SkyRenderer'ın LUT ve ışık pass'leri) -> "Opaque"
+	// Her görünüm bir render graph'tır (Renderer/RenderGraph.h): (gökyüzü: SkyRenderer'ın LUT ve ışık pass'leri) -> (gölgeler:
+	// ShadowRenderer'ın "ShadowCascade0..3" ve "ShadowAtlas" pass'leri) -> "Opaque"
 	// -> "Sky" (arka plan) -> "Transparent" -> ("LuminanceHistogram" ->
 	// "AutoExposure": otomatik pozlama) -> "Overlays" (debug çizgileri, dünyadaki arayüz) -> "Composite" (pozlama, ton
 	// eşleme, sRGB ve dithering -> görünümün çıktısı). Ara texture'lar (SceneColor, SceneDepth) graph'ın havuzundan gelir;
@@ -124,7 +128,7 @@ namespace Catalyst {
 			glm::vec4 position;		// xyz, w: menzil
 			glm::vec4 color;		// rgb: linear renk * yoğunluk, w: 0 nokta, 1 spot
 			glm::vec4 direction;	// xyz: spot'un yönü, w: cos(dış yarım açı)
-			glm::vec4 parameters;	// x: cos(iç yarım açı)
+			glm::vec4 parameters;	// x: cos(iç yarım açı), y: gölgenin sırası + 1 (0: gölgesiz)
 		};
 		// Lit.hlsl'deki `cbuffer Frame` ile aynı düzen.
 		struct FrameUniforms {
@@ -140,6 +144,8 @@ namespace Catalyst {
 			glm::vec4 sunDiskRadiance;	// rgb
 			glm::vec4 skyParams;		// x: gökyüzü modu, y: panoramanın dönüşü (radyan), z: parlaklık, w: 1 = ışık gökyüzünden
 			glm::vec4 skyExtra;			// x: kameranın yüksekliği (km), y: panoramanın genişliği
+			glm::vec4 cameraForward;	// xyz
+			ShadowRenderer::ShadowUniforms shadows;
 		};
 		struct ObjectData {
 			glm::mat4 model;
@@ -178,11 +184,13 @@ namespace Catalyst {
 			const glm::mat4& world, AABB& bounds, const AABB& meshBounds);
 		void releaseUnusedSkins();
 		RHI::PipelineHandle getCompositePipeline(RHI::Format format);
-		// Işıklar; sun: ilk directional ışık (atmosferden geçmeden önceki ışığı).
+		// Işıklar; sun: ilk directional ışık (atmosferden geçmeden önceki ışığı). Gölgeli ışıklar m_shadowLocals ve
+		// m_directionalShadow'a.
 		void extractLights(Scene& scene, const RenderView& view, FrameUniforms& uniforms, SkyRenderer::Sun& sun);
 		// Gökyüzüyle ilgili frame verisi (güneş diski, ayarlar) ve atmosferde güneşin ışığının rengi.
 		void applySky(const Environment& environment, const RenderView& view, const SkyRenderer::Sun& sun, FrameUniforms& uniforms);
-		void extractDrawItems(Scene& scene, const RenderView& view);
+		// collectCasters: gölge atanlar da (kameranın görüşünden bağımsız) ShadowRenderer'a.
+		void extractDrawItems(Scene& scene, const RenderView& view, bool collectCasters);
 		void drawDebugLines(RHI::CommandList& commandList);
 		enum class DrawMode : uint8_t { Lit, EntityId, Normals };
 		void submitDrawItems(RHI::CommandList& commandList, size_t begin, size_t end, DrawMode mode);
@@ -190,9 +198,11 @@ namespace Catalyst {
 		enum class DebugViewMode : uint8_t { Color, UNorm, Depth };
 		RHI::PipelineHandle getDebugViewPipeline(DebugViewMode mode, RHI::Format format);
 		// Graph pass'lerinin resource set'leri (önbellekli: texture/buffer'lar havuzdan geldiğinden çoğu frame aynı).
-		// Frame: texture = yansıma küpü, first = frame buffer'ı, second = küresel harmonikler.
+		// Frame: texture = yansıma küpü, first = frame buffer'ı, second = küresel harmonikler, cascades/atlas = gölge
+		// haritaları (geçersizse boş haritalar).
 		enum class SetKind : uint8_t { Composite, DebugColor, DebugUNorm, DebugDepth, Histogram, Adapt, Frame };
-		RHI::ResourceSetHandle getResourceSet(SetKind kind, RHI::TextureHandle texture, RHI::BufferHandle first = {}, RHI::BufferHandle second = {});
+		RHI::ResourceSetHandle getResourceSet(SetKind kind, RHI::TextureHandle texture, RHI::BufferHandle first = {}, RHI::BufferHandle second = {},
+			RHI::TextureHandle cascades = {}, RHI::TextureHandle atlas = {});
 		// Görünüm başına pozlama durumu (görünümün adıyla). GPU buffer'ları ilk otomatik pozlamada oluşturulur.
 		struct ExposureState {
 			std::string name;
@@ -213,6 +223,14 @@ namespace Catalyst {
 		AssetManager& m_assets;
 		std::unique_ptr<UIRenderer> m_ui;
 		std::unique_ptr<SkyRenderer> m_sky;
+		std::unique_ptr<ShadowRenderer> m_shadows;
+		// Gölgesiz görünümlerin frame set'i için boş (1x1, derinlik 1) haritalar ve gölgelerin karşılaştırma sampler'ı.
+		RHI::TextureHandle m_defaultCascades, m_defaultAtlas;
+		RHI::SamplerHandle m_shadowSampler;
+		std::vector<ShadowRenderer::LocalLight> m_shadowLocals;
+		std::vector<uint32_t> m_shadowLightSlots;	// m_shadowLocals[i]'nin FrameUniforms::lights'taki yeri
+		ShadowRenderer::DirectionalLight m_directionalShadow;
+		bool m_hasDirectionalShadow = false;
 		SceneRenderSettings m_settings;
 		SceneRenderStats m_stats;
 
@@ -252,7 +270,7 @@ namespace Catalyst {
 		uint32_t m_debugVertexCount = 0;
 
 		struct SetKey {
-			uint64_t texture = 0, first = 0, second = 0;
+			uint64_t texture = 0, first = 0, second = 0, cascades = 0, atlas = 0;
 			SetKind kind = SetKind::Composite;
 			bool operator==(const SetKey&) const = default;
 		};

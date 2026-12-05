@@ -129,10 +129,13 @@ void LightingPanel::onImGuiRender(EditorContext& context) {
 			ImGui::Checkbox("##culling", &settings.frustumCulling);
 			Gui::property("Debug çizimleri", "Sahne görünümündeki ızgara, ışık ve seçim çizgileri");
 			ImGui::Checkbox("##debugDraw", &settings.debugDraw);
+			Gui::property("Gölge kaskatları", "Yüzeyler güneş gölgesinin hangi kaskatından okunduğuna göre renklenir (kırmızı, yeşil, mavi, sarı: yakından uzağa)");
+			ImGui::Checkbox("##shadowCascades", &settings.showShadowCascades);
 			Gui::endProperties();
 		}
 		const SceneRenderStats& stats = context.renderer->getLastStats();
-		ImGui::TextDisabled("Son görünüm: %u çizim, %u renderer, %u kırpıldı, %u ışık", stats.drawCalls, stats.renderers, stats.culled, stats.lights);
+		ImGui::TextDisabled("Son görünüm: %u çizim, %u renderer, %u kırpıldı, %u ışık, %u gölge çizimi", stats.drawCalls, stats.renderers, stats.culled,
+			stats.lights, stats.shadowDrawCalls);
 	}
 	ImGui::End();
 }

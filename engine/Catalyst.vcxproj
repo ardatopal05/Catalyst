@@ -171,6 +171,8 @@
     <ClInclude Include="src\Renderer\RenderView.h" />
     <ClInclude Include="src\Renderer\Atmosphere.h" />
     <ClInclude Include="src\Renderer\SkyRenderer.h" />
+    <ClInclude Include="src\Renderer\ShadowRenderer.h" />
+    <ClInclude Include="src\Renderer\Frustum.h" />
     <ClInclude Include="src\Renderer\RenderGraph.h" />
     <ClInclude Include="src\Renderer\SceneRenderer.h" />
     <ClInclude Include="src\Renderer\TextureLoader.h" />
@@ -501,6 +503,7 @@
     <ClCompile Include="src\Renderer\RenderView.cpp" />
     <ClCompile Include="src\Renderer\Atmosphere.cpp" />
     <ClCompile Include="src\Renderer\SkyRenderer.cpp" />
+    <ClCompile Include="src\Renderer\ShadowRenderer.cpp" />
     <ClCompile Include="src\Renderer\RenderGraph.cpp" />
     <ClCompile Include="src\Renderer\SceneRenderer.cpp" />
     <ClCompile Include="src\Renderer\TextureLoader.cpp" />

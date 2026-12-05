@@ -1,5 +1,5 @@
 // Fiziksel tabanlı aydınlatma (metallic-roughness, glTF materyal modeliyle aynı): bir directional ışık + en fazla 16
-// nokta/spot ışık + ortam ışığı (gökyüzünden ya da tek renk). GGX, Smith görünürlüğü, Schlick Fresnel, çok saçılma düzeltmesi (BRDF tablosu), ince
+// nokta/spot ışık + ortam ışığı (gökyüzünden ya da tek renk), gölgeleriyle (Shadows.hlsli). GGX, Smith görünürlüğü, Schlick Fresnel, çok saçılma düzeltmesi (BRDF tablosu), ince
 // kabartmada parlama titremesine karşı pürüzlülük genişletme. Bütün hesaplar linear uzayda, çıktı HDR render target'a.
 //
 // Işık birimi "1 = beyaz": 1 yoğunluktaki ışığın dik vurduğu beyaz mat yüzey 1 parlaklıkta görünür (BRDF'ler π ile
@@ -10,6 +10,7 @@
 // olarak düzenlenir; u_Flags motora ayrılmıştır.
 #include "SceneCommon.hlsli"
 #include "Brdf.hlsli"
+#include "Shadows.hlsli"
 
 cbuffer Material : register(b0, space1) {
 	float4 u_BaseColor;			// linear; metallerde yansımanın rengi
@@ -157,7 +158,12 @@ float4 PSMain(VSOutput input, bool isFrontFace : SV_IsFrontFace) : SV_Target {
 	const float2 dfg = u_BrdfLut.SampleLevel(u_LinearClamp, float2(surface.NdotV, perceptualRoughness), 0.0);
 	surface.energyCompensation = 1.0 + surface.f0 * (1.0 / max(dfg.y, 1e-4) - 1.0);
 
-	float3 color = shade(surface, -u_LightDirection.xyz, u_LightColor.rgb);
+	// Gölgeler yüzeyin geometrik normaliyle (kabartma haritası gölgenin kaydırılmasını etkilemesin).
+	const float3 geometricNormal = normalize(input.normal) * (isFrontFace ? 1.0 : -1.0);
+	float3 color = 0.0;
+	const float3 sunL = -u_LightDirection.xyz;
+	if (any(u_LightColor.rgb > 0.0) && dot(N, sunL) > 0.0)	// ışığa arkası dönük yüzeyde gölge okunmaz
+		color = shade(surface, sunL, u_LightColor.rgb * directionalShadow(input.worldPosition, geometricNormal, sunL));
 	const uint localCount = min(u_LightCount.x, MaxLocalLights);
 	for (uint i = 0; i < localCount; ++i) {
 		const LocalLight light = u_Lights[i];
@@ -169,6 +175,9 @@ float4 PSMain(VSOutput input, bool isFrontFace : SV_IsFrontFace) : SV_Target {
 		float attenuation = rangeAttenuation(distance, light.position.w);
 		if (light.color.w > 0.5)	// spot: koninin içinde, kenarlara doğru yumuşakça sönen
 			attenuation *= smoothstep(light.direction.w, light.parameters.x, dot(-L, light.direction.xyz));
+		const uint shadow = (uint)(light.parameters.y + 0.5);
+		if (shadow > 0 && attenuation > 0.0 && dot(N, L) > 0.0)
+			attenuation *= localShadow(shadow - 1, input.worldPosition, geometricNormal, light.position.xyz, L, distance);
 		color += shade(surface, L, light.color.rgb * attenuation);
 	}
 
@@ -184,7 +193,6 @@ float4 PSMain(VSOutput input, bool isFrontFace : SV_IsFrontFace) : SV_Target {
 		const float lobe = (1.0 - surface.alpha) * (sqrt(1.0 - surface.alpha) + surface.alpha);
 		const float3 dominant = normalize(lerp(N, R, lobe));
 		// Kabartma yüzeyin altına bakan yansımalar yüzeyin kendisince kapatılır.
-		const float3 geometricNormal = normalize(input.normal) * (isFrontFace ? 1.0 : -1.0);
 		const float horizon = saturate(1.0 + 1.3 * dot(R, geometricNormal));
 		const float3 reflection = u_SpecularEnvironment.SampleLevel(u_LinearClamp, dominant, perceptualRoughness * (SpecularMipCount - 1.0)).rgb;
 		color += environmentDiffuse(N) * ambientDiffuse + reflection * (ambientSpecular * horizon * horizon);
@@ -195,5 +203,6 @@ float4 PSMain(VSOutput input, bool isFrontFace : SV_IsFrontFace) : SV_Target {
 	}
 
 	color += emissive;
+	color *= shadowCascadeTint(input.worldPosition);	// debug görünümü (kapalıyken 1)
 	return float4(color, baseColor.a);
 }

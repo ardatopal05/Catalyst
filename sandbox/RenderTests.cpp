@@ -146,6 +146,7 @@ struct RenderTestLayer::TestCase {
 	const char* debugTexture = nullptr;	// RenderView::debugTexture: son görüntü yerine graph'taki bir ara texture
 	const char* sameAs = nullptr;		// çıktısı (aynı API'de) bu sahneninkiyle de aynı olmalı
 	bool uniform = false;				// bütün görüntü sol üst köşedeki renkle aynı olmalı (beyaz fırın testi)
+	bool shadowCascades = false;		// SceneRenderSettings::showShadowCascades
 };
 
 RenderTestLayer::RenderTestLayer(bool updateReferences) : Layer("RenderTestLayer"), m_updateReferences(updateReferences) {}
@@ -189,6 +190,7 @@ void RenderTestLayer::onAttach() {
 	// Testlerin kendi (kodda oluşturulan, kaydedilmeyen) asset'leri: Faz 4'teki referanslarla aynı geometri ve değerler.
 	m_plane = Mesh(assets.createMesh(Primitives::plane(24.0f, 1, 12.0f), "RenderTest.Plane"));
 	m_bigPlane = Mesh(assets.createMesh(Primitives::plane(80.0f, 1, 80.0f), "RenderTest.BigPlane"));
+	m_quad = Mesh(assets.createMesh(Primitives::plane(2.0f, 1, 1.0f), "RenderTest.Quad"));
 	m_cube = Mesh::primitive(PrimitiveType::Cube);
 	m_sphere = Mesh::primitive(PrimitiveType::Sphere);
 	m_capsule = Mesh(assets.createMesh(Primitives::capsule(0.35f, 1.4f), "RenderTest.Capsule"));
@@ -210,6 +212,17 @@ void RenderTestLayer::onAttach() {
 	m_blue = material("Blue", { { "BaseColor", srgbColor(0.08f, 0.25f, 0.8f) }, { "Roughness", Vector4(0.3f, 0, 0, 0) } });
 	m_green = material("Green", { { "BaseColor", srgbColor(0.15f, 0.6f, 0.2f) }, { "Roughness", Vector4(0.5f, 0, 0, 0) } });
 	m_missing = material("Missing", { { "Roughness", Vector4(0.6f, 0, 0, 0) } }, BuiltinAssets::MissingTexture);
+	{
+		// Kesik saydam, iki taraflı çit: damalı texture'ın yarısı tamamen saydam (gölgesi de delikli olmalı).
+		MaterialDefinition fence;
+		fence.parameters["BaseColor"] = srgbColor(0.85f, 0.7f, 0.45f);
+		fence.parameters["Roughness"] = Vector4(0.7f, 0, 0, 0);
+		fence.textures["AlbedoMap"] = assets.createTexture(Image::createCheckerboard(64, 6, { 255, 255, 255, 255 }, { 255, 255, 255, 0 }), true,
+			"RenderTest.FenceMask");
+		fence.alphaMode = AlphaMode::Mask;
+		fence.doubleSided = true;
+		m_fence = Material(assets.createMaterial(fence, "Fence"));
+	}
 	// PBR ızgarası: satırlar metal olmayan, metal (altın), beyaz metal olmayan, beyaz metal; sütunlar pürüzlülük 0 .. 1.
 	const Vector4 gold = srgbColor(1.0f, 0.78f, 0.34f);
 	const Vector4 white(1.0f, 1.0f, 1.0f, 1.0f);
@@ -262,6 +275,34 @@ void RenderTestLayer::addPbrGrid(Scene& scene, uint32_t firstRow) {
 			addShape(scene, m_sphere, m_pbrGrid[firstRow + row][column], position);
 		}
 	}
+}
+
+// Gölge sahnesi: zemin, temas eden ve havada duran nesneler, ince direk, kesik saydam çit, skin'li model ve kaskatları
+// sınamak için uzağa dizilmiş küpler.
+void RenderTestLayer::addShadowShowcase(Scene& scene) {
+	addShape(scene, m_bigPlane, m_ground, Vector3::zero);
+	addShape(scene, m_cube, m_red, { -1.6f, 0.5f, 0.0f });
+	addShape(scene, m_sphere, m_blue, { 1.4f, 0.5f, 0.6f });
+	addShape(scene, m_capsule, m_green, { 0.0f, 0.7f, -1.6f });
+	Transform& pole = addShape(scene, m_cube, m_red, { 2.6f, 1.2f, -1.2f }).getTransform();
+	pole.scale = { 0.08f, 2.4f, 0.08f };
+	Transform& slab = addShape(scene, m_cube, m_blue, { -2.9f, 1.2f, -2.0f }).getTransform();
+	slab.scale = { 1.2f, 0.08f, 1.2f };
+	// Çit güneşe dönük (gölgesi geniş ve delikli).
+	addShape(scene, m_quad, m_fence, { 0.9f, 1.0f, -3.0f }).getTransform().rotation =
+		Quaternion::angleAxis(55.0f, Vector3::up) * Quaternion::angleAxis(90.0f, Vector3::right);
+	for (int i = 0; i < 6; ++i) {
+		const float z = -6.0f - static_cast<float>(i * i) * 1.6f - static_cast<float>(i) * 3.0f;
+		addShape(scene, m_cube, i % 2 == 0 ? m_red : m_green, { (i % 2 == 0 ? -2.5f : 2.5f), 0.5f, z });
+	}
+	AssetManager& assets = Application::get().getAssetManager();
+	assets.getModel(m_worm);
+	assets.waitForLoads();
+	if (const Entity worm = instantiateModel(assets, scene, m_worm)) {
+		worm.getTransform().position = { -0.4f, 0.0f, 1.3f };
+		worm.getTransform().rotation = Quaternion::angleAxis(60.0f, Vector3::up);
+	}
+	scene.findByName("Güneş").getComponent<Light>()->shadows = true;
 }
 
 Entity RenderTestLayer::addShape(Scene& scene, const Mesh& mesh, const Material& material, const Vector3& position) {
@@ -409,6 +450,59 @@ const std::array<RenderTestLayer::TestCase, RenderTestLayer::SceneCount>& Render
 			environment.skyRotation = 30.0f;
 			environment.skyIntensity = 1.5f;
 		}, nullptr },
+		// Güneşin gölgesi (4 kaskat, yumuşak kenar): temas eden ve havada duran nesneler, ince direk, kesik saydam çitin delikli
+		// gölgesi, skin'li model.
+		{ "shadow-sun", { 0.0f, 3.2f, 7.5f }, { 0.0f, 0.6f, -1.0f }, false, [](RenderTestLayer& layer, Scene& scene) {
+			layer.addShadowShowcase(scene);
+			placeSun(scene, 32.0f, 105.0f);
+		}, nullptr },
+		// Aynı sahne uzağa bakarak, kaskatlar renklendirilmiş (debug görünümü): yakından uzağa kırmızı, yeşil, mavi, sarı.
+		{ "shadow-cascades", { 0.0f, 2.5f, 9.0f }, { 0.0f, 0.0f, -18.0f }, false, [](RenderTestLayer& layer, Scene& scene) {
+			layer.addShadowShowcase(scene);
+			placeSun(scene, 32.0f, 105.0f);
+		}, nullptr, nullptr, nullptr, false, true },
+		// Gün batımında uzun gölgeler (ışık ufka yakın: kaydırma ve kaskatların uzunluğu).
+		{ "shadow-sunset", { 0.0f, 1.6f, 6.5f }, { 0.0f, 0.8f, 0.0f }, false, [](RenderTestLayer& layer, Scene& scene) {
+			layer.addShadowShowcase(scene);
+			scene.getEnvironment().sky = SkyMode::Atmosphere;
+			placeSun(scene, 7.0f, 60.0f);
+		}, nullptr },
+		// Gece: spot ve point ışığın gölgeleri (gölge atlası; point'te küpün altı yüzü), zeminde ve duvarda.
+		{ "shadow-local", { 0.0f, 2.4f, 6.0f }, { 0.0f, 0.8f, -0.5f }, false, [](RenderTestLayer& layer, Scene& scene) {
+			scene.destroy(scene.findByName("Güneş"));
+			Environment& environment = scene.getEnvironment();
+			environment.ambientIntensity = 0.05f;
+			environment.exposureMode = ExposureMode::Fixed;
+			environment.exposure = 0.5f;
+			scene.findByName("Kamera").getComponent<Camera>()->backgroundColor = Color(0.02f, 0.02f, 0.03f);
+			layer.addShape(scene, layer.m_plane, layer.m_ground, Vector3::zero);
+			layer.addShape(scene, layer.m_plane, layer.m_ground, { 0.0f, 0.0f, -2.5f }).getTransform().rotation = Quaternion::angleAxis(90.0f, Vector3::right);
+			layer.addShape(scene, layer.m_cube, layer.m_red, { -1.5f, 0.5f, -0.9f });
+			layer.addShape(scene, layer.m_capsule, layer.m_green, { -2.6f, 0.7f, 0.2f });
+			layer.addShape(scene, layer.m_sphere, layer.m_blue, { 2.5f, 0.5f, 0.6f });
+			Transform& block = layer.addShape(scene, layer.m_cube, layer.m_green, { 0.9f, 0.35f, -1.2f }).getTransform();
+			block.scale = { 0.7f, 0.7f, 0.7f };
+			block.rotation = Quaternion::angleAxis(25.0f, Vector3::up);
+			Transform& pole = layer.addShape(scene, layer.m_cube, layer.m_red, { 1.6f, 0.9f, 1.3f }).getTransform();
+			pole.scale = { 0.08f, 1.8f, 0.08f };
+
+			const Entity spot = scene.createEntity("Spot");
+			spot.getTransform().position = { -1.0f, 3.4f, 1.6f };
+			spot.getTransform().lookAt({ -1.7f, 0.0f, -1.2f });
+			Light& spotLight = spot.addComponent<Light>();
+			spotLight.type = LightType::Spot;
+			spotLight.color = { 1.0f, 0.85f, 0.6f };
+			spotLight.intensity = 8.0f;
+			spotLight.range = 9.0f;
+			spotLight.spotAngle = 55.0f;
+			const Entity point = scene.createEntity("Nokta");
+			point.getTransform().position = { 1.7f, 1.2f, -0.1f };
+			Light& pointLight = point.addComponent<Light>();
+			pointLight.type = LightType::Point;
+			pointLight.color = { 0.55f, 0.75f, 1.0f };
+			pointLight.intensity = 5.0f;
+			pointLight.range = 7.0f;
+		}, nullptr },
 		// Wireframe (polygon mode line) ve çift taraflı olmayan materyallerin arka yüz kırpması
 		{ "wireframe", { 0.0f, 1.4f, 3.2f }, { 0.0f, 0.6f, 0.0f }, true, [](RenderTestLayer& layer, Scene& scene) {
 			layer.addShape(scene, layer.m_sphere, layer.m_blue, { -0.8f, 0.6f, 0.0f });
@@ -527,6 +621,7 @@ void RenderTestLayer::buildScenes() {
 		light.type = LightType::Directional;
 		light.color = { 1.0f, 0.97f, 0.92f };
 		light.intensity = 2.5f;
+		light.shadows = false;	// eski referanslar gölgesiz; gölge testleri açar
 		sun.getTransform().rotation = Quaternion::lookRotation({ -0.35f, -1.0f, -0.45f });
 		const Entity camera = scene->createEntity("Kamera");
 		camera.addComponent<Camera>().primary = true;
@@ -543,6 +638,7 @@ void RenderTestLayer::renderScene(size_t index, RHI::CommandList& commandList) {
 	const TestCase& test = testCases()[index];
 	Scene& scene = *m_scenes[index];
 	m_renderer->getSettings().wireframe = test.wireframe;
+	m_renderer->getSettings().showShadowCascades = test.shadowCascades;
 	DebugDraw::clear();
 	if (test.debugShapes)
 		test.debugShapes();

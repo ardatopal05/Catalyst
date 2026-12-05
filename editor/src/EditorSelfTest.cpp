@@ -391,7 +391,7 @@ void EditorSelfTest::buildSampleTour() {
 			placeCamera(position, target);
 			wait(1.5f);
 			m_tour.push_back([this, name, rotateSun, frames = 0, waitSum = 0.0f, cpu = 0.0f, submit = 0.0f, graph = 0.0, graphRhi = 0.0, graphs = 0, colorGpu = 0.0,
-				sceneGpu = 0.0, skyGpu = 0.0, skyLightGpu = 0.0, samples = 0, last = std::chrono::steady_clock::time_point{}]() mutable {
+				sceneGpu = 0.0, skyGpu = 0.0, skyLightGpu = 0.0, shadowGpu = 0.0, samples = 0, last = std::chrono::steady_clock::time_point{}]() mutable {
 				const auto now = std::chrono::steady_clock::now();
 				if (rotateSun) {
 					if (const Entity sun = m_context.getActiveScene().findByName("Güneş"))
@@ -423,6 +423,8 @@ void EditorSelfTest::buildSampleTour() {
 						else if (timing.name == "Transmittance" || timing.name == "MultiScattering" || timing.name == "SkyCapture"
 							|| timing.name == "SkyCaptureView" || timing.name == "SpecularFilter" || timing.name == "DiffuseSH")	// gökyüzü ışığı (gökyüzü değişince)
 							skyLightGpu += timing.milliseconds;
+						else if (timing.name.starts_with("Shadow"))	// gölge haritaları (kaskatlar ve atlas)
+							shadowGpu += timing.milliseconds;
 					}
 					++samples;
 					last = now;
@@ -437,9 +439,9 @@ void EditorSelfTest::buildSampleTour() {
 				const float milliseconds = 1000.0f * elapsed / static_cast<float>(frames);
 				CATALYST_INFO("SELFTEST ölçüm: {0}: {1:.0f} FPS, {2:.2f} ms (bekleme {3:.2f}, CPU {4:.2f}, gönderme {5:.2f}); "
 					"render graph başına CPU {6:.3f} ms + RHI komutları {7:.3f} ms ({8:.1f} graph/frame); renk hattı GPU {9:.3f} ms/frame; sahne geçişleri GPU {10:.3f} ms/frame; "
-					"gökyüzü GPU {11:.3f} ms/frame; gökyüzü ışığı GPU {12:.3f} ms/frame", name,
+					"gökyüzü GPU {11:.3f} ms/frame; gökyüzü ışığı GPU {12:.3f} ms/frame; gölgeler GPU {13:.3f} ms/frame", name,
 					1000.0f / milliseconds, milliseconds, waitSum / n, cpu / n, submit / n, graph / std::max(graphs, 1), graphRhi / std::max(graphs, 1),
-					static_cast<float>(graphs) / n, colorGpu / n, sceneGpu / n, skyGpu / n, skyLightGpu / n);
+					static_cast<float>(graphs) / n, colorGpu / n, sceneGpu / n, skyGpu / n, skyLightGpu / n, shadowGpu / n);
 				check(frames > 10, "ölçüldü: " + name);
 				return true;
 			});

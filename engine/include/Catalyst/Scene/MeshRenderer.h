@@ -17,6 +17,7 @@ namespace Catalyst {
 		// Mesh'in her parçası (submesh) için bir materyal; eksikse ilki, hiç yoksa varsayılan beyaz materyal.
 		std::vector<Material> materials;
 		bool enabled = true;
+		bool castShadows = true;	// ışıkların önündeyse gölge düşürür
 	};
 
 	template<>

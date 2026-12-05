@@ -706,6 +706,15 @@ EditResult InspectorPanel::drawComponentBody(EditorContext& context, Entity enti
 			result |= drawNamedField(*type, object, "range", fields);
 		if (light.type == LightType::Spot)
 			result |= drawNamedField(*type, object, "spotAngle", fields);
+		result |= drawNamedField(*type, object, "shadows", fields);
+		if (light.shadows) {
+			result |= drawNamedField(*type, object, "shadowResolution", fields);
+			result |= drawNamedField(*type, object, "shadowStrength", fields);
+			if (light.type == LightType::Directional)
+				result |= drawNamedField(*type, object, "shadowDistance", fields);
+			result |= drawNamedField(*type, object, "shadowBias", fields);
+			result |= drawNamedField(*type, object, "shadowNormalBias", fields);
+		}
 		return result;
 	}
 	if (component.type == "Camera") {
