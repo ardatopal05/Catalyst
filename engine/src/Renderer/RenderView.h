@@ -37,6 +37,9 @@ namespace Catalyst {
 		Color backgroundColor{ 0.36f, 0.42f, 0.5f };
 		// DebugDraw çizgileri (Scene görünümünde açık, Game görünümünde kapalı).
 		bool debugDraw = true;
+		// Otomatik pozlama zamanla uyum sağlar (göz uyumu). Kapalıyken her frame anında hedefe gelir: tek kare
+		// çizimler (önizlemeler, testler) için.
+		bool adaptExposure = true;
 
 		glm::mat4 getViewProjection() const { return projection * view; }
 		glm::mat4 getGpuViewProjection() const { return gpuProjection * view; }

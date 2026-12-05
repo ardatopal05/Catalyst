@@ -254,13 +254,21 @@ void UI::drawRenderSettingsPanel(SceneRenderSettings& settings, Environment& env
 	ImGui::SameLine();
 	ImGui::Checkbox("Debug çizimleri", &settings.debugDraw);
 	ImGui::Checkbox("Frustum culling", &settings.frustumCulling);
-	ImGui::SliderFloat("Pozlama", &settings.exposure, 0.1f, 8.0f, "%.2f", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
 	if (stats)
 		ImGui::TextDisabled("Son görünüm: %u renderer, %u kırpıldı, %u çizim, %u ışık", stats->renderers, stats->culled, stats->drawCalls, stats->lights);
 
 	ImGui::SeparatorText("Ortam ışığı");
 	ImGui::ColorEdit3("Ortam rengi", &environment.ambientColor.r);
 	ImGui::SliderFloat("Ortam yoğunluğu", &environment.ambientIntensity, 0.0f, 2.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+
+	ImGui::SeparatorText("Pozlama");
+	bool automatic = environment.exposureMode == ExposureMode::Automatic;
+	if (ImGui::Checkbox("Otomatik", &automatic))
+		environment.exposureMode = automatic ? ExposureMode::Automatic : ExposureMode::Fixed;
+	ImGui::SliderFloat("Pozlama (EV)", &environment.exposure, -4.0f, 4.0f, "%+.1f", ImGuiSliderFlags_AlwaysClamp);
+	int toneMapping = static_cast<int>(environment.toneMapping);
+	if (ImGui::Combo("Ton eşleme", &toneMapping, "AgX\0ACES\0Yok\0"))
+		environment.toneMapping = static_cast<ToneMapping>(toneMapping);
 	ImGui::End();
 }
 
@@ -464,7 +472,7 @@ namespace {
 		return "";
 	}
 
-	bool writesTexture(RGAccess access) {
+	bool writesResource(RGAccess access) {
 		return access == RGAccess::StorageWrite || access == RGAccess::ColorTarget || access == RGAccess::DepthTarget || access == RGAccess::ExternalWrite;
 	}
 
@@ -531,8 +539,8 @@ void RenderGraphPanel::draw(const SceneRenderer& renderer, const RHI::Device& de
 			"RHI komutları: graph'ın verdiği bariyerler, hedef değişimleri ve GPU ölçüm aralıkları.\n"
 			"Pass'lerin kendi çizimleri ikisine de dahil değil.");
 	ImGui::Text("Pass: %u çalışan, %u atılan", static_cast<uint32_t>(report.passes.size()) - culled, culled);
-	ImGui::Text("Ara texture'lar: %u fiziksel, %s  |  Havuz (bütün görünümler): %u texture, %s", report.physicalTextures,
-		formatBytes(report.transientBytes).c_str(), pool.getTextureCount(), formatBytes(pool.getBytes()).c_str());
+	ImGui::Text("Ara kaynaklar: %u fiziksel texture, %s  |  Havuz (bütün görünümler): %u texture, %u buffer, %s", report.physicalTextures,
+		formatBytes(report.transientBytes).c_str(), pool.getTextureCount(), pool.getBufferCount(), formatBytes(pool.getBytes()).c_str());
 
 	// GPU süreleri: graph'ın aralığı (görünümün adı) ve hemen altındaki pass aralıkları.
 	const std::vector<RHI::GpuTiming>& timings = device.getGpuTimings();
@@ -585,10 +593,10 @@ void RenderGraphPanel::draw(const SceneRenderer& renderer, const RHI::Device& de
 			std::string reads, writes;
 			for (uint32_t u = pass.firstUse; u < pass.firstUse + pass.useCount; ++u) {
 				const RenderGraphReport::Use& use = report.uses[u];
-				std::string& list = writesTexture(use.access) ? writes : reads;
+				std::string& list = writesResource(use.access) ? writes : reads;
 				if (!list.empty())
 					list += ", ";
-				list += report.textures[use.texture].name;
+				list += use.buffer ? report.buffers[use.resource].name : report.textures[use.resource].name;
 			}
 			ImGui::TextWrapped("%s -> %s", reads.empty() ? "-" : reads.c_str(), writes.empty() ? "-" : writes.c_str());
 		}
@@ -654,6 +662,44 @@ void RenderGraphPanel::draw(const SceneRenderer& renderer, const RHI::Device& de
 				ImGui::TextDisabled("ayrılmadı");
 			else
 				ImGui::Text("#%u", texture.physical);
+		}
+		ImGui::EndTable();
+	}
+
+	if (report.buffers.empty())
+		return;
+	ImGui::SeparatorText("Buffer'lar");
+	if (ImGui::BeginTable("##buffers", 3, tableFlags)) {
+		ImGui::TableSetupColumn("Buffer", ImGuiTableColumnFlags_WidthStretch, 1.2f);
+		ImGui::TableSetupColumn("Boyut", ImGuiTableColumnFlags_WidthStretch, 0.8f);
+		ImGui::TableSetupColumn("Ömür (pass'ler)", ImGuiTableColumnFlags_WidthStretch, 2.0f);
+		ImGui::TableHeadersRow();
+		for (const RenderGraphReport::Buffer& buffer : report.buffers) {
+			ImGui::TableNextRow();
+			ImGui::TableNextColumn();
+			if (buffer.used)
+				ImGui::TextUnformatted(buffer.name);
+			else
+				ImGui::TextDisabled("%s", buffer.name);
+			if (buffer.imported && ImGui::IsItemHovered())
+				ImGui::SetTooltip("Dışarıdan: içeriği frame'den frame'e korunur.");
+			ImGui::TableNextColumn();
+			ImGui::TextUnformatted(formatBytes(buffer.size).c_str());
+			ImGui::TableNextColumn();
+			const float width = ImGui::GetContentRegionAvail().x;
+			const float height = ImGui::GetTextLineHeight();
+			const ImVec2 origin = ImGui::GetCursorScreenPos();
+			ImDrawList* drawList = ImGui::GetWindowDrawList();
+			drawList->AddRectFilled(origin, ImVec2(origin.x + width, origin.y + height), ImGui::GetColorU32(ImGuiCol_FrameBg));
+			if (buffer.used && passCount > 0) {
+				const float x0 = origin.x + width * static_cast<float>(buffer.firstPass) / static_cast<float>(passCount);
+				const float x1 = origin.x + width * static_cast<float>(buffer.lastPass + 1) / static_cast<float>(passCount);
+				const ImU32 color = buffer.imported ? IM_COL32(110, 160, 220, 255) : IM_COL32(120, 200, 140, 255);
+				drawList->AddRectFilled(ImVec2(x0, origin.y + 2.0f), ImVec2(x1, origin.y + height - 2.0f), color, 2.0f);
+			}
+			ImGui::Dummy(ImVec2(width, height));
+			if (ImGui::IsItemHovered() && buffer.used)
+				ImGui::SetTooltip("%s -> %s", report.passes[buffer.firstPass].name, report.passes[buffer.lastPass].name);
 		}
 		ImGui::EndTable();
 	}

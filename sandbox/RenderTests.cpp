@@ -93,6 +93,7 @@ struct RenderTestLayer::TestCase {
 	void (*build)(RenderTestLayer& layer, Scene& scene) = nullptr;
 	void (*debugShapes)() = nullptr;	// her çizimden önce (DebugDraw frame sonunda temizlenir)
 	const char* debugTexture = nullptr;	// RenderView::debugTexture: son görüntü yerine graph'taki bir ara texture
+	const char* sameAs = nullptr;		// çıktısı (aynı API'de) bu sahneninkiyle de aynı olmalı
 };
 
 RenderTestLayer::RenderTestLayer(bool updateReferences) : Layer("RenderTestLayer"), m_updateReferences(updateReferences) {}
@@ -210,6 +211,19 @@ const std::array<RenderTestLayer::TestCase, RenderTestLayer::SceneCount>& Render
 		squashed.rotation = Quaternion::angleAxis(30.0f, Vector3::up);
 		squashed.scale = { 1.6f, 0.8f, 0.8f };
 	};
+	// Aynı sahne, bütün ışıklar (güneş, ortam, arka plan) 8 kat (3 EV) karanlık: otomatik pozlama eski parlaklığa getirir.
+	constexpr auto darkPrimitives = [](RenderTestLayer& layer, Scene& scene) {
+		primitives(layer, scene);
+		constexpr float Scale = 1.0f / 8.0f;
+		scene.findByName("Güneş").getComponent<Light>()->intensity *= Scale;
+		Environment& environment = scene.getEnvironment();
+		environment.ambientIntensity *= Scale;
+		environment.autoExposureMax = 4.0f;
+		Camera& camera = *scene.findByName("Kamera").getComponent<Camera>();
+		const Color linear = camera.backgroundColor.toLinear();
+		const auto encode = [](float value) { return value <= 0.0031308f ? value * 12.92f : 1.055f * std::pow(value, 1.0f / 2.4f) - 0.055f; };
+		camera.backgroundColor = Color(encode(linear.r * Scale), encode(linear.g * Scale), encode(linear.b * Scale));
+	};
 	static const std::array<TestCase, SceneCount> list = { {
 		// glTF: texture'lar (sRGB/linear), normal map + tangent'lar, emissive, mip'ler; model hiyerarşisi (kök + pivot + mesh'ler)
 		{ "lantern", { 2.0f, 1.7f, 2.6f }, { 0.0f, 1.0f, 0.0f }, false, [](RenderTestLayer& layer, Scene& scene) {
@@ -261,6 +275,17 @@ const std::array<RenderTestLayer::TestCase, RenderTestLayer::SceneCount>& Render
 		// (yalnızca gösterilince çalışan pass).
 		{ "debug-depth", { 0.0f, 1.8f, 5.0f }, { 0.0f, 1.0f, 0.0f }, false, primitives, nullptr, "SceneDepth" },
 		{ "debug-normals", { 0.0f, 1.8f, 5.0f }, { 0.0f, 1.0f, 0.0f }, false, primitives, nullptr, "SceneNormals" },
+		// Renk hattı: otomatik pozlama (histogram + uyum; testte anında) ve AgX. Karanlık sahne aynı görüntüye gelmeli.
+		{ "exposure", { 0.0f, 1.8f, 5.0f }, { 0.0f, 1.0f, 0.0f }, false, primitives, nullptr },
+		{ "exposure-dark", { 0.0f, 1.8f, 5.0f }, { 0.0f, 1.0f, 0.0f }, false, darkPrimitives, nullptr, nullptr, "exposure" },
+		// Sabit pozlama (+0.5 EV) ve ACES ton eşleme.
+		{ "tonemap-aces", { 0.0f, 1.8f, 5.0f }, { 0.0f, 1.0f, 0.0f }, false, [](RenderTestLayer& layer, Scene& scene) {
+			primitives(layer, scene);
+			Environment& environment = scene.getEnvironment();
+			environment.exposureMode = ExposureMode::Fixed;
+			environment.exposure = 0.5f;
+			environment.toneMapping = ToneMapping::ACES;
+		}, nullptr },
 		// Wireframe (polygon mode line) ve çift taraflı olmayan materyallerin arka yüz kırpması
 		{ "wireframe", { 0.0f, 1.4f, 3.2f }, { 0.0f, 0.6f, 0.0f }, true, [](RenderTestLayer& layer, Scene& scene) {
 			layer.addShape(scene, layer.m_sphere, layer.m_blue, { -0.8f, 0.6f, 0.0f });
@@ -400,6 +425,7 @@ void RenderTestLayer::renderScene(size_t index, RHI::CommandList& commandList) {
 	const Entity camera = SceneHost::findMainCamera(scene);
 	RenderView view = RenderView::fromEntity(m_displayTarget, camera);
 	view.name = "RenderTest";
+	view.adaptExposure = false;	// tek kare: otomatik pozlama anında (sonuç belirli)
 	view.debugTexture = test.debugTexture;
 	m_renderer->render(commandList, scene, view);
 	// Ekran arayüzü (canvas'ı olmayan sahnelerde bir şey çizmez).
@@ -409,6 +435,7 @@ void RenderTestLayer::renderScene(size_t index, RHI::CommandList& commandList) {
 	Window& window = Application::get().getWindow();
 	RenderView progress = RenderView::fromEntity(window.getFramebufferWidth(), window.getFramebufferHeight(), camera);
 	progress.name = "RenderTest.Ekran";
+	progress.adaptExposure = false;
 	progress.debugTexture = test.debugTexture;
 	m_renderer->render(commandList, scene, progress);
 }
@@ -506,6 +533,23 @@ void RenderTestLayer::readResults() {
 			report(std::format("{} / {}", toString(api), name), pixels, expectedPixels, outputDirectory(api) / std::format("{}.diff.png", name));
 		}
 		results.push_back(std::move(pixels));
+	}
+	compareSameAs();
+}
+
+void RenderTestLayer::compareSameAs() {
+	const auto& results = m_results[m_apiIndex];
+	for (size_t i = 0; i < testCases().size(); ++i) {
+		const TestCase& test = testCases()[i];
+		if (!test.sameAs)
+			continue;
+		const auto other = std::find_if(testCases().begin(), testCases().end(), [&](const TestCase& candidate) { return std::string_view(candidate.name) == test.sameAs; });
+		const size_t j = static_cast<size_t>(other - testCases().begin());
+		if (other == testCases().end() || results[i].empty() || results[j].empty())
+			continue;
+		const GraphicsAPI api = m_apis[m_apiIndex];
+		report(std::format("{} / {} = {}", toString(api), test.name, test.sameAs), results[i], results[j],
+			outputDirectory(api) / std::format("{}.vs-{}.diff.png", test.name, test.sameAs));
 	}
 }
 

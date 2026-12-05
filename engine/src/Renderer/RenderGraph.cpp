@@ -19,6 +19,17 @@ namespace {
 		return access == RGAccess::StorageWrite || access == RGAccess::ColorTarget || access == RGAccess::DepthTarget || access == RGAccess::ExternalWrite;
 	}
 
+	BufferUsage bufferUsageOf(RGAccess access) {
+		switch (access) {
+		case RGAccess::Sampled:
+		case RGAccess::StorageRead:
+		case RGAccess::StorageWrite: return BufferUsage::Storage;
+		case RGAccess::Indirect:     return BufferUsage::Indirect;
+		default: break;
+		}
+		return BufferUsage::None;
+	}
+
 	TextureUsage usageOf(RGAccess access) {
 		switch (access) {
 		case RGAccess::Sampled:      return TextureUsage::Sampled;
@@ -28,7 +39,8 @@ namespace {
 		case RGAccess::DepthTarget:
 		case RGAccess::DepthRead:    return TextureUsage::DepthStencilAttachment;
 		case RGAccess::External:
-		case RGAccess::ExternalWrite: break;
+		case RGAccess::ExternalWrite:
+		case RGAccess::Indirect:     break;
 		}
 		return TextureUsage::None;
 	}
@@ -71,11 +83,17 @@ uint32_t RGContext::getHeight(RGTexture texture) const {
 	return m_graph.getDesc(texture).height;
 }
 
+BufferHandle RGContext::getBuffer(RGBuffer buffer) const {
+	return buffer.isValid() && buffer.index < m_graph.m_buffers.size() ? m_graph.m_buffers[buffer.index].resolved : BufferHandle();
+}
+
 // --- Havuz ---
 
 RenderGraphPool::~RenderGraphPool() {
 	for (Entry& entry : m_entries)
 		m_device.destroyTexture(entry.texture);
+	for (BufferEntry& entry : m_buffers)
+		m_device.destroyBuffer(entry.buffer);
 }
 
 void RenderGraphPool::collect() {
@@ -88,6 +106,12 @@ void RenderGraphPool::collect() {
 		const bool unused = !entry.acquired && frame > entry.lastUsedFrame + 1;
 		if (unused)
 			m_device.destroyTexture(entry.texture);
+		return unused;
+	});
+	std::erase_if(m_buffers, [&](BufferEntry& entry) {
+		const bool unused = !entry.acquired && frame > entry.lastUsedFrame + 1;
+		if (unused)
+			m_device.destroyBuffer(entry.buffer);
 		return unused;
 	});
 }
@@ -115,8 +139,34 @@ TextureHandle RenderGraphPool::acquire(const TextureDesc& desc, const char* name
 	return m_entries.back().texture;
 }
 
+BufferHandle RenderGraphPool::acquireBuffer(uint64_t size, BufferUsage usage, const char* name) {
+	collect();
+	const uint64_t frame = m_device.getFrameNumber();
+	for (BufferEntry& entry : m_buffers) {
+		if (entry.acquired || entry.size != size || entry.usage != usage)
+			continue;
+		entry.acquired = true;
+		entry.lastUsedFrame = frame;
+		return entry.buffer;
+	}
+	BufferDesc desc;
+	desc.size = size;
+	desc.usage = usage;
+	desc.recreatePolicy = RecreatePolicy::OwnerReuploads;
+	desc.debugName = std::format("RenderGraph.{}", name ? name : "Transient");
+	BufferEntry& entry = m_buffers.emplace_back();
+	entry.size = size;
+	entry.usage = usage;
+	entry.buffer = m_device.createBuffer(desc);
+	entry.acquired = true;
+	entry.lastUsedFrame = frame;
+	return entry.buffer;
+}
+
 void RenderGraphPool::releaseAll() {
 	for (Entry& entry : m_entries)
+		entry.acquired = false;
+	for (BufferEntry& entry : m_buffers)
 		entry.acquired = false;
 }
 
@@ -124,6 +174,8 @@ uint64_t RenderGraphPool::getBytes() const {
 	uint64_t bytes = 0;
 	for (const Entry& entry : m_entries)
 		bytes += textureBytes(entry.desc);
+	for (const BufferEntry& entry : m_buffers)
+		bytes += entry.size;
 	return bytes;
 }
 
@@ -132,6 +184,7 @@ uint64_t RenderGraphPool::getBytes() const {
 void RenderGraph::reset(const char* name) {
 	m_name = name ? name : "";
 	m_textures.clear();
+	m_buffers.clear();
 	m_passes.clear();
 	m_uses.clear();
 	m_transitions.clear();
@@ -164,6 +217,20 @@ RGTexture RenderGraph::importSwapchain(uint32_t width, uint32_t height) {
 	return { static_cast<uint32_t>(m_textures.size() - 1) };
 }
 
+RGBuffer RenderGraph::createBuffer(const RGBufferDesc& desc) {
+	BufferNode& node = m_buffers.emplace_back();
+	node.desc = desc;
+	return { static_cast<uint32_t>(m_buffers.size() - 1) };
+}
+
+RGBuffer RenderGraph::importBuffer(const char* name, BufferHandle buffer, uint64_t size) {
+	BufferNode& node = m_buffers.emplace_back();
+	node.desc = { .name = name, .size = size };
+	node.imported = buffer;
+	node.isImported = true;
+	return { static_cast<uint32_t>(m_buffers.size() - 1) };
+}
+
 RGTexture RenderGraph::findTexture(std::string_view name) const {
 	for (size_t i = 0; i < m_textures.size(); ++i)
 		if (name == m_textures[i].desc.name)
@@ -180,18 +247,23 @@ RenderGraph::PassBuilder RenderGraph::addPass(const char* name, RGPassType type)
 	return PassBuilder(*this, static_cast<uint32_t>(m_passes.size() - 1));
 }
 
-void RenderGraph::addUse(uint32_t pass, RGTexture texture, RGAccess access, LoadOp load) {
+void RenderGraph::addUse(uint32_t pass, uint32_t resource, bool buffer, RGAccess access, LoadOp load) {
 	CATALYST_CORE_ASSERT(pass + 1 == m_passes.size(), "RenderGraph: pass'ler sırayla tarif edilmeli (önceki pass'e kullanım eklenemez).");
-	if (!texture.isValid() || texture.index >= m_textures.size()) {
-		CATALYST_CORE_ERROR("RenderGraph '{0}': '{1}' pass'inde geçersiz texture.", m_name, m_passes[pass].name);
+	if (resource >= (buffer ? m_buffers.size() : m_textures.size())) {
+		CATALYST_CORE_ERROR("RenderGraph '{0}': '{1}' pass'inde geçersiz {2}.", m_name, m_passes[pass].name, buffer ? "buffer" : "texture");
 		return;
 	}
-	m_uses.push_back({ texture.index, access, load });
+	m_uses.push_back({ resource, buffer, access, load });
 	++m_passes[pass].useCount;
 }
 
 RenderGraph::PassBuilder& RenderGraph::PassBuilder::use(RGTexture texture, RGAccess access) {
-	m_graph.addUse(m_pass, texture, access);
+	m_graph.addUse(m_pass, texture.index, false, access);
+	return *this;
+}
+
+RenderGraph::PassBuilder& RenderGraph::PassBuilder::use(RGBuffer buffer, RGAccess access) {
+	m_graph.addUse(m_pass, buffer.index, true, access);
 	return *this;
 }
 
@@ -202,7 +274,7 @@ RenderGraph::PassBuilder& RenderGraph::PassBuilder::color(RGTexture texture, Loa
 		return *this;
 	}
 	pass.colors[pass.colorCount++] = { .texture = texture, .load = load, .clear = clear, .mipLevel = mipLevel, .arrayLayer = arrayLayer };
-	m_graph.addUse(m_pass, texture, RGAccess::ColorTarget, load);
+	m_graph.addUse(m_pass, texture.index, false, RGAccess::ColorTarget, load);
 	return *this;
 }
 
@@ -210,7 +282,7 @@ RenderGraph::PassBuilder& RenderGraph::PassBuilder::depth(RGTexture texture, Loa
 	PassNode& pass = m_graph.m_passes[m_pass];
 	pass.hasDepth = true;
 	pass.depth = { .texture = texture, .load = load, .clearDepth = clearDepth, .mipLevel = mipLevel, .arrayLayer = arrayLayer };
-	m_graph.addUse(m_pass, texture, RGAccess::DepthTarget, load);
+	m_graph.addUse(m_pass, texture.index, false, RGAccess::DepthTarget, load);
 	return *this;
 }
 
@@ -218,7 +290,7 @@ RenderGraph::PassBuilder& RenderGraph::PassBuilder::depthRead(RGTexture texture,
 	PassNode& pass = m_graph.m_passes[m_pass];
 	pass.hasDepth = true;
 	pass.depth = { .texture = texture, .load = LoadOp::Load, .mipLevel = mipLevel, .arrayLayer = arrayLayer, .readOnly = true };
-	m_graph.addUse(m_pass, texture, RGAccess::DepthRead);
+	m_graph.addUse(m_pass, texture.index, false, RGAccess::DepthRead);
 	return *this;
 }
 
@@ -244,34 +316,38 @@ void RenderGraph::compile() {
 	CATALYST_PROFILE_FUNCTION();
 	const auto start = std::chrono::steady_clock::now();
 	const auto textureCount = static_cast<uint32_t>(m_textures.size());
+	const auto bufferCount = static_cast<uint32_t>(m_buffers.size());
+	const uint32_t resourceCount = textureCount + bufferCount;	// slotOf: önce texture'lar, sonra buffer'lar
 	const auto passCount = static_cast<uint32_t>(m_passes.size());
 
 	// Tam üzerine yazan hedef: önceki içerik gerekmez (tek mip ve katmanlı texture'ın temizlenmesi ya da DontCare).
 	const auto overwrites = [&](const UseNode& use) {
-		if ((use.access != RGAccess::ColorTarget && use.access != RGAccess::DepthTarget) || use.load == LoadOp::Load)
+		if (use.buffer || (use.access != RGAccess::ColorTarget && use.access != RGAccess::DepthTarget) || use.load == LoadOp::Load)
 			return false;
-		const RGTextureDesc& desc = m_textures[use.texture].desc;
+		const RGTextureDesc& desc = m_textures[use.resource].desc;
 		return desc.mipLevels <= 1 && desc.arrayLayers <= 1 && desc.dimension != TextureDimension::Texture3D;
 	};
 
-	// 1) Atma: sondan başa. Bir pass, gereken (sonra okunan ya da içe aktarılan) bir texture'a yazıyorsa gerekir.
-	m_needed.assign(textureCount, 0);
+	// 1) Atma: sondan başa. Bir pass, gereken (sonra okunan ya da içe aktarılan) bir kaynağa yazıyorsa gerekir.
+	m_needed.assign(resourceCount, 0);
 	for (uint32_t i = 0; i < textureCount; ++i)
 		m_needed[i] = m_textures[i].isImported ? 1 : 0;
+	for (uint32_t i = 0; i < bufferCount; ++i)
+		m_needed[textureCount + i] = m_buffers[i].isImported ? 1 : 0;
 	for (uint32_t p = passCount; p-- > 0;) {
 		PassNode& pass = m_passes[p];
 		bool needed = pass.sideEffect;
 		for (uint32_t u = pass.firstUse; u < pass.firstUse + pass.useCount && !needed; ++u)
-			needed = isWrite(m_uses[u].access) && m_needed[m_uses[u].texture];
+			needed = isWrite(m_uses[u].access) && m_needed[slotOf(m_uses[u])];
 		pass.culled = !needed;
 		if (!needed)
 			continue;
 		for (uint32_t u = pass.firstUse; u < pass.firstUse + pass.useCount; ++u)
 			if (overwrites(m_uses[u]))
-				m_needed[m_uses[u].texture] = 0;
+				m_needed[slotOf(m_uses[u])] = 0;
 		for (uint32_t u = pass.firstUse; u < pass.firstUse + pass.useCount; ++u)
 			if (!overwrites(m_uses[u]))
-				m_needed[m_uses[u].texture] = 1;
+				m_needed[slotOf(m_uses[u])] = 1;
 	}
 
 	// 2) Ömürler ve kullanım bayrakları (yalnızca atılmayan pass'lerden).
@@ -281,15 +357,28 @@ void RenderGraph::compile() {
 		texture.usage = TextureUsage::None;
 		texture.physical = UINT32_MAX;
 	}
+	for (BufferNode& buffer : m_buffers) {
+		buffer.firstPass = UINT32_MAX;
+		buffer.lastPass = 0;
+		buffer.usage = buffer.desc.usage;
+	}
 	for (uint32_t p = 0; p < passCount; ++p) {
 		const PassNode& pass = m_passes[p];
 		if (pass.culled)
 			continue;
 		for (uint32_t u = pass.firstUse; u < pass.firstUse + pass.useCount; ++u) {
-			TextureNode& texture = m_textures[m_uses[u].texture];
+			const UseNode& use = m_uses[u];
+			if (use.buffer) {
+				BufferNode& buffer = m_buffers[use.resource];
+				buffer.firstPass = std::min(buffer.firstPass, p);
+				buffer.lastPass = p;
+				buffer.usage |= bufferUsageOf(use.access);
+				continue;
+			}
+			TextureNode& texture = m_textures[use.resource];
 			texture.firstPass = std::min(texture.firstPass, p);
 			texture.lastPass = p;
-			texture.usage |= usageOf(m_uses[u].access);
+			texture.usage |= usageOf(use.access);
 		}
 	}
 
@@ -338,12 +427,15 @@ void RenderGraph::compile() {
 			pass.depth.store = storeOf(pass.depth);
 	}
 
-	// 5) Geçişler: her pass'ten önce, kullandığı texture'lar gereken duruma.
-	m_states.assign(textureCount, ResourceState::Undefined);
-	m_written.assign(textureCount, 0);
+	// 5) Geçişler: her pass'ten önce, kullandığı kaynaklar gereken duruma.
+	m_states.assign(resourceCount, ResourceState::Undefined);
+	m_written.assign(resourceCount, 0);
 	for (uint32_t t = 0; t < textureCount; ++t)
 		if (m_textures[t].isImported && !m_textures[t].isSwapchain)
 			m_states[t] = restingState(m_textures[t]);
+	for (uint32_t b = 0; b < bufferCount; ++b)
+		if (m_buffers[b].isImported)
+			m_states[textureCount + b] = ResourceState::ShaderRead;
 	m_transitions.clear();
 	for (uint32_t p = 0; p < passCount; ++p) {
 		PassNode& pass = m_passes[p];
@@ -353,20 +445,22 @@ void RenderGraph::compile() {
 			continue;
 		const uint32_t useEnd = pass.firstUse + pass.useCount;
 		for (uint32_t u = pass.firstUse; u < useEnd; ++u) {
-			const uint32_t t = m_uses[u].texture;
-			TextureNode& texture = m_textures[t];
-			if (texture.isSwapchain)
+			const UseNode& use = m_uses[u];
+			const uint32_t slot = slotOf(use);
+			if (!use.buffer && m_textures[use.resource].isSwapchain)
 				continue;
-			// Aynı texture'ın bu pass'teki ilk kullanımında bütün kullanımları birleştirilir (salt okunur derinlik + örnekleme).
+			// Aynı kaynağın bu pass'teki ilk kullanımında bütün kullanımları birleştirilir (salt okunur derinlik + örnekleme).
 			bool seen = false;
 			for (uint32_t v = pass.firstUse; v < u && !seen; ++v)
-				seen = m_uses[v].texture == t;
+				seen = slotOf(m_uses[v]) == slot;
 			if (seen)
 				continue;
+			const bool imported = use.buffer ? m_buffers[use.resource].isImported : m_textures[use.resource].isImported;
+			const ResourceState resting = use.buffer ? ResourceState::ShaderRead : restingState(m_textures[use.resource]);
 			ResourceState required = ResourceState::Undefined;
 			bool writes = false;
 			for (uint32_t v = u; v < useEnd; ++v) {
-				if (m_uses[v].texture != t)
+				if (slotOf(m_uses[v]) != slot)
 					continue;
 				ResourceState state = ResourceState::Undefined;
 				switch (m_uses[v].access) {
@@ -376,24 +470,27 @@ void RenderGraph::compile() {
 				case RGAccess::ColorTarget:   state = ResourceState::ColorAttachment; break;
 				case RGAccess::DepthTarget:   state = ResourceState::DepthAttachment; break;
 				case RGAccess::DepthRead:     state = ResourceState::DepthRead; break;
+				case RGAccess::Indirect:      state = ResourceState::IndirectArgument; break;
 				case RGAccess::External:
-				case RGAccess::ExternalWrite: state = restingState(texture); break;
+				case RGAccess::ExternalWrite: state = resting; break;
 				}
 				writes |= isWrite(m_uses[v].access);
 				if (required == ResourceState::Undefined || (state == ResourceState::DepthRead && required == ResourceState::ShaderRead))
 					required = state;
 				else if (required != state && !(required == ResourceState::DepthRead && state == ResourceState::ShaderRead))
-					CATALYST_CORE_ERROR("RenderGraph '{0}': '{1}' pass'i '{2}' texture'ını iki uyumsuz şekilde kullanıyor.", m_name, pass.name, texture.desc.name);
+					CATALYST_CORE_ERROR("RenderGraph '{0}': '{1}' pass'i '{2}' kaynağını iki uyumsuz şekilde kullanıyor.", m_name, pass.name, resourceName(use));
 			}
-			const ResourceState current = m_states[t];
-			if (current == ResourceState::Undefined && !texture.isImported && !writes)
-				CATALYST_CORE_WARN("RenderGraph '{0}': '{1}' geçici texture'ı '{2}' pass'inde yazılmadan okunuyor.", m_name, texture.desc.name, pass.name);
-			if (current != required || (isWritableState(required) && (m_written[t] || writes))) {
-				m_transitions.push_back({ t, current, required });
+			const ResourceState current = m_states[slot];
+			if (current == ResourceState::Undefined && !imported && !writes)
+				CATALYST_CORE_WARN("RenderGraph '{0}': '{1}' geçici kaynağı '{2}' pass'inde yazılmadan okunuyor.", m_name, resourceName(use), pass.name);
+			// Geçici buffer'ın ilk kullanımı dinlenme durumundaysa (fillBuffer gibi kendi bariyerini koyan graph dışı kod) geçiş gerekmez.
+			const bool freshBuffer = use.buffer && current == ResourceState::Undefined && required == resting;
+			if (!freshBuffer && (current != required || (isWritableState(required) && (m_written[slot] || writes)))) {
+				m_transitions.push_back({ use.resource, use.buffer, current, required });
 				++pass.transitionCount;
 			}
-			m_states[t] = required;
-			m_written[t] = writes ? 1 : 0;
+			m_states[slot] = required;
+			m_written[slot] = writes ? 1 : 0;
 		}
 	}
 	// İçe aktarılanlar dinlenme durumuna döner.
@@ -404,7 +501,12 @@ void RenderGraph::compile() {
 			continue;
 		const ResourceState resting = restingState(texture);
 		if (m_states[t] != resting)
-			m_finalTransitions.push_back({ t, m_states[t], resting });
+			m_finalTransitions.push_back({ t, false, m_states[t], resting });
+	}
+	for (uint32_t b = 0; b < bufferCount; ++b) {
+		const ResourceState state = m_states[textureCount + b];
+		if (m_buffers[b].isImported && state != ResourceState::ShaderRead)
+			m_finalTransitions.push_back({ b, true, state, ResourceState::ShaderRead });
 	}
 
 	m_compiled = true;
@@ -423,7 +525,7 @@ void RenderGraph::buildReport() {
 		report.passes.push_back({ pass.name, pass.type, pass.culled, pass.sideEffect, static_cast<uint32_t>(report.uses.size()), pass.useCount,
 			pass.transitionCount });
 		for (uint32_t u = pass.firstUse; u < pass.firstUse + pass.useCount; ++u)
-			report.uses.push_back({ m_uses[u].texture, m_uses[u].access });
+			report.uses.push_back({ m_uses[u].resource, m_uses[u].buffer, m_uses[u].access });
 	}
 	report.physicalTextures = static_cast<uint32_t>(m_physical.size());
 	report.transientBytes = 0;
@@ -454,6 +556,20 @@ void RenderGraph::buildReport() {
 			entry.bytes = textureBytes(desc);
 		}
 		report.textures.push_back(entry);
+	}
+	report.buffers.clear();
+	for (const BufferNode& buffer : m_buffers) {
+		RenderGraphReport::Buffer entry;
+		entry.name = buffer.desc.name;
+		entry.size = buffer.desc.size;
+		entry.usage = buffer.usage;
+		entry.imported = buffer.isImported;
+		entry.used = buffer.firstPass != UINT32_MAX;
+		entry.firstPass = entry.used ? buffer.firstPass : 0;
+		entry.lastPass = buffer.lastPass;
+		if (entry.used && !buffer.isImported)
+			report.transientBytes += buffer.desc.size;
+		report.buffers.push_back(entry);
 	}
 	report.cpuMilliseconds = m_compileMilliseconds;
 }
@@ -515,15 +631,27 @@ void RenderGraph::execute(CommandList& commandList, RenderGraphPool& pool) {
 		else
 			texture.resolved = texture.physical != UINT32_MAX ? m_physicalTextures[texture.physical] : TextureHandle();
 	}
+	// Buffer'lar paylaşılmaz: kullanılan her geçici buffer havuzdan.
+	for (BufferNode& buffer : m_buffers) {
+		if (buffer.isImported)
+			buffer.resolved = buffer.imported;
+		else
+			buffer.resolved = buffer.firstPass != UINT32_MAX ? pool.acquireBuffer(buffer.desc.size, buffer.usage, buffer.desc.name) : BufferHandle();
+	}
 
 	const auto flush = [&](std::span<const Transition> transitions) {
 		if (transitions.empty())
 			return;
 		m_barrierScratch.clear();
-		for (const Transition& transition : transitions)
-			m_barrierScratch.push_back({ m_textures[transition.texture].resolved, transition.before, transition.after });
+		m_bufferBarrierScratch.clear();
+		for (const Transition& transition : transitions) {
+			if (transition.buffer)
+				m_bufferBarrierScratch.push_back({ m_buffers[transition.resource].resolved, transition.before, transition.after });
+			else
+				m_barrierScratch.push_back({ m_textures[transition.resource].resolved, transition.before, transition.after });
+		}
 		lap(own);
-		commandList.barrier(m_barrierScratch);
+		commandList.barrier(m_barrierScratch, m_bufferBarrierScratch);
 		lap(rhi);
 	};
 

@@ -87,9 +87,18 @@ void Reflection::registerBuiltinTypes() {
 		.field("rolloff", &AudioSource::rolloff, { .tooltip = "Logarithmic: gerçekçi azalma. Linear: maxDistance'ta sessiz." });
 	reflect<AudioListener>("AudioListener");
 
+	reflectEnum<ExposureMode>({ { "Automatic", ExposureMode::Automatic }, { "Fixed", ExposureMode::Fixed } });
+	reflectEnum<ToneMapping>({ { "AgX", ToneMapping::AgX }, { "ACES", ToneMapping::ACES }, { "None", ToneMapping::None } });
 	reflect<Environment>("Environment", TypeKind::Struct)
 		.field("ambientColor", &Environment::ambientColor)
-		.field("ambientIntensity", &Environment::ambientIntensity, { .minimum = 0.0f, .hasMinimum = true });
+		.field("ambientIntensity", &Environment::ambientIntensity, { .minimum = 0.0f, .hasMinimum = true })
+		.field("exposureMode", &Environment::exposureMode)
+		.field("exposure", &Environment::exposure, { .rangeMin = -10.0f, .rangeMax = 10.0f, .hasRange = true })
+		.field("autoExposureMin", &Environment::autoExposureMin, { .rangeMin = -10.0f, .rangeMax = 0.0f, .hasRange = true })
+		.field("autoExposureMax", &Environment::autoExposureMax, { .rangeMin = 0.0f, .rangeMax = 10.0f, .hasRange = true })
+		.field("brightAdaptationSpeed", &Environment::brightAdaptationSpeed, { .minimum = 0.0f, .hasMinimum = true })
+		.field("darkAdaptationSpeed", &Environment::darkAdaptationSpeed, { .minimum = 0.0f, .hasMinimum = true })
+		.field("toneMapping", &Environment::toneMapping);
 
 	reflect<MeshRenderer>("MeshRenderer")
 		.field("mesh", &MeshRenderer::mesh)

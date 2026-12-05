@@ -49,6 +49,10 @@ namespace SerializerTestTypes {
 	void buildScene(Scene& scene) {
 		scene.getEnvironment().ambientColor = Color(0.1f, 0.2f, 0.3f);
 		scene.getEnvironment().ambientIntensity = 0.75f;
+		scene.getEnvironment().exposureMode = ExposureMode::Fixed;
+		scene.getEnvironment().exposure = -1.5f;
+		scene.getEnvironment().darkAdaptationSpeed = 0.25f;
+		scene.getEnvironment().toneMapping = ToneMapping::ACES;
 
 		const Entity camera = scene.createEntity("Kamera");
 		Camera& settings = camera.addComponent<Camera>();
@@ -101,6 +105,10 @@ TEST_SUITE("SceneSerializer") {
 
 		CHECK(loaded.getName() == "Kale");
 		CHECK(loaded.getEnvironment().ambientIntensity == 0.75f);
+		CHECK(loaded.getEnvironment().exposureMode == ExposureMode::Fixed);
+		CHECK(loaded.getEnvironment().exposure == -1.5f);
+		CHECK(loaded.getEnvironment().darkAdaptationSpeed == 0.25f);
+		CHECK(loaded.getEnvironment().toneMapping == ToneMapping::ACES);
 		CHECK(loaded.getEntityCount() == original.getEntityCount());
 		const std::vector<Entity> roots = loaded.getRootEntities();
 		REQUIRE(roots.size() == 3);
@@ -259,6 +267,23 @@ entities:
 		CHECK(courier->metersPerSecond == 7.25f);
 		// Yeni dosyalar güncel sürümle yazılır.
 		CHECK(SceneSerializer::serialize(scene).find("_version: 2") != std::string::npos);
+	}
+
+	TEST_CASE("pozlama ve ton eşleme alanları olmayan eski sahne varsayılanlarla açılır") {
+		const std::string text = R"(formatVersion: 1
+environment:
+  ambientColor: [0.42, 0.46, 0.52, 1]
+  ambientIntensity: 0.5
+entities: []
+)";
+		Scene scene;
+		std::string error;
+		REQUIRE_MESSAGE(SceneSerializer::deserialize(scene, text, &error), error);
+		const Environment& environment = scene.getEnvironment();
+		CHECK(environment.ambientIntensity == 0.5f);
+		CHECK(environment.exposureMode == ExposureMode::Automatic);
+		CHECK(environment.exposure == 0.0f);
+		CHECK(environment.toneMapping == ToneMapping::AgX);
 	}
 
 	TEST_CASE("bozuk ya da daha yeni dosya reddedilir") {

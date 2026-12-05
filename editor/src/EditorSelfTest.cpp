@@ -389,7 +389,7 @@ void EditorSelfTest::buildSampleTour() {
 		const auto measure = [this, placeCamera, wait](std::string name, Vector3 position, Vector3 target) {
 			placeCamera(position, target);
 			wait(1.5f);
-			m_tour.push_back([this, name, frames = 0, waitSum = 0.0f, cpu = 0.0f, submit = 0.0f, graph = 0.0, graphRhi = 0.0, graphs = 0, samples = 0,
+			m_tour.push_back([this, name, frames = 0, waitSum = 0.0f, cpu = 0.0f, submit = 0.0f, graph = 0.0, graphRhi = 0.0, graphs = 0, colorGpu = 0.0, samples = 0,
 				last = std::chrono::steady_clock::time_point{}]() mutable {
 				const auto now = std::chrono::steady_clock::now();
 				const FrameStats& stats = getFrameStats();
@@ -407,6 +407,10 @@ void EditorSelfTest::buildSampleTour() {
 								++graphs;
 							}
 					}
+					// Renk hattının GPU süresi (otomatik pozlama + ton eşleme; bu frame'deki bütün görünümler).
+					for (const RHI::GpuTiming& timing : Application::get().getGraphicsDevice().getGpuTimings())
+						if (timing.name == "LuminanceHistogram" || timing.name == "AutoExposure" || timing.name == "Composite")
+							colorGpu += timing.milliseconds;
 					++samples;
 					last = now;
 				}
@@ -419,8 +423,9 @@ void EditorSelfTest::buildSampleTour() {
 				const float n = static_cast<float>(std::max(samples, 1));
 				const float milliseconds = 1000.0f * elapsed / static_cast<float>(frames);
 				CATALYST_INFO("SELFTEST ölçüm: {0}: {1:.0f} FPS, {2:.2f} ms (bekleme {3:.2f}, CPU {4:.2f}, gönderme {5:.2f}); "
-					"render graph başına CPU {6:.3f} ms + RHI komutları {7:.3f} ms ({8:.1f} graph/frame)", name, 1000.0f / milliseconds, milliseconds,
-					waitSum / n, cpu / n, submit / n, graph / std::max(graphs, 1), graphRhi / std::max(graphs, 1), static_cast<float>(graphs) / n);
+					"render graph başına CPU {6:.3f} ms + RHI komutları {7:.3f} ms ({8:.1f} graph/frame); renk hattı GPU {9:.3f} ms/frame", name,
+					1000.0f / milliseconds, milliseconds, waitSum / n, cpu / n, submit / n, graph / std::max(graphs, 1), graphRhi / std::max(graphs, 1),
+					static_cast<float>(graphs) / n, colorGpu / n);
 				check(frames > 10, "ölçüldü: " + name);
 				return true;
 			});

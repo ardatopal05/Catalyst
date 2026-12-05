@@ -17,10 +17,33 @@
 namespace Catalyst {
 	struct SceneData;
 
-	// Sahnenin ortam ışığı: hiçbir ışığın doğrudan görmediği yüzeyler de bu kadar aydınlanır (Işıklandırma paneli).
+	// Görüntünün ekran renklerine nasıl sığdırıldığı: parlak ışıklar beyaza yumuşakça yaklaşır.
+	enum class ToneMapping : uint8_t {
+		AgX,	// doğal: parlak renkler beyaza doğru solar, renk tonları kaymaz
+		ACES,	// sinematik: daha kontrastlı ve doygun
+		None,	// yok: 1'in üstü kesilir (parlak yerler düz beyaz)
+	};
+
+	enum class ExposureMode : uint8_t {
+		Automatic,	// göz gibi: karanlıkta açılır, aydınlıkta kısılır
+		Fixed,		// her zaman aynı (exposure ile)
+	};
+
+	// Sahnenin ortamı ve görüntüsü (Işıklandırma paneli).
 	struct Environment {
+		// Ortam ışığı: hiçbir ışığın doğrudan görmediği yüzeyler de bu kadar aydınlanır.
 		Color ambientColor{ 0.42f, 0.46f, 0.52f };
 		float ambientIntensity = 0.35f;
+
+		// Pozlama (EV: +1 iki kat aydınlık, -1 yarı yarıya). Otomatikte görüntü ortalama bir parlaklığa çekilir, exposure
+		// onun üstüne eklenir; sabitte görüntü 2^exposure ile çarpılır.
+		ExposureMode exposureMode = ExposureMode::Automatic;
+		float exposure = 0.0f;
+		float autoExposureMin = -3.0f;	// otomatik pozlama en fazla bu kadar kısar (EV)
+		float autoExposureMax = 2.0f;	// ve en fazla bu kadar açar (EV)
+		float brightAdaptationSpeed = 3.0f;	// aydınlığa uyum hızı (saniyede; büyük = hızlı)
+		float darkAdaptationSpeed = 1.0f;	// karanlığa uyum hızı (göz karanlığa daha yavaş alışır)
+		ToneMapping toneMapping = ToneMapping::AgX;
 	};
 
 	// Entity'lerden oluşan bir dünya. Motor sahnedeki her şeyi kendisi günceller ve çizer: çizmek için bir entity'ye

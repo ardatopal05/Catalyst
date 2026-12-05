@@ -32,12 +32,13 @@ private:
 	struct TestCase;
 	enum class Phase { Render, Read, Switching, Done };
 
-	static constexpr size_t SceneCount = 8;
+	static constexpr size_t SceneCount = 11;
 	static const std::array<TestCase, SceneCount>& testCases();
 	void buildScenes();
 	void renderScene(size_t index, Catalyst::RHI::CommandList& commandList);
 	void readResults();
 	void compareAcrossAPIs();
+	void compareSameAs();
 	bool report(const std::string& label, const std::vector<uint8_t>& actual, const std::vector<uint8_t>& expected,
 		const std::filesystem::path& diffPath);
 	Catalyst::Entity addShape(Catalyst::Scene& scene, const Catalyst::Mesh& mesh, const Catalyst::Material& material, const Catalyst::Vector3& position);

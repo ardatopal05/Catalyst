@@ -2,6 +2,7 @@
 #include "Commands/SceneCommands.h"
 #include "EditorContext.h"
 #include "Inspector/FieldDrawer.h"
+#include "Renderer/SceneRenderer.h"
 #include "UI/EditorUI.h"
 
 #include <imgui/imgui.h>
@@ -28,6 +29,50 @@ void LightingPanel::onImGuiRender(EditorContext& context) {
 		result.track(ImGui::DragFloat("##ambientIntensity", &environment.ambientIntensity, 0.01f, 0.0f, 8.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp));
 		Gui::endProperties();
 	}
+
+	ImGui::SeparatorText("Pozlama ve ton eşleme");
+	if (Gui::beginProperties("##exposure")) {
+		Environment& environment = scene.getEnvironment();
+		const bool automatic = environment.exposureMode == ExposureMode::Automatic;
+		Gui::property("Pozlama", "Otomatik: göz gibi karanlıkta açılır, aydınlıkta kısılır.\n"
+			"Sabit: görüntü her zaman aynı parlaklıkta.");
+		int mode = static_cast<int>(environment.exposureMode);
+		result.track(ImGui::Combo("##exposureMode", &mode, "Otomatik\0Sabit\0"));
+		environment.exposureMode = static_cast<ExposureMode>(mode);
+		Gui::property(automatic ? "Telafi (EV)" : "Pozlama (EV)",
+			automatic ? "Otomatik pozlamanın üstüne: +1 iki kat aydınlık, -1 yarı yarıya" : "+1 iki kat aydınlık, -1 yarı yarıya, 0 olduğu gibi");
+		result.track(ImGui::DragFloat("##exposure", &environment.exposure, 0.02f, -10.0f, 10.0f, "%+.2f", ImGuiSliderFlags_AlwaysClamp));
+		if (automatic) {
+			Gui::property("En fazla kısma (EV)", "Çok aydınlık sahnede görüntü en fazla bu kadar karartılır");
+			result.track(ImGui::DragFloat("##autoExposureMin", &environment.autoExposureMin, 0.05f, -10.0f, 0.0f, "%+.1f", ImGuiSliderFlags_AlwaysClamp));
+			Gui::property("En fazla açma (EV)", "Karanlık sahnede görüntü en fazla bu kadar aydınlatılır");
+			result.track(ImGui::DragFloat("##autoExposureMax", &environment.autoExposureMax, 0.05f, 0.0f, 10.0f, "%+.1f", ImGuiSliderFlags_AlwaysClamp));
+			Gui::property("Aydınlığa uyum", "Aydınlık bir yere çıkınca gözün alışma hızı (büyük = hızlı)");
+			result.track(ImGui::DragFloat("##brightAdaptation", &environment.brightAdaptationSpeed, 0.05f, 0.0f, 20.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp));
+			Gui::property("Karanlığa uyum", "Karanlık bir yere girince gözün alışma hızı (göz karanlığa daha yavaş alışır)");
+			result.track(ImGui::DragFloat("##darkAdaptation", &environment.darkAdaptationSpeed, 0.05f, 0.0f, 20.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp));
+		}
+		Gui::property("Ton eşleme", "Parlak ışıkların ekrana nasıl sığdırıldığı.\n"
+			"AgX: doğal, parlak renkler beyaza solar.\n"
+			"ACES: sinematik, daha kontrastlı ve doygun.\n"
+			"Yok: parlak yerler düz beyaz kesilir.");
+		int toneMapping = static_cast<int>(environment.toneMapping);
+		result.track(ImGui::Combo("##toneMapping", &toneMapping, "AgX\0ACES\0Yok\0"));
+		environment.toneMapping = static_cast<ToneMapping>(toneMapping);
+		Gui::endProperties();
+	}
+	if (context.renderer) {
+		SceneRenderer::ViewExposure exposure;
+		for (const char* view : { "Sahne", "Oyun" }) {
+			if (scene.getEnvironment().exposureMode != ExposureMode::Automatic || !context.renderer->getViewExposure(view, exposure) || !exposure.automatic)
+				continue;
+			ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+			ImGui::TextWrapped("%s görünümü: %+.2f EV (hedef %+.2f)", view, exposure.ev, exposure.targetEV);
+			ImGui::PopStyleColor();
+			if (ImGui::IsItemHovered())
+				ImGui::SetTooltip("Otomatik pozlamanın şu an uyguladığı değer. Sahnenin ortalama parlaklığı: %.3f", exposure.averageLuminance);
+		}
+	}
 	if (context.isEditing()) {
 		if (result.activated)
 			m_pending = before;
@@ -42,8 +87,6 @@ void LightingPanel::onImGuiRender(EditorContext& context) {
 		ImGui::SeparatorText("Görünümler");
 		SceneRenderSettings& settings = context.renderer->getSettings();
 		if (Gui::beginProperties("##render")) {
-			Gui::property("Pozlama", "HDR görüntünün ekrana aktarılırken çarpıldığı değer");
-			ImGui::DragFloat("##exposure", &settings.exposure, 0.01f, 0.05f, 16.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
 			Gui::property("Tel kafes");
 			ImGui::Checkbox("##wireframe", &settings.wireframe);
 			Gui::property("Frustum culling", "Kameranın görmediği nesneler çizilmez");

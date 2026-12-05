@@ -6,10 +6,12 @@
 
 #include <glm/glm.hpp>
 
+#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <span>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -32,7 +34,6 @@ namespace Catalyst {
 		bool wireframe = false;
 		bool debugDraw = true;			// RenderView::debugDraw açık görünümlerde
 		bool frustumCulling = true;
-		float exposure = 1.0f;
 	};
 
 	// Son çizilen görünümün sayıları (debug paneli).
@@ -52,10 +53,12 @@ namespace Catalyst {
 	//   prepare : frustum culling, opak / saydam ayrımı, sıralama (opaklar durum + önden arkaya, saydamlar arkadan öne)
 	//   submit  : RHI komutları (Blinn-Phong, bir directional + MaxLocalLights nokta/spot ışık)
 	//
-	// Her görünüm bir render graph'tır (Renderer/RenderGraph.h): "Opaque" -> "Transparent" -> "Overlays" (debug çizgileri,
-	// dünyadaki arayüz) -> "Composite" (HDR -> görünümün çıktısı). Ara texture'lar (SceneColor, SceneDepth) graph'ın
-	// havuzundan gelir; görünümler ve frame'ler arasında paylaşılır. Derinlik reverse-Z'dir (temizleme 0, karşılaştırma
-	// Greater). RenderView::debugTexture ile çıktıya bir ara texture gösterilir (SceneColor, SceneDepth, SceneNormals).
+	// Her görünüm bir render graph'tır (Renderer/RenderGraph.h): "Opaque" -> "Transparent" -> ("LuminanceHistogram" ->
+	// "AutoExposure": otomatik pozlama) -> "Overlays" (debug çizgileri, dünyadaki arayüz) -> "Composite" (pozlama, ton
+	// eşleme, sRGB ve dithering -> görünümün çıktısı). Ara texture'lar (SceneColor, SceneDepth) graph'ın havuzundan gelir;
+	// görünümler ve frame'ler arasında paylaşılır. Otomatik pozlamanın durumu görünümün adına bağlı kalıcı bir buffer'dadır
+	// (göz uyumu frame'den frame'e sürer). Derinlik reverse-Z'dir (temizleme 0, karşılaştırma Greater).
+	// RenderView::debugTexture ile çıktıya bir ara texture gösterilir (SceneColor, SceneDepth, SceneNormals).
 	//
 	// Kullanım (frame başına en fazla MaxViewsPerFrame görünüm):
 	//   renderer.render(cmd, scene, RenderView::fromEntity(displayTarget, camera));   // displayTarget: UNorm
@@ -80,9 +83,15 @@ namespace Catalyst {
 		// Sahneyi view.output'a (geçersizse swapchain'e) çizer (önce sahnenin dünya matrislerini günceller).
 		void render(RHI::CommandList& commandList, Scene& scene, const RenderView& view);
 
-		// HDR kaynağı UNorm bir hedefe kopyalar: pozlama + linear -> sRGB. output geçersizse swapchain'e. (render() bunu
-		// kendi graph'ında yapar; graph dışındaki HDR texture'lar için.)
-		void composite(RHI::CommandList& commandList, RHI::TextureHandle source, RHI::TextureHandle output = {});
+		// Görünümün son pozlaması (editörün Işıklandırma paneli). Otomatikte GPU'dan birkaç frame gecikmeyle okunur.
+		struct ViewExposure {
+			float ev = 0.0f;				// uygulanan pozlama (EV; telafi dahil)
+			float targetEV = 0.0f;			// uyumun hedefi
+			float averageLuminance = 0.0f;	// sahnenin ortalama parlaklığı (pozlamadan önce)
+			bool automatic = false;
+		};
+		// Görünüm bu adla son birkaç saniyede çizilmediyse false.
+		bool getViewExposure(std::string_view viewName, ViewExposure& exposure) const;
 
 		// Editör (fareyle seçme, roadmap 7.4): görünümdeki nesneler kendi entity kimliklerini (entt handle + 1; 0 boş)
 		// view.output'a (R32_UInt, Sampled | ColorAttachment) yazar; derinlik graph'ın geçici texture'ı. Bir görünüm yuvası
@@ -169,8 +178,22 @@ namespace Catalyst {
 		// Debug görünümü: texture'ın biçimine göre DebugView.hlsl'in bir giriş noktası.
 		enum class DebugViewMode : uint8_t { Color, UNorm, Depth };
 		RHI::PipelineHandle getDebugViewPipeline(DebugViewMode mode, RHI::Format format);
-		// Tek texture'lı resource set'ler (önbellekli; kind: 0 composite, 1 + DebugViewMode).
-		RHI::ResourceSetHandle getTextureSet(RHI::TextureHandle texture, uint32_t kind);
+		// Graph pass'lerinin resource set'leri (önbellekli: texture/buffer'lar havuzdan geldiğinden çoğu frame aynı).
+		enum class SetKind : uint8_t { Composite, DebugColor, DebugUNorm, DebugDepth, Histogram, Adapt };
+		RHI::ResourceSetHandle getResourceSet(SetKind kind, RHI::TextureHandle texture, RHI::BufferHandle first = {}, RHI::BufferHandle second = {});
+		// Görünüm başına pozlama durumu (görünümün adıyla). GPU buffer'ları ilk otomatik pozlamada oluşturulur.
+		struct ExposureState {
+			std::string name;
+			RHI::BufferHandle buffer;	// Exposure.hlsl: float4 (çarpan, EV, hedef EV, ortalama log2 parlaklık)
+			RHI::BufferHandle readback[RHI::MaxFramesInFlight];
+			uint64_t readbackFrame[RHI::MaxFramesInFlight];
+			std::chrono::steady_clock::time_point lastUpdate;
+			uint64_t lastUsedFrame = 0;
+			bool adapted = false;		// GPU'daki değer geçerli: sonraki frame'ler ondan uyum sağlar
+			ViewExposure last;
+		};
+		ExposureState& getExposureState(const char* name);
+		void releaseUnusedExposureStates();
 		bool beginView(const char* what);
 		void storeGraphReport(const char* name);
 
@@ -195,6 +218,10 @@ namespace Catalyst {
 		std::vector<glm::vec4> m_skinRows;
 		std::unordered_map<RHI::Format, RHI::PipelineHandle> m_compositePipelines;
 		RHI::SamplerHandle m_compositeSampler;
+		RHI::ShaderHandle m_histogramShader, m_adaptShader;
+		RHI::ComputePipelineHandle m_histogramPipeline, m_adaptPipeline;
+		RHI::BufferHandle m_unitExposure;	// sabit pozlamada Composite'in okuduğu (çarpan 1)
+		std::vector<ExposureState> m_exposureStates;
 
 		// Frame verisi: frame yuvası x görünüm başına ayrı buffer (GPU önceki frame'i okurken üzerine yazılmasın).
 		RHI::BufferHandle m_frameBuffers[RHI::MaxFramesInFlight][MaxViewsPerFrame];
@@ -205,7 +232,15 @@ namespace Catalyst {
 		uint64_t m_debugUploadedFrame = 0;
 		uint32_t m_debugVertexCount = 0;
 
-		std::unordered_map<uint64_t, CachedSet> m_textureSets;
+		struct SetKey {
+			uint64_t texture = 0, first = 0, second = 0;
+			SetKind kind = SetKind::Composite;
+			bool operator==(const SetKey&) const = default;
+		};
+		struct SetKeyHash {
+			size_t operator()(const SetKey& key) const;
+		};
+		std::unordered_map<SetKey, CachedSet, SetKeyHash> m_resourceSets;
 
 		RenderGraphPool m_pool;
 		RenderGraph m_graph;

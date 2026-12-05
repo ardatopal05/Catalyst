@@ -28,9 +28,20 @@ namespace {
 
 	bool hasTransition(const RenderGraph& graph, uint32_t pass, RGTexture texture, ResourceState before, ResourceState after) {
 		for (const RenderGraph::Transition& transition : graph.getTransitions(pass))
-			if (transition.texture == texture.index && transition.before == before && transition.after == after)
+			if (!transition.buffer && transition.resource == texture.index && transition.before == before && transition.after == after)
 				return true;
 		return false;
+	}
+
+	bool hasBufferTransition(std::span<const RenderGraph::Transition> transitions, RGBuffer buffer, ResourceState before, ResourceState after) {
+		for (const RenderGraph::Transition& transition : transitions)
+			if (transition.buffer && transition.resource == buffer.index && transition.before == before && transition.after == after)
+				return true;
+		return false;
+	}
+
+	bool hasBufferUsage(BufferUsage usage, BufferUsage flag) {
+		return (static_cast<uint32_t>(usage) & static_cast<uint32_t>(flag)) != 0;
 	}
 }
 
@@ -100,7 +111,7 @@ TEST_SUITE("RenderGraph") {
 
 		const auto final = graph.getFinalTransitions();
 		REQUIRE(final.size() == 1);
-		CHECK(final[0].texture == output.index);
+		CHECK(final[0].resource == output.index);
 		CHECK(final[0].before == ResourceState::ColorAttachment);
 		CHECK(final[0].after == ResourceState::ShaderRead);
 
@@ -177,7 +188,7 @@ TEST_SUITE("RenderGraph") {
 		const auto transitions = graph.getTransitions(1);
 		uint32_t depthTransitions = 0;
 		for (const RenderGraph::Transition& transition : transitions)
-			if (transition.texture == depth.index)
+			if (!transition.buffer && transition.resource == depth.index)
 				++depthTransitions;
 		CHECK(depthTransitions == 1);
 		CHECK(hasTransition(graph, 1, depth, ResourceState::DepthAttachment, ResourceState::DepthRead));
@@ -214,7 +225,7 @@ TEST_SUITE("RenderGraph") {
 
 		CHECK_FALSE(graph.getReport().passes[1].culled);
 		for (const RenderGraph::Transition& transition : graph.getTransitions(1))
-			CHECK(transition.texture != backbuffer.index);
+			CHECK((transition.buffer || transition.resource != backbuffer.index));
 		CHECK(graph.getFinalTransitions().empty());
 		CHECK(graph.getReport().textures[backbuffer.index].swapchain);
 	}
@@ -238,5 +249,60 @@ TEST_SUITE("RenderGraph") {
 		CHECK(graph.getReport().passes.size() == 1);
 		CHECK(graph.getReport().textures.size() == 1);
 		CHECK(graph.getReport().cpuMilliseconds >= 0.0);
+	}
+	TEST_CASE("buffer: sıfırlama, compute yazma, okuma; içe aktarılan buffer dinlenme durumuna döner") {
+		RenderGraph graph;
+		graph.reset("Test");
+		const RGTexture output = graph.importTexture("Output", {}, outputDesc());
+		const RGTexture color = graph.createTexture(colorDesc("Color"));
+		const RGBuffer histogram = graph.createBuffer({ .name = "Histogram", .size = 256 * 4 });
+		const RGBuffer exposure = graph.importBuffer("Exposure", {}, 16);
+		const RGBuffer unused = graph.createBuffer({ .name = "Unused", .size = 64 });
+		graph.addPass("Opaque").color(color, LoadOp::Clear);
+		graph.addPass("Clear", RGPassType::Other).external(histogram, true);
+		graph.addPass("Histogram", RGPassType::Compute).sample(color).storageWrite(histogram);
+		graph.addPass("Adapt", RGPassType::Compute).read(histogram).storageWrite(exposure);
+		graph.addPass("Unused", RGPassType::Compute).storageWrite(unused);
+		graph.addPass("Composite").sample(color).read(exposure).color(output, LoadOp::DontCare);
+		graph.compile();
+
+		const RenderGraphReport& report = graph.getReport();
+		for (uint32_t p = 0; p < 6; ++p)
+			CHECK(report.passes[p].culled == (p == 4));
+		CHECK_FALSE(report.buffers[unused.index].used);
+		REQUIRE(report.buffers.size() == 3);
+		CHECK(report.buffers[histogram.index].firstPass == 1);
+		CHECK(report.buffers[histogram.index].lastPass == 3);
+		// Sıfırlama (fillBuffer) kendi bariyerini koyar: ilk kullanımda geçiş yok.
+		CHECK(graph.getTransitions(1).empty());
+		CHECK(hasBufferTransition(graph.getTransitions(2), histogram, ResourceState::ShaderRead, ResourceState::StorageReadWrite));
+		CHECK(hasBufferTransition(graph.getTransitions(3), histogram, ResourceState::StorageReadWrite, ResourceState::ShaderRead));
+		CHECK(hasBufferTransition(graph.getTransitions(3), exposure, ResourceState::ShaderRead, ResourceState::StorageReadWrite));
+		CHECK(hasBufferTransition(graph.getTransitions(5), exposure, ResourceState::StorageReadWrite, ResourceState::ShaderRead));
+		for (const RenderGraph::Transition& transition : graph.getFinalTransitions())
+			CHECK_FALSE(transition.buffer);
+		CHECK(report.uses[report.passes[2].firstUse + 1].buffer);
+		CHECK(hasBufferUsage(report.buffers[histogram.index].usage, BufferUsage::Storage));
+	}
+
+	TEST_CASE("buffer: yazanı okunmayan buffer'a yazan pass atılır; indirect argüman") {
+		RenderGraph graph;
+		graph.reset("Test");
+		const RGTexture output = graph.importTexture("Output", {}, outputDesc());
+		const RGBuffer arguments = graph.createBuffer({ .name = "Arguments", .size = 16, .usage = BufferUsage::CopySrc });
+		const RGBuffer exposure = graph.importBuffer("Exposure", {}, 16);
+		graph.addPass("Build", RGPassType::Compute).storageWrite(arguments);
+		graph.addPass("Draw").indirect(arguments).color(output, LoadOp::Clear);
+		graph.addPass("Write", RGPassType::Compute).storageWrite(exposure);
+		graph.compile();
+
+		CHECK_FALSE(graph.getReport().passes[0].culled);
+		const BufferUsage usage = graph.getReport().buffers[arguments.index].usage;
+		CHECK(hasBufferUsage(usage, BufferUsage::Indirect));
+		CHECK(hasBufferUsage(usage, BufferUsage::CopySrc));
+		CHECK(hasBufferTransition(graph.getTransitions(1), arguments, ResourceState::StorageReadWrite, ResourceState::IndirectArgument));
+		// İçe aktarılana yazan pass atılmaz; sonunda ShaderRead'e döner.
+		CHECK_FALSE(graph.getReport().passes[2].culled);
+		CHECK(hasBufferTransition(graph.getFinalTransitions(), exposure, ResourceState::StorageReadWrite, ResourceState::ShaderRead));
 	}
 }

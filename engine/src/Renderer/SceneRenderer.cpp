@@ -33,12 +33,40 @@ namespace {
 		const Color linear = color.toLinear();
 		return { linear.r, linear.g, linear.b };
 	}
-	uint64_t handleKey(RHI::TextureHandle texture) {
-		return (static_cast<uint64_t>(texture.generation) << 32) | texture.index;
+	template<typename T>
+	uint64_t handleKey(Handle<T> handle) {
+		return (static_cast<uint64_t>(handle.generation) << 32) | handle.index;
 	}
-	uint64_t handleKey(RHI::ShaderHandle shader) {
-		return (static_cast<uint64_t>(shader.generation) << 32) | shader.index;
-	}
+
+	// Exposure.hlsl'deki ExposureParams ile aynı düzen.
+	struct ExposureParams {
+		uint32_t width, height;
+		float minLog2, log2Range;
+		float lowFraction, highFraction;
+		float minEV, maxEV;
+		float compensation;
+		float brightBlend, darkBlend;
+		float targetLog2;
+	};
+	static_assert(sizeof(ExposureParams) == 48);
+
+	// Composite.hlsl'deki PushData ile aynı düzen.
+	struct CompositeParams {
+		float exposure;
+		uint32_t toneMapping;
+		float padding[2];
+	};
+
+	// Histogramın aralığı: log2(parlaklık) -10 .. +10 (yaklaşık 0.001 .. 1000).
+	constexpr float HistogramMinLog2 = -10.0f;
+	constexpr float HistogramLog2Range = 20.0f;
+	constexpr uint32_t HistogramBins = 256;
+	// Otomatik pozlamanın hedefi: sahnenin ortalama parlaklığı buna çekilir. Işıklar 1 = beyaz ölçeğinde: gün ışığındaki
+	// sahneler yaklaşık olduğu gibi kalır, karanlıklar açılır, çok aydınlıklar kısılır.
+	constexpr float ExposureTargetLuminance = 0.5f;
+	// Ortalamaya katılan parlaklık aralığı: en karanlık %10 ve en parlak %10 atılır (gölgeler, güneş ve gök).
+	constexpr float ExposureLowFraction = 0.1f;
+	constexpr float ExposureHighFraction = 0.9f;
 	uint64_t skinKey(const Scene& scene, uint32_t entity) {
 		// Sahnenin adresi ile entity: aynı frame'de aynı nesne iki görünümde çizilirse eklemleri bir kez yüklenir.
 		return (static_cast<uint64_t>(reinterpret_cast<uintptr_t>(&scene)) * 0x9E3779B97F4A7C15ull) ^ entity;
@@ -122,8 +150,18 @@ SceneRenderer::~SceneRenderer() {
 	}
 	for (auto& [key, shader] : m_skinnedShaders)
 		m_device.destroyShader(shader);
-	for (auto& [key, cached] : m_textureSets)
+	for (auto& [key, cached] : m_resourceSets)
 		m_device.destroyResourceSet(cached.set);
+	for (ExposureState& state : m_exposureStates) {
+		m_device.destroyBuffer(state.buffer);
+		for (const RHI::BufferHandle readback : state.readback)
+			m_device.destroyBuffer(readback);
+	}
+	m_device.destroyBuffer(m_unitExposure);
+	m_device.destroyPipeline(m_histogramPipeline);
+	m_device.destroyPipeline(m_adaptPipeline);
+	m_device.destroyShader(m_histogramShader);
+	m_device.destroyShader(m_adaptShader);
 	for (auto& [format, pipeline] : m_compositePipelines)
 		m_device.destroyPipeline(pipeline);
 	for (auto& [key, pipeline] : m_debugViewPipelines)
@@ -201,6 +239,15 @@ void SceneRenderer::createPipelines() {
 		m_entityIdSkinnedPipelines);
 	meshPipelines("engine://shaders/DebugNormals.hlsl", "DebugNormals", NormalsFormat, m_normalsShader, m_normalsSkinnedShader, m_normalsPipelines,
 		m_normalsSkinnedPipelines);
+
+	// Otomatik pozlama
+	m_histogramShader = m_device.createShader({ .path = "engine://shaders/Exposure.hlsl", .debugName = "LuminanceHistogram", .computeEntry = "HistogramMain" });
+	m_adaptShader = m_device.createShader({ .path = "engine://shaders/Exposure.hlsl", .debugName = "AutoExposure", .computeEntry = "AdaptMain" });
+	m_histogramPipeline = m_device.createComputePipeline({ .shader = m_histogramShader, .debugName = "LuminanceHistogram" });
+	m_adaptPipeline = m_device.createComputePipeline({ .shader = m_adaptShader, .debugName = "AutoExposure" });
+	const glm::vec4 unit(1.0f, 0.0f, 0.0f, 0.0f);
+	m_unitExposure = m_device.createBuffer({ .size = sizeof(unit), .usage = RHI::BufferUsage::Storage, .debugName = "UnitExposure" },
+		std::as_bytes(std::span(&unit, 1)));
 
 	constexpr const char* debugViewEntries[] = { "PSColor", "PSUNorm", "PSDepth" };
 	for (uint32_t mode = 0; mode < 3; ++mode) {
@@ -395,35 +442,93 @@ RHI::PipelineHandle SceneRenderer::getDebugViewPipeline(DebugViewMode mode, RHI:
 	return pipeline;
 }
 
-RHI::ResourceSetHandle SceneRenderer::getTextureSet(RHI::TextureHandle texture, uint32_t kind) {
+size_t SceneRenderer::SetKeyHash::operator()(const SetKey& key) const {
+	uint64_t hash = static_cast<uint64_t>(key.kind) * 0x9E3779B97F4A7C15ull;
+	for (const uint64_t value : { key.texture, key.first, key.second })
+		hash = (hash ^ value) * 0xBF58476D1CE4E5B9ull + (hash >> 29);
+	return static_cast<size_t>(hash);
+}
+
+RHI::ResourceSetHandle SceneRenderer::getResourceSet(SetKind kind, RHI::TextureHandle texture, RHI::BufferHandle first, RHI::BufferHandle second) {
 	const uint64_t frame = m_device.getFrameNumber();
 	// Kullanılmayanlar (ör. boyutlanınca bırakılan eski texture'ların set'leri) temizlenir.
-	std::erase_if(m_textureSets, [&](const auto& entry) {
+	std::erase_if(m_resourceSets, [&](const auto& entry) {
 		const bool unused = frame > entry.second.lastUsedFrame + RHI::MaxFramesInFlight + 1;
 		if (unused)
 			m_device.destroyResourceSet(entry.second.set);
 		return unused;
 	});
 
-	const uint64_t key = handleKey(texture) * 4 + kind;
-	auto it = m_textureSets.find(key);
-	if (it == m_textureSets.end()) {
+	const SetKey key{ handleKey(texture), handleKey(first), handleKey(second), kind };
+	auto it = m_resourceSets.find(key);
+	if (it == m_resourceSets.end()) {
 		RHI::ResourceSetDesc desc;
-		if (kind == 0) {
-			// Composite: t0 + s0
+		switch (kind) {
+		case SetKind::Composite:
+			// t0 + s0: sahne rengi, t1: pozlama
 			desc.textures = { { .binding = 0, .texture = texture } };
 			desc.samplers = { { .binding = 0, .sampler = m_compositeSampler } };
+			desc.structuredBuffers = { { .binding = 1, .buffer = first } };
 			desc.debugName = "Composite";
-		}
-		else {
+			break;
+		case SetKind::DebugColor:
+		case SetKind::DebugUNorm:
+		case SetKind::DebugDepth:
 			// DebugView: biçim başına ayrı register (t0 renk, t1 UNorm, t2 derinlik), piksel piksel okunur.
-			desc.textures = { { .binding = kind - 1, .texture = texture } };
+			desc.textures = { { .binding = static_cast<uint32_t>(kind) - static_cast<uint32_t>(SetKind::DebugColor), .texture = texture } };
 			desc.debugName = "DebugView";
+			break;
+		case SetKind::Histogram:
+			desc.textures = { { .binding = 0, .texture = texture } };
+			desc.storageBuffers = { { .binding = 0, .buffer = first } };
+			desc.debugName = "LuminanceHistogram";
+			break;
+		case SetKind::Adapt:
+			desc.structuredBuffers = { { .binding = 1, .buffer = first } };
+			desc.storageBuffers = { { .binding = 1, .buffer = second } };
+			desc.debugName = "AutoExposure";
+			break;
 		}
-		it = m_textureSets.emplace(key, CachedSet{ m_device.createResourceSet(desc), frame }).first;
+		it = m_resourceSets.emplace(key, CachedSet{ m_device.createResourceSet(desc), frame }).first;
 	}
 	it->second.lastUsedFrame = frame;
 	return it->second.set;
+}
+
+SceneRenderer::ExposureState& SceneRenderer::getExposureState(const char* name) {
+	const uint64_t frame = m_device.getFrameNumber();
+	auto it = std::find_if(m_exposureStates.begin(), m_exposureStates.end(), [&](const ExposureState& state) { return state.name == name; });
+	if (it == m_exposureStates.end()) {
+		it = m_exposureStates.emplace(m_exposureStates.end());
+		it->name = name;
+		std::fill(std::begin(it->readbackFrame), std::end(it->readbackFrame), UINT64_MAX);
+	}
+	it->lastUsedFrame = frame;
+	return *it;
+}
+
+void SceneRenderer::releaseUnusedExposureStates() {
+	// Birkaç saniye çizilmeyen görünümün durumu bırakılır (yeniden çizilirse uyum baştan, anında).
+	const uint64_t frame = m_device.getFrameNumber();
+	std::erase_if(m_exposureStates, [&](ExposureState& state) {
+		const bool unused = frame > state.lastUsedFrame + 300;
+		if (unused) {
+			m_device.destroyBuffer(state.buffer);
+			for (const RHI::BufferHandle readback : state.readback)
+				m_device.destroyBuffer(readback);
+		}
+		return unused;
+	});
+}
+
+bool SceneRenderer::getViewExposure(std::string_view viewName, ViewExposure& exposure) const {
+	for (const ExposureState& state : m_exposureStates) {
+		if (state.name == viewName) {
+			exposure = state.last;
+			return true;
+		}
+	}
+	return false;
 }
 
 void SceneRenderer::extractLights(Scene& scene, const RenderView& view, FrameUniforms& uniforms) {
@@ -659,7 +764,53 @@ void SceneRenderer::render(RHI::CommandList& commandList, Scene& scene, const Re
 	const bool worldUI = m_ui->prepareWorld(scene, glm::vec2(static_cast<float>(view.width), static_cast<float>(view.height)));
 	const bool debugLines = m_settings.debugDraw && view.debugDraw && !DebugDraw::getVertices().empty();
 	m_gpuViewProjection = view.getGpuViewProjection();
-	m_debugViewData = { m_settings.exposure, view.nearPlane, view.farPlane, view.orthographic ? 1.0f : 0.0f };
+	m_debugViewData = { 1.0f, view.nearPlane, view.farPlane, view.orthographic ? 1.0f : 0.0f };	// SceneColor: pozlamasız
+
+	// Pozlama: otomatikte görünümün kalıcı buffer'ı (göz uyumu), sabitte çarpanı 1 olan buffer + 2^EV.
+	releaseUnusedExposureStates();
+	const Environment& environment = scene.getEnvironment();
+	const bool autoExposure = environment.exposureMode == ExposureMode::Automatic;
+	ExposureState& exposureState = getExposureState(view.name);
+	ExposureParams exposureParams{};
+	CompositeParams compositeParams{ autoExposure ? 1.0f : std::exp2(environment.exposure), static_cast<uint32_t>(environment.toneMapping), {} };
+	if (autoExposure) {
+		if (!exposureState.buffer.isValid()) {
+			const glm::vec4 initial(1.0f, 0.0f, 0.0f, 0.0f);
+			exposureState.buffer = m_device.createBuffer({ .size = sizeof(glm::vec4), .usage = RHI::BufferUsage::Storage | RHI::BufferUsage::CopySrc,
+				.debugName = std::format("Exposure.{}", view.name) }, std::as_bytes(std::span(&initial, 1)));
+			for (uint32_t i = 0; i < RHI::MaxFramesInFlight; ++i) {
+				exposureState.readback[i] = m_device.createBuffer({ .size = sizeof(glm::vec4), .usage = RHI::BufferUsage::CopyDst,
+					.memory = RHI::MemoryType::Readback, .recreatePolicy = RHI::RecreatePolicy::OwnerReuploads,
+					.debugName = std::format("ExposureReadback.{}", view.name) });
+			}
+		}
+		// MaxFramesInFlight frame önceki kopya artık okunabilir.
+		const uint32_t frameSlot = m_device.getFrameIndex();
+		if (exposureState.readbackFrame[frameSlot] != UINT64_MAX && exposureState.adapted) {
+			glm::vec4 value(0.0f);
+			if (m_device.readBuffer(exposureState.readback[frameSlot], std::as_writable_bytes(std::span(&value, 1))))
+				exposureState.last = { value.y, value.z, std::exp2(value.w), true };
+		}
+		// Uyum: gerçek zamanla (oyun duraklasa da göz uyum sağlar). İlk frame ve adaptExposure kapalıyken anında.
+		const auto now = std::chrono::steady_clock::now();
+		const bool instant = !exposureState.adapted || !view.adaptExposure;
+		const float dt = std::clamp(std::chrono::duration<float>(now - exposureState.lastUpdate).count(), 0.0f, 0.25f);
+		const auto blend = [&](float speed) { return instant ? 1.0f : 1.0f - std::exp(-dt * std::max(speed, 0.0f)); };
+		exposureState.lastUpdate = now;
+		exposureState.adapted = true;
+		exposureParams = { view.width, view.height, HistogramMinLog2, HistogramLog2Range, ExposureLowFraction, ExposureHighFraction,
+			std::min(environment.autoExposureMin, environment.autoExposureMax), std::max(environment.autoExposureMin, environment.autoExposureMax),
+			environment.exposure, blend(environment.brightAdaptationSpeed), blend(environment.darkAdaptationSpeed), std::log2(ExposureTargetLuminance) };
+	}
+	else {
+		// Sabit: otomatiğe dönülünce uyum anında başlar.
+		exposureState.adapted = false;
+		exposureState.last = { environment.exposure, environment.exposure, 0.0f, false };
+	}
+	const RHI::BufferHandle exposureBuffer = autoExposure ? exposureState.buffer : m_unitExposure;
+	const RHI::BufferHandle exposureReadback = autoExposure ? exposureState.readback[m_device.getFrameIndex()] : RHI::BufferHandle();
+	if (autoExposure)
+		exposureState.readbackFrame[m_device.getFrameIndex()] = m_device.getFrameNumber();
 	// Opaklar önce (sıralama anahtarının en üst biti saydamlık).
 	const size_t transparentBegin = static_cast<size_t>(std::partition_point(m_drawItems.begin(), m_drawItems.end(),
 		[](const DrawItem& item) { return (item.sortKey >> 63) == 0; }) - m_drawItems.begin());
@@ -687,6 +838,33 @@ void SceneRenderer::render(RHI::CommandList& commandList, Scene& scene, const Re
 				submitDrawItems(context.commandList, transparentBegin, m_drawItems.size(), DrawMode::Lit);
 			});
 	}
+	// Otomatik pozlama: sahnenin (debug çizgileri ve dünyadaki arayüz hariç) parlaklık histogramı -> görünümün pozlaması.
+	const RGBuffer exposure = graph.importBuffer("Exposure", exposureBuffer, sizeof(glm::vec4));
+	if (autoExposure) {
+		const RGBuffer histogram = graph.createBuffer({ .name = "LuminanceHistogram", .size = HistogramBins * sizeof(uint32_t) });
+		graph.addPass("LuminanceHistogram", RGPassType::Compute).sample(color).storageWrite(histogram)
+			.execute([this, color, histogram, exposureParams](RGContext& context) {
+				const RHI::BufferHandle bins = context.getBuffer(histogram);
+				context.commandList.fillBuffer(bins, 0, 0, 0);
+				context.commandList.setComputePipeline(m_histogramPipeline);
+				context.commandList.bindResourceSet(0, getResourceSet(SetKind::Histogram, context.getTexture(color), bins));
+				context.commandList.pushConstants(exposureParams);
+				// 16x16 thread, her biri 2x2 bloktan bir piksel: grup başına 32x32 piksel.
+				context.commandList.dispatch((exposureParams.width + 31) / 32, (exposureParams.height + 31) / 32);
+			});
+		graph.addPass("AutoExposure", RGPassType::Compute).read(histogram).storageWrite(exposure)
+			.execute([this, histogram, exposure, exposureParams](RGContext& context) {
+				context.commandList.setComputePipeline(m_adaptPipeline);
+				context.commandList.bindResourceSet(0, getResourceSet(SetKind::Adapt, {}, context.getBuffer(histogram), context.getBuffer(exposure)));
+				context.commandList.pushConstants(exposureParams);
+				context.commandList.dispatch(1);
+			});
+		// Panel için CPU'ya kopya (MaxFramesInFlight frame sonra okunur).
+		graph.addPass("ExposureReadback", RGPassType::Other).external(exposure).sideEffect()
+			.execute([exposure, exposureReadback](RGContext& context) {
+				context.commandList.copyBuffer(context.getBuffer(exposure), 0, exposureReadback, 0, sizeof(glm::vec4));
+			});
+	}
 	if (debugLines || worldUI) {
 		// Debug çizgileri ve dünyadaki arayüz: sahnenin derinliğiyle sınanır, derinlik yazmaz.
 		graph.addPass("Overlays").color(color, RHI::LoadOp::Load).depthRead(depth)
@@ -708,11 +886,11 @@ void SceneRenderer::render(RHI::CommandList& commandList, Scene& scene, const Re
 			context.commandList.bindResourceSet(0, frameSet);
 			submitDrawItems(context.commandList, 0, m_drawItems.size(), DrawMode::Normals);
 		});
-	graph.addPass("Composite").sample(color).color(output, RHI::LoadOp::DontCare)
-		.execute([this, color, outputFormat](RGContext& context) {
+	graph.addPass("Composite").sample(color).read(exposure).color(output, RHI::LoadOp::DontCare)
+		.execute([this, color, exposure, outputFormat, compositeParams](RGContext& context) {
 			context.commandList.setPipeline(getCompositePipeline(outputFormat));
-			context.commandList.bindResourceSet(0, getTextureSet(context.getTexture(color), 0));
-			context.commandList.pushConstants(m_settings.exposure);
+			context.commandList.bindResourceSet(0, getResourceSet(SetKind::Composite, context.getTexture(color), context.getBuffer(exposure)));
+			context.commandList.pushConstants(compositeParams);
 			context.commandList.draw(3);
 		});
 	if (view.debugTexture) {
@@ -729,7 +907,8 @@ void SceneRenderer::render(RHI::CommandList& commandList, Scene& scene, const Re
 			graph.addPass("DebugView").sample(shown).color(output, RHI::LoadOp::DontCare)
 				.execute([this, shown, mode, outputFormat](RGContext& context) {
 					context.commandList.setPipeline(getDebugViewPipeline(mode, outputFormat));
-					context.commandList.bindResourceSet(0, getTextureSet(context.getTexture(shown), 1 + static_cast<uint32_t>(mode)));
+					const auto kind = static_cast<SetKind>(static_cast<uint32_t>(SetKind::DebugColor) + static_cast<uint32_t>(mode));
+					context.commandList.bindResourceSet(0, getResourceSet(kind, context.getTexture(shown)));
 					context.commandList.pushConstants(m_debugViewData);
 					context.commandList.draw(3);
 				});
@@ -773,27 +952,4 @@ void SceneRenderer::drawDebugLines(RHI::CommandList& commandList) {
 	commandList.setPipeline(m_debugPipeline);
 	commandList.setVertexBuffer(0, m_debugVertexBuffers[slot]);
 	commandList.draw(m_debugVertexCount);
-}
-
-void SceneRenderer::composite(RHI::CommandList& commandList, RHI::TextureHandle source, RHI::TextureHandle output) {
-	CATALYST_PROFILE_FUNCTION();
-	if (!m_device.getTextureDesc(source))
-		return;
-	RHI::Format format = RHI::Format::SwapchainColor;	// API değişince pipeline o anki swapchain formatıyla kurulur
-	if (output.isValid()) {
-		const RHI::TextureDesc* desc = m_device.getTextureDesc(output);
-		if (!desc)
-			return;
-		format = desc->format;
-	}
-
-	RHI::RenderingInfo rendering;
-	rendering.colorAttachments = { { .texture = output, .loadOp = RHI::LoadOp::DontCare } };
-	RHI::ScopedLabel label(commandList, "Composite");
-	commandList.beginRendering(rendering);
-	commandList.setPipeline(getCompositePipeline(format));
-	commandList.bindResourceSet(0, getTextureSet(source, 0));
-	commandList.pushConstants(m_settings.exposure);
-	commandList.draw(3);
-	commandList.endRendering();
 }

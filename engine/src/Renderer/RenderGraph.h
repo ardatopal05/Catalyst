@@ -15,11 +15,12 @@ namespace Catalyst {
 		class Device;
 	}
 
-	// Render graph (roadmap 10.1): bir görünümün frame'i, geçişler (pass) ve okuyup yazdıkları texture'lar bildirilerek
+	// Render graph (roadmap 10.1): bir görünümün frame'i, geçişler (pass) ve okuyup yazdıkları texture/buffer'lar bildirilerek
 	// kurulur; graph bunu derler ve çalıştırır:
 	//   - çıktıya (içe aktarılan texture'lara) katkısı olmayan pass'leri atar,
 	//   - kaynak durum geçişlerini (bariyerleri) ve attachment'ların store op'larını kendisi koyar,
 	//   - geçici texture'ları havuzdan verir; ömürleri çakışmayan aynı tanımlı texture'lar tek fiziksel texture'ı paylaşır,
+	//     geçici buffer'lar da havuzdan gelir (paylaşılmaz),
 	//   - her pass'i GPU zaman aralığına sarar (Device::getGpuTimings: graph'ın adı, altında pass'ler).
 	//
 	//   RenderGraph& graph = ...; graph.reset("Sahne");
@@ -34,13 +35,29 @@ namespace Catalyst {
 	// ilk kullanımı yazma olmalı (içeriği frame'den frame'e korunmaz). İçe aktarılan texture'lar graph'tan önce ve sonra
 	// dinlenme durumundadır (RHI::getRestingState). Pass graph'ı bilmeyen RHI kodu çağırıyorsa (kopyalar, kendi
 	// beginRendering'i) texture'ı RGAccess::External ile bildirir: o pass'te dinlenme durumunda olur.
-	// Durumlar şimdilik texture'ın tamamı için tutulur (mip/katman başına değil).
+	// Durumlar şimdilik texture'ın tamamı için tutulur (mip/katman başına değil). Buffer'ların dinlenme durumu ShaderRead'dir;
+	// fillBuffer/copyBuffer kendi bariyerlerini koyar, onları çağıran pass buffer'ı External(Write) ile bildirir.
 
 	// Graph'taki bir texture (yalnızca kurulduğu frame'de geçerli).
 	struct RGTexture {
 		uint32_t index = UINT32_MAX;
 		bool isValid() const { return index != UINT32_MAX; }
 		bool operator==(const RGTexture&) const = default;
+	};
+
+	// Graph'taki bir buffer (yalnızca kurulduğu frame'de geçerli).
+	struct RGBuffer {
+		uint32_t index = UINT32_MAX;
+		bool isValid() const { return index != UINT32_MAX; }
+		bool operator==(const RGBuffer&) const = default;
+	};
+
+	// Geçici buffer (GPU belleğinde). usage: pass bildirimlerinden çıkarılanlara (Storage, Indirect) eklenecek bayraklar
+	// (ör. graph dışı kopya için CopySrc). Her frame içeriği tanımsız başlar. name sabit bir metin olmalı.
+	struct RGBufferDesc {
+		const char* name = "Buffer";
+		uint64_t size = 0;
+		RHI::BufferUsage usage = RHI::BufferUsage::None;
 	};
 
 	// Geçici texture. Kullanım bayrakları pass'lerin bildirimlerinden çıkarılır. name sabit bir metin olmalı (saklanır).
@@ -55,14 +72,15 @@ namespace Catalyst {
 	};
 
 	enum class RGAccess : uint8_t {
-		Sampled,		// shader'da örneklenir (ShaderRead)
-		StorageRead,	// RWTexture olarak okunur
-		StorageWrite,	// RWTexture olarak yazılır (okunabilir de)
+		Sampled,		// shader'da örneklenir; buffer: StructuredBuffer olarak okunur (ShaderRead)
+		StorageRead,	// RWTexture / RWStructuredBuffer olarak okunur
+		StorageWrite,	// RWTexture / RWStructuredBuffer olarak yazılır (okunabilir de)
 		ColorTarget,	// render target
 		DepthTarget,	// derinlik testi ve yazma
 		DepthRead,		// salt okunur derinlik (test; aynı pass'te Sampled da olabilir)
 		External,		// graph dışı RHI kodu okur (dinlenme durumunda)
 		ExternalWrite,	// graph dışı RHI kodu yazar (dinlenme durumunda; önceki içerik korunur sayılır)
+		Indirect,		// buffer: dispatchIndirect / draw*Indirect argümanları
 	};
 
 	enum class RGPassType : uint8_t {
@@ -73,7 +91,7 @@ namespace Catalyst {
 
 	class RenderGraph;
 
-	// Pass'in çalışırken gördüğü: komut listesi ve texture'ların fiziksel karşılıkları.
+	// Pass'in çalışırken gördüğü: komut listesi ve kaynakların fiziksel karşılıkları.
 	class CATALYST_API RGContext {
 	public:
 		RGContext(RHI::CommandList& commandList, const RenderGraph& graph) : commandList(commandList), m_graph(graph) {}
@@ -81,6 +99,7 @@ namespace Catalyst {
 		RHI::TextureHandle getTexture(RGTexture texture) const;
 		uint32_t getWidth(RGTexture texture) const;
 		uint32_t getHeight(RGTexture texture) const;
+		RHI::BufferHandle getBuffer(RGBuffer buffer) const;
 	private:
 		const RenderGraph& m_graph;
 	};
@@ -98,7 +117,8 @@ namespace Catalyst {
 			uint32_t barrierCount = 0;			// pass'ten önce konan geçişler
 		};
 		struct Use {
-			uint32_t texture = 0;
+			uint32_t resource = 0;	// buffer ? buffers : textures dizisinde
+			bool buffer = false;
 			RGAccess access = RGAccess::Sampled;
 		};
 		struct Texture {
@@ -113,19 +133,28 @@ namespace Catalyst {
 			uint32_t physical = UINT32_MAX;		// geçicilerde fiziksel texture yuvası (paylaşanlar aynı)
 			uint64_t bytes = 0;
 		};
+		struct Buffer {
+			const char* name = "";
+			uint64_t size = 0;
+			RHI::BufferUsage usage = RHI::BufferUsage::None;
+			bool imported = false;
+			bool used = false;
+			uint32_t firstPass = 0, lastPass = 0;
+		};
 		const char* name = "";
 		std::vector<Pass> passes;
 		std::vector<Use> uses;
 		std::vector<Texture> textures;
+		std::vector<Buffer> buffers;
 		uint32_t physicalTextures = 0;		// geçicilerin kullandığı fiziksel texture sayısı
-		uint64_t transientBytes = 0;		// onların toplam boyutu
+		uint64_t transientBytes = 0;		// onların ve geçici buffer'ların toplam boyutu
 		uint32_t barriers = 0;
 		double cpuMilliseconds = 0.0;		// graph'ın kendi işi: derleme + çalıştırırken hazırlık (havuz, bariyer ve hedef listeleri)
 		double rhiMilliseconds = 0.0;		// graph'ın verdiği RHI komutları: bariyerler, beginRendering/endRendering, GPU aralıkları
 	};
 
-	// Geçici texture'ların havuzu: graph'lar (görünümler, frame'ler) arasında paylaşılır. Bir frame boyunca kullanılmayan
-	// texture'lar bırakılır (ertelenmiş silme).
+	// Geçici texture ve buffer'ların havuzu: graph'lar (görünümler, frame'ler) arasında paylaşılır. Bir frame boyunca
+	// kullanılmayanlar bırakılır (ertelenmiş silme).
 	class CATALYST_API RenderGraphPool {
 	public:
 		explicit RenderGraphPool(RHI::Device& device) : m_device(device) {}
@@ -135,9 +164,11 @@ namespace Catalyst {
 
 		// name: yeni texture oluşturulursa debug adı ("RenderGraph.<name>").
 		RHI::TextureHandle acquire(const RHI::TextureDesc& desc, const char* name = nullptr);
+		RHI::BufferHandle acquireBuffer(uint64_t size, RHI::BufferUsage usage, const char* name = nullptr);
 		// Graph bitince: edinilenler sonraki graph'a açılır.
 		void releaseAll();
 		uint32_t getTextureCount() const { return static_cast<uint32_t>(m_entries.size()); }
+		uint32_t getBufferCount() const { return static_cast<uint32_t>(m_buffers.size()); }
 		uint64_t getBytes() const;
 	private:
 		struct Entry {
@@ -146,10 +177,18 @@ namespace Catalyst {
 			uint64_t lastUsedFrame = 0;
 			bool acquired = false;
 		};
+		struct BufferEntry {
+			uint64_t size = 0;
+			RHI::BufferUsage usage = RHI::BufferUsage::None;
+			RHI::BufferHandle buffer;
+			uint64_t lastUsedFrame = 0;
+			bool acquired = false;
+		};
 		void collect();
 
 		RHI::Device& m_device;
 		std::vector<Entry> m_entries;
+		std::vector<BufferEntry> m_buffers;
 		uint64_t m_collectedFrame = UINT64_MAX;
 	};
 
@@ -162,6 +201,12 @@ namespace Catalyst {
 			PassBuilder& storageRead(RGTexture texture) { return use(texture, RGAccess::StorageRead); }
 			PassBuilder& storageWrite(RGTexture texture) { return use(texture, RGAccess::StorageWrite); }
 			PassBuilder& external(RGTexture texture, bool writes = false) { return use(texture, writes ? RGAccess::ExternalWrite : RGAccess::External); }
+			// Buffer'lar: StructuredBuffer okuma, RWStructuredBuffer, indirect argümanlar, graph dışı kod (fillBuffer, kopyalar).
+			PassBuilder& read(RGBuffer buffer) { return use(buffer, RGAccess::Sampled); }
+			PassBuilder& storageRead(RGBuffer buffer) { return use(buffer, RGAccess::StorageRead); }
+			PassBuilder& storageWrite(RGBuffer buffer) { return use(buffer, RGAccess::StorageWrite); }
+			PassBuilder& indirect(RGBuffer buffer) { return use(buffer, RGAccess::Indirect); }
+			PassBuilder& external(RGBuffer buffer, bool writes = false) { return use(buffer, writes ? RGAccess::ExternalWrite : RGAccess::External); }
 			// Render target (bildirim sırası = attachment sırası).
 			PassBuilder& color(RGTexture texture, RHI::LoadOp load, RHI::ClearColor clear = {}, uint32_t mipLevel = 0, uint32_t arrayLayer = 0);
 			PassBuilder& depth(RGTexture texture, RHI::LoadOp load, float clearDepth = 0.0f, uint32_t mipLevel = 0, uint32_t arrayLayer = 0);
@@ -174,6 +219,7 @@ namespace Catalyst {
 			friend class RenderGraph;
 			PassBuilder(RenderGraph& graph, uint32_t pass) : m_graph(graph), m_pass(pass) {}
 			PassBuilder& use(RGTexture texture, RGAccess access);
+			PassBuilder& use(RGBuffer buffer, RGAccess access);
 			RenderGraph& m_graph;
 			uint32_t m_pass;
 		};
@@ -195,6 +241,11 @@ namespace Catalyst {
 		RGTexture findTexture(std::string_view name) const;
 		const RGTextureDesc& getDesc(RGTexture texture) const { return m_textures[texture.index].desc; }
 
+		RGBuffer createBuffer(const RGBufferDesc& desc);
+		// Graph dışında yaşayan buffer (ör. frame'den frame'e taşınan veri). Önce ve sonra ShaderRead durumundadır.
+		RGBuffer importBuffer(const char* name, RHI::BufferHandle buffer, uint64_t size);
+		const RGBufferDesc& getDesc(RGBuffer buffer) const { return m_buffers[buffer.index].desc; }
+
 		PassBuilder addPass(const char* name, RGPassType type = RGPassType::Graphics);
 
 		// Pass'leri atar, ömürleri, fiziksel yuvaları, store op'ları ve bariyerleri hesaplar. GPU gerektirmez.
@@ -206,7 +257,8 @@ namespace Catalyst {
 
 		// Derleme sonucu (testler): pass'ten önceki geçişler ve graph sonunda içe aktarılanların dinlenme durumuna dönüşü.
 		struct Transition {
-			uint32_t texture = 0;
+			uint32_t resource = 0;	// buffer ? buffer : texture indisi
+			bool buffer = false;
 			RHI::ResourceState before = RHI::ResourceState::Undefined;
 			RHI::ResourceState after = RHI::ResourceState::Undefined;
 		};
@@ -249,8 +301,18 @@ namespace Catalyst {
 			RGExecuteFunction function;
 			uint32_t firstTransition = 0, transitionCount = 0;
 		};
+		struct BufferNode {
+			RGBufferDesc desc;
+			RHI::BufferHandle imported;
+			bool isImported = false;
+			// Derleme
+			RHI::BufferUsage usage = RHI::BufferUsage::None;
+			uint32_t firstPass = UINT32_MAX, lastPass = 0;
+			RHI::BufferHandle resolved;			// çalışırken
+		};
 		struct UseNode {
-			uint32_t texture = 0;
+			uint32_t resource = 0;
+			bool buffer = false;
 			RGAccess access = RGAccess::Sampled;
 			RHI::LoadOp load = RHI::LoadOp::Load;	// hedeflerde
 		};
@@ -259,12 +321,16 @@ namespace Catalyst {
 			uint32_t lastPass = 0;
 		};
 
-		void addUse(uint32_t pass, RGTexture texture, RGAccess access, RHI::LoadOp load = RHI::LoadOp::Load);
+		void addUse(uint32_t pass, uint32_t resource, bool buffer, RGAccess access, RHI::LoadOp load = RHI::LoadOp::Load);
+		// Derlemede texture ve buffer'lar tek dizide: önce texture'lar, sonra buffer'lar.
+		uint32_t slotOf(const UseNode& use) const { return use.buffer ? static_cast<uint32_t>(m_textures.size()) + use.resource : use.resource; }
+		const char* resourceName(const UseNode& use) const { return use.buffer ? m_buffers[use.resource].desc.name : m_textures[use.resource].desc.name; }
 		RHI::ResourceState restingState(const TextureNode& texture) const;
 		void buildReport();
 
 		const char* m_name = "";
 		std::vector<TextureNode> m_textures;
+		std::vector<BufferNode> m_buffers;
 		std::vector<PassNode> m_passes;
 		std::vector<UseNode> m_uses;
 		std::vector<Transition> m_transitions;
@@ -276,6 +342,7 @@ namespace Catalyst {
 		std::vector<RHI::ResourceState> m_states;
 		std::vector<uint8_t> m_written;
 		std::vector<RHI::TextureBarrier> m_barrierScratch;
+		std::vector<RHI::BufferBarrier> m_bufferBarrierScratch;
 		RHI::RenderingInfo m_renderingInfo;
 		bool m_compiled = false;
 		double m_compileMilliseconds = 0.0;
