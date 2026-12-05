@@ -8,6 +8,7 @@
 #include <array>
 #include <cstdint>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace Catalyst {
@@ -17,6 +18,7 @@ namespace Catalyst {
 	struct Environment;
 	struct SceneRenderSettings;
 	struct SceneRenderStats;
+	class SceneRenderer;
 
 	// Motorun hazır debug panelleri (roadmap 3.1). Her biri bir ImGui penceresi çizer; open nullptr değilse pencerenin
 	// kapatma düğmesi onu false yapar. Faz 7'de editörün panelleri bunlardan türeyecek.
@@ -54,6 +56,16 @@ namespace Catalyst {
 		// Sahne renderer'ının ayarları, son çizimin sayıları ve sahnenin ortam ışığı.
 		CATALYST_API void drawRenderSettingsPanel(SceneRenderSettings& settings, Environment& environment, const SceneRenderStats* stats = nullptr,
 			bool* open = nullptr);
+
+		// Görünümlerin render graph'ları (pencere içeriği; çağıran Begin/End yapar): pass'ler (GPU süreleri, atılanlar,
+		// bariyerler), ara texture'lar (boyut, format, ömür, paylaşılan fiziksel texture), graph'ın CPU maliyeti ve debug
+		// görünümü seçimi. debugTextures: görünüm adı -> çıktısında gösterilen texture (RenderView::debugTexture).
+		class CATALYST_API RenderGraphPanel {
+		public:
+			void draw(const SceneRenderer& renderer, const RHI::Device& device, std::unordered_map<std::string, std::string>& debugTextures);
+		private:
+			std::string m_view;
+		};
 
 		// Materyalin parametreleri (shader'ından, reflection ile), texture'ları ve çizim ayarları; düzenlenebilir.
 		CATALYST_API void drawMaterialEditor(AssetManager& assets, UUID material);

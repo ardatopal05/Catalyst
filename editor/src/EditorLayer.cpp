@@ -566,6 +566,7 @@ void EditorLayer::onImGuiRender() {
 	m_console.onImGuiRender(m_context);
 	m_contentBrowser.onImGuiRender(m_context);
 	m_lighting.onImGuiRender(m_context);
+	m_renderGraph.onImGuiRender(m_context);
 	m_projectSettings.onImGuiRender(m_context);
 	m_preferencesWindow.onImGuiRender(m_context);
 	if (m_showStats)
@@ -620,6 +621,7 @@ void EditorLayer::buildDefaultLayout(unsigned int dockspace) {
 	ImGui::DockBuilderDockWindow(m_hierarchy.getTitle(), left);
 	ImGui::DockBuilderDockWindow(m_inspector.getTitle(), right);
 	ImGui::DockBuilderDockWindow(m_lighting.getTitle(), right);
+	ImGui::DockBuilderDockWindow(m_renderGraph.getTitle(), right);
 	ImGui::DockBuilderDockWindow("İstatistikler", right);
 	ImGui::DockBuilderDockWindow(m_contentBrowser.getTitle(), bottom);
 	ImGui::DockBuilderDockWindow(m_console.getTitle(), bottom);
@@ -705,6 +707,7 @@ void EditorLayer::drawMenuBar() {
 		ImGui::MenuItem(m_contentBrowser.getTitle(), nullptr, &m_contentBrowser.open);
 		ImGui::MenuItem(m_console.getTitle(), nullptr, &m_console.open);
 		ImGui::MenuItem(m_lighting.getTitle(), nullptr, &m_lighting.open);
+		ImGui::MenuItem(m_renderGraph.getTitle(), nullptr, &m_renderGraph.open);
 		ImGui::MenuItem(ICON_FA_CHART_LINE "  İstatistikler", nullptr, &m_showStats);
 		ImGui::Separator();
 		if (ImGui::MenuItem("Düzeni sıfırla")) {

@@ -122,8 +122,10 @@ Vulkan::StageAccess Vulkan::stateStageAccess(ResourceState state, bool source) {
 	constexpr VkPipelineStageFlags2 depthTests = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
 	switch (state) {
 	case ResourceState::Undefined:
-		// İçerik atılır ama önceki kullanımlar (hangisi olduğu bilinmiyor) bitmiş olmalı: yalnızca yürütme bağımlılığı.
-		return { VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_NONE };
+		// İçerik atılır ama önceki kullanımlar (hangisi olduğu bilinmiyor; ör. render graph havuzundaki bir texture'ı önceki
+		// frame yazmış olabilir) bitmiş olmalı. Düzen geçişi de bir yazmadır: önceki yazmalarla sıralanması için (WAW)
+		// onlar da kapsanır.
+		return { VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, source ? VK_ACCESS_2_MEMORY_WRITE_BIT : VK_ACCESS_2_NONE };
 	case ResourceState::ShaderRead:
 		return { ShaderStages2, source ? VK_ACCESS_2_NONE
 			: (VK_ACCESS_2_SHADER_SAMPLED_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_UNIFORM_READ_BIT) };

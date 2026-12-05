@@ -8,6 +8,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <unordered_map>
 
 namespace Catalyst::Editor {
 	// Simulate: yalnızca fizik çalışır (script'ler çalışmaz), sahnenin kopyasında; Stop'ta atılır (roadmap 9.1).
@@ -56,6 +57,12 @@ namespace Catalyst::Editor {
 		// Bir script'i (line > 0 ise o satırda) tercih edilen düzenleyicide açar (Project'te çift tık, Konsol'daki
 		// derleme hatası); EditorLayer bağlar.
 		std::function<void(const std::filesystem::path& file, int line, int column)> openScript;
+		// Render Grafiği paneli: görünüm adı ("Sahne", "Oyun") -> çıktısında gösterilen ara texture ("SceneDepth"...).
+		std::unordered_map<std::string, std::string> debugTextures;
+		const char* getDebugTexture(const char* view) const {
+			const auto it = debugTextures.find(view);
+			return it != debugTextures.end() && !it->second.empty() ? it->second.c_str() : nullptr;
+		}
 
 		Scene& getActiveScene() { return runtimeScene ? *runtimeScene : *editScene; }
 		bool isPlaying() const { return playState != PlayState::Edit; }

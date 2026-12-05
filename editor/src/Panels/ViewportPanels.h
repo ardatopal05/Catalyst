@@ -76,7 +76,7 @@ namespace Catalyst::Editor {
 		void drawUIMode(EditorContext& context, const ImVec2& imageMin);
 		void fitUIView(glm::vec2 screen);
 
-		RenderTarget m_target, m_display, m_idTarget;
+		RenderTarget m_display, m_idTarget;	// m_display: görünümün son görüntüsü (UNorm)
 		RHI::BufferHandle m_readback;
 		std::optional<PickRequest> m_pick;
 		bool m_clickStarted = false;
@@ -128,7 +128,7 @@ namespace Catalyst::Editor {
 		void render(EditorContext& context, RHI::Device& device, RHI::CommandList& commandList);
 		void destroy(RHI::Device& device);
 	private:
-		RenderTarget m_target, m_display;
+		RenderTarget m_display;
 		ImVec2 m_size{ 0.0f, 0.0f };
 		bool m_visible = false;
 		bool m_focused = false;

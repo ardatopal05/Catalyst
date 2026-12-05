@@ -32,7 +32,7 @@ private:
 	struct TestCase;
 	enum class Phase { Render, Read, Switching, Done };
 
-	static constexpr size_t SceneCount = 6;
+	static constexpr size_t SceneCount = 8;
 	static const std::array<TestCase, SceneCount>& testCases();
 	void buildScenes();
 	void renderScene(size_t index, Catalyst::RHI::CommandList& commandList);
@@ -53,7 +53,7 @@ private:
 
 	std::unique_ptr<Catalyst::SceneRenderer> m_renderer;
 	std::array<std::unique_ptr<Catalyst::Scene>, SceneCount> m_scenes;
-	Catalyst::RenderTarget m_sceneTarget, m_displayTarget;
+	Catalyst::RenderTarget m_displayTarget;
 	std::vector<Catalyst::RHI::BufferHandle> m_readbacks;
 	// Kodda oluşturulan asset'ler (asset yöneticisinde, kaydedilmez) ve projedeki Lantern modeli.
 	Catalyst::Mesh m_plane, m_bigPlane, m_cube, m_sphere, m_capsule;

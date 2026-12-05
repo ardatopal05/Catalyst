@@ -288,7 +288,6 @@ void GLCommandList::beginRendering(const RenderingInfo& info) {
 			glClearNamedFramebufferfv(framebuffer, GL_COLOR, static_cast<GLint>(i), color);
 		}
 	}
-	m_discardDepth = false;
 	m_depthReadOnly = info.hasDepth && info.depthAttachment.readOnly;
 	if (info.hasDepth) {
 		if (info.depthAttachment.loadOp == LoadOp::Clear) {
@@ -298,7 +297,6 @@ void GLCommandList::beginRendering(const RenderingInfo& info) {
 			else
 				glClearNamedFramebufferfv(framebuffer, GL_DEPTH, 0, &info.depthAttachment.clearDepth);
 		}
-		m_discardDepth = info.depthAttachment.storeOp == StoreOp::DontCare && !m_depthReadOnly;
 	}
 	// Salt okunur derinlik: aynı pass'te örneklenebilsin diye (geri besleme döngüsü olmasın) yazma kapalı.
 	if (m_depthReadOnly)
@@ -308,13 +306,8 @@ void GLCommandList::beginRendering(const RenderingInfo& info) {
 }
 
 void GLCommandList::endRendering() {
-	// StoreOp::DontCare: sürücüye içeriğin artık gerekmediğini söyle (tile-based GPU'larda bant genişliği kazancı).
-	if (m_discardDepth && !m_skipPass) {
-		GLenum attachment = GL_DEPTH;
-		if (m_framebuffer != 0)
-			attachment = m_depthHasStencil ? GL_DEPTH_STENCIL_ATTACHMENT : GL_DEPTH_ATTACHMENT;
-		glInvalidateNamedFramebufferData(m_framebuffer, 1, &attachment);
-	}
+	// StoreOp::DontCare GL'de yok sayılır: glInvalidateFramebuffer masaüstü GPU'larda kazanç getirmiyor, ölçümde ise pass'in
+	// GPU süresini (NVIDIA'da milisaniyelerce) şişiriyordu.
 	if (m_depthReadOnly && m_pipeline)
 		setDepthWrite(m_pipeline->depthStencil.depthWrite);
 	m_depthReadOnly = false;

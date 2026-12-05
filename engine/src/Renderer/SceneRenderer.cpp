@@ -86,7 +86,7 @@ namespace {
 	}
 }
 
-SceneRenderer::SceneRenderer(RHI::Device& device, AssetManager& assets) : m_device(device), m_assets(assets) {
+SceneRenderer::SceneRenderer(RHI::Device& device, AssetManager& assets) : m_device(device), m_assets(assets), m_pool(device) {
 	CATALYST_PROFILE_FUNCTION();
 	m_ui = std::make_unique<UIRenderer>(device, assets);
 	m_compositeSampler = device.createSampler({
@@ -122,10 +122,20 @@ SceneRenderer::~SceneRenderer() {
 	}
 	for (auto& [key, shader] : m_skinnedShaders)
 		m_device.destroyShader(shader);
-	for (auto& [key, cached] : m_compositeSets)
+	for (auto& [key, cached] : m_textureSets)
 		m_device.destroyResourceSet(cached.set);
 	for (auto& [format, pipeline] : m_compositePipelines)
 		m_device.destroyPipeline(pipeline);
+	for (auto& [key, pipeline] : m_debugViewPipelines)
+		m_device.destroyPipeline(pipeline);
+	for (const RHI::ShaderHandle shader : m_debugViewShaders)
+		m_device.destroyShader(shader);
+	for (uint32_t i = 0; i < 2; ++i) {
+		m_device.destroyPipeline(m_normalsPipelines[i]);
+		m_device.destroyPipeline(m_normalsSkinnedPipelines[i]);
+	}
+	m_device.destroyShader(m_normalsShader);
+	m_device.destroyShader(m_normalsSkinnedShader);
 	for (auto& [key, pipeline] : m_materialPipelines)
 		m_device.destroyPipeline(pipeline);
 	m_device.destroyPipeline(m_debugPipeline);
@@ -159,28 +169,43 @@ void SceneRenderer::createPipelines() {
 	} };
 	debug.topology = RHI::PrimitiveTopology::LineList;
 	debug.rasterizer.cullMode = RHI::CullMode::None;
-	debug.depthStencil = { .depthTest = true, .depthWrite = false, .depthCompare = RHI::CompareOp::LessOrEqual };
+	debug.depthStencil = { .depthTest = true, .depthWrite = false, .depthCompare = RHI::CompareOp::GreaterOrEqual };	// reverse-Z
 	debug.blend = { .enabled = true };
 	debug.colorFormats = { ColorFormat };
 	debug.depthFormat = DepthFormat;
 	debug.debugName = "DebugLines";
 	m_debugPipeline = m_device.createGraphicsPipeline(debug);
 
-	m_entityIdShader = m_device.createShader({ .path = "engine://shaders/EntityId.hlsl", .debugName = "EntityId" });
-	m_entityIdSkinnedShader = m_device.createShader({ .path = "engine://shaders/EntityId.hlsl", .vertexEntry = "VSSkinned", .debugName = "EntityId.Skinned" });
-	for (uint32_t i = 0; i < 2; ++i) {
-		RHI::GraphicsPipelineDesc ids;
-		ids.shader = m_entityIdShader;
-		ids.vertexLayouts = { GpuMesh::getVertexLayout() };
-		ids.rasterizer.cullMode = i == 0 ? RHI::CullMode::Back : RHI::CullMode::None;
-		ids.colorFormats = { EntityIdFormat };
-		ids.depthFormat = DepthFormat;
-		ids.debugName = i == 0 ? "EntityId" : "EntityId.DoubleSided";
-		m_entityIdPipelines[i] = m_device.createGraphicsPipeline(ids);
-		ids.shader = m_entityIdSkinnedShader;
-		ids.vertexLayouts = { GpuMesh::getVertexLayout(), GpuMesh::getSkinVertexLayout() };
-		ids.debugName = i == 0 ? "EntityId.Skinned" : "EntityId.Skinned.DoubleSided";
-		m_entityIdSkinnedPipelines[i] = m_device.createGraphicsPipeline(ids);
+	// Materyalden bağımsız mesh pipeline'ları (entity kimlikleri, normaller): [0] arka yüzler kırpılır, [1] iki taraflı.
+	const auto meshPipelines = [&](const char* path, const char* name, RHI::Format format, RHI::ShaderHandle& shader, RHI::ShaderHandle& skinnedShader,
+		RHI::PipelineHandle (&pipelines)[2], RHI::PipelineHandle (&skinnedPipelines)[2]) {
+		shader = m_device.createShader({ .path = path, .debugName = name });
+		skinnedShader = m_device.createShader({ .path = path, .vertexEntry = "VSSkinned", .debugName = std::format("{}.Skinned", name) });
+		for (uint32_t i = 0; i < 2; ++i) {
+			RHI::GraphicsPipelineDesc desc;
+			desc.shader = shader;
+			desc.vertexLayouts = { GpuMesh::getVertexLayout() };
+			desc.rasterizer.cullMode = i == 0 ? RHI::CullMode::Back : RHI::CullMode::None;
+			desc.depthStencil.depthCompare = RHI::CompareOp::Greater;	// reverse-Z
+			desc.colorFormats = { format };
+			desc.depthFormat = DepthFormat;
+			desc.debugName = std::format("{}{}", name, i == 0 ? "" : ".DoubleSided");
+			pipelines[i] = m_device.createGraphicsPipeline(desc);
+			desc.shader = skinnedShader;
+			desc.vertexLayouts = { GpuMesh::getVertexLayout(), GpuMesh::getSkinVertexLayout() };
+			desc.debugName = std::format("{}.Skinned{}", name, i == 0 ? "" : ".DoubleSided");
+			skinnedPipelines[i] = m_device.createGraphicsPipeline(desc);
+		}
+	};
+	meshPipelines("engine://shaders/EntityId.hlsl", "EntityId", EntityIdFormat, m_entityIdShader, m_entityIdSkinnedShader, m_entityIdPipelines,
+		m_entityIdSkinnedPipelines);
+	meshPipelines("engine://shaders/DebugNormals.hlsl", "DebugNormals", NormalsFormat, m_normalsShader, m_normalsSkinnedShader, m_normalsPipelines,
+		m_normalsSkinnedPipelines);
+
+	constexpr const char* debugViewEntries[] = { "PSColor", "PSUNorm", "PSDepth" };
+	for (uint32_t mode = 0; mode < 3; ++mode) {
+		m_debugViewShaders[mode] = m_device.createShader({ .path = "engine://shaders/DebugView.hlsl", .fragmentEntry = debugViewEntries[mode],
+			.debugName = std::format("DebugView.{}", debugViewEntries[mode] + 2) });
 	}
 }
 
@@ -229,6 +254,7 @@ RHI::PipelineHandle SceneRenderer::getMaterialPipeline(RHI::ShaderHandle shader,
 		desc.vertexLayouts.push_back(GpuMesh::getSkinVertexLayout());
 	desc.rasterizer.cullMode = doubleSided ? RHI::CullMode::None : RHI::CullMode::Back;
 	desc.rasterizer.polygonMode = wireframe ? RHI::PolygonMode::Line : RHI::PolygonMode::Fill;
+	desc.depthStencil.depthCompare = RHI::CompareOp::Greater;	// reverse-Z: yakın 1, uzak 0
 	desc.colorFormats = { ColorFormat };
 	desc.depthFormat = DepthFormat;
 	desc.debugName = std::format("Material{}{}{}", skinned ? ".Skinned" : "", doubleSided ? ".DoubleSided" : "", wireframe ? ".Wireframe" : "");
@@ -237,18 +263,36 @@ RHI::PipelineHandle SceneRenderer::getMaterialPipeline(RHI::ShaderHandle shader,
 	return pipeline;
 }
 
-void SceneRenderer::renderEntityIds(RHI::CommandList& commandList, Scene& scene, const RenderView& view) {
-	CATALYST_PROFILE_FUNCTION();
-	if (!view.target || !view.target->isValid())
-		return;
+bool SceneRenderer::beginView(const char* what) {
 	if (m_viewFrame != m_device.getFrameNumber()) {
 		m_viewFrame = m_device.getFrameNumber();
 		m_viewIndex = 0;
 	}
 	if (m_viewIndex >= MaxViewsPerFrame) {
-		CATALYST_CORE_ERROR("SceneRenderer: frame başına en fazla {0} görünüm çizilebilir (kimlik geçişi atlandı).", MaxViewsPerFrame);
-		return;
+		CATALYST_CORE_ERROR("SceneRenderer: frame başına en fazla {0} görünüm çizilebilir ({1} atlandı).", MaxViewsPerFrame, what);
+		return false;
 	}
+	return true;
+}
+
+void SceneRenderer::storeGraphReport(const char* name) {
+	const uint64_t frame = m_device.getFrameNumber();
+	std::erase_if(m_viewGraphs, [&](const ViewGraph& graph) { return frame > graph.frame + 300; });
+	auto it = std::find_if(m_viewGraphs.begin(), m_viewGraphs.end(), [&](const ViewGraph& graph) { return graph.name == name; });
+	if (it == m_viewGraphs.end()) {
+		it = m_viewGraphs.emplace(m_viewGraphs.end());
+		it->name = name;
+	}
+	it->frame = frame;
+	it->report = m_graph.getReport();	// vektörlerin kapasitesi yeniden kullanılır
+}
+
+void SceneRenderer::renderEntityIds(RHI::CommandList& commandList, Scene& scene, const RenderView& view) {
+	CATALYST_PROFILE_FUNCTION();
+	const RHI::TextureDesc* outputDesc = view.output.isValid() ? m_device.getTextureDesc(view.output) : nullptr;
+	if (!outputDesc || view.width == 0 || view.height == 0 || !beginView("kimlik geçişi"))
+		return;
+	const uint32_t viewIndex = m_viewIndex++;
 	// Görünümün istatistikleri (son çizilen görünümün) bu geçişten etkilenmesin.
 	const SceneRenderStats stats = m_stats;
 	SceneHost::updateTransforms(scene);
@@ -256,27 +300,49 @@ void SceneRenderer::renderEntityIds(RHI::CommandList& commandList, Scene& scene,
 	m_stats = stats;
 
 	FrameUniforms uniforms{};
-	uniforms.viewProjection = view.getViewProjection();
+	uniforms.viewProjection = view.getGpuViewProjection();
 	const uint32_t slot = m_device.getFrameIndex();
-	m_device.updateBuffer(m_frameBuffers[slot][m_viewIndex], uniforms);
+	m_device.updateBuffer(m_frameBuffers[slot][viewIndex], uniforms);
+	const RHI::ResourceSetHandle frameSet = m_frameSets[slot][viewIndex];
 
+	m_graph.reset("EntityIds");
+	const RGTexture ids = m_graph.importTexture("EntityIds", view.output, *outputDesc);
+	const RGTexture depth = m_graph.createTexture({ .name = "EntityIdDepth", .width = view.width, .height = view.height, .format = DepthFormat });
+	m_graph.addPass("EntityIds").color(ids, RHI::LoadOp::Clear, { 0.0f, 0.0f, 0.0f, 0.0f }).depth(depth, RHI::LoadOp::Clear, 0.0f)
+		.execute([this, frameSet](RGContext& context) {
+			context.commandList.bindResourceSet(0, frameSet);
+			submitDrawItems(context.commandList, 0, m_drawItems.size(), DrawMode::EntityId);
+		});
+	m_graph.compile();
+	m_graph.execute(commandList, m_pool);
+	storeGraphReport("EntityIds");
+}
+
+void SceneRenderer::submitDrawItems(RHI::CommandList& commandList, size_t begin, size_t end, DrawMode mode) {
 	struct ObjectId {
 		glm::mat4 model;
 		uint32_t id;
 		uint32_t padding[3];
 	};
-	commandList.beginLabel("EntityIds");
-	commandList.beginRendering(view.target->makeRenderingInfo({ 0.0f, 0.0f, 0.0f, 0.0f }));
-	commandList.bindResourceSet(0, m_frameSets[slot][m_viewIndex]);
 	RHI::PipelineHandle boundPipeline;
-	RHI::ResourceSetHandle boundSkin;
+	RHI::ResourceSetHandle boundMaterial, boundSkin;
 	const GpuMesh* boundMesh = nullptr;
-	for (const DrawItem& item : m_drawItems) {
+	for (size_t i = begin; i < end; ++i) {
+		const DrawItem& item = m_drawItems[i];
 		const bool skinned = item.skin.isValid();
-		const RHI::PipelineHandle pipeline = (skinned ? m_entityIdSkinnedPipelines : m_entityIdPipelines)[item.material->isDoubleSided() ? 1 : 0];
+		const uint32_t sides = item.material->isDoubleSided() ? 1 : 0;
+		RHI::PipelineHandle pipeline = item.pipeline;
+		if (mode == DrawMode::EntityId)
+			pipeline = (skinned ? m_entityIdSkinnedPipelines : m_entityIdPipelines)[sides];
+		else if (mode == DrawMode::Normals)
+			pipeline = (skinned ? m_normalsSkinnedPipelines : m_normalsPipelines)[sides];
 		if (pipeline != boundPipeline) {
 			commandList.setPipeline(pipeline);
 			boundPipeline = pipeline;
+		}
+		if (mode == DrawMode::Lit && item.material->getResourceSet() != boundMaterial) {
+			commandList.bindResourceSet(1, item.material->getResourceSet());
+			boundMaterial = item.material->getResourceSet();
 		}
 		if (item.mesh != boundMesh) {
 			commandList.setVertexBuffer(0, item.mesh->vertexBuffer);
@@ -285,16 +351,19 @@ void SceneRenderer::renderEntityIds(RHI::CommandList& commandList, Scene& scene,
 			commandList.setIndexBuffer(item.mesh->indexBuffer, item.mesh->indexType);
 			boundMesh = item.mesh;
 		}
+		// Skin'li çizim: kemik matrisleri dünya uzayında, nesne verisi (push constant) kullanılmaz.
 		if (skinned && item.skin != boundSkin) {
 			commandList.bindResourceSet(2, item.skin);
 			boundSkin = item.skin;
 		}
-		commandList.pushConstants(ObjectId{ *item.world, item.entity + 1, {} });
+		if (mode == DrawMode::EntityId)
+			commandList.pushConstants(ObjectId{ *item.world, item.entity + 1, {} });
+		else if (!skinned)
+			commandList.pushConstants(ObjectData{ *item.world, *item.normalMatrix });
 		commandList.drawIndexed(item.submesh->indexCount, 1, item.submesh->firstIndex, 0);
+		if (mode == DrawMode::Lit)
+			++m_stats.drawCalls;
 	}
-	commandList.endRendering();
-	commandList.endLabel();
-	++m_viewIndex;
 }
 
 RHI::PipelineHandle SceneRenderer::getCompositePipeline(RHI::Format format) {
@@ -311,24 +380,47 @@ RHI::PipelineHandle SceneRenderer::getCompositePipeline(RHI::Format format) {
 	return pipeline;
 }
 
-RHI::ResourceSetHandle SceneRenderer::getCompositeResourceSet(RHI::TextureHandle source) {
+RHI::PipelineHandle SceneRenderer::getDebugViewPipeline(DebugViewMode mode, RHI::Format format) {
+	const uint32_t key = (static_cast<uint32_t>(format) << 2) | static_cast<uint32_t>(mode);
+	if (auto it = m_debugViewPipelines.find(key); it != m_debugViewPipelines.end())
+		return it->second;
+	RHI::GraphicsPipelineDesc desc;
+	desc.shader = m_debugViewShaders[static_cast<uint32_t>(mode)];
+	desc.rasterizer.cullMode = RHI::CullMode::None;
+	desc.depthStencil = { .depthTest = false, .depthWrite = false };
+	desc.colorFormats = { format };
+	desc.debugName = "DebugView";
+	const RHI::PipelineHandle pipeline = m_device.createGraphicsPipeline(desc);
+	m_debugViewPipelines.emplace(key, pipeline);
+	return pipeline;
+}
+
+RHI::ResourceSetHandle SceneRenderer::getTextureSet(RHI::TextureHandle texture, uint32_t kind) {
 	const uint64_t frame = m_device.getFrameNumber();
-	// Kullanılmayanlar (ör. boyutlanınca silinen eski render target'ların set'leri) temizlenir.
-	std::erase_if(m_compositeSets, [&](const auto& entry) {
+	// Kullanılmayanlar (ör. boyutlanınca bırakılan eski texture'ların set'leri) temizlenir.
+	std::erase_if(m_textureSets, [&](const auto& entry) {
 		const bool unused = frame > entry.second.lastUsedFrame + RHI::MaxFramesInFlight + 1;
 		if (unused)
 			m_device.destroyResourceSet(entry.second.set);
 		return unused;
 	});
 
-	auto it = m_compositeSets.find(handleKey(source));
-	if (it == m_compositeSets.end()) {
-		const RHI::ResourceSetHandle set = m_device.createResourceSet({
-			.textures = { { .binding = 0, .texture = source } },
-			.samplers = { { .binding = 0, .sampler = m_compositeSampler } },
-			.debugName = "Composite",
-		});
-		it = m_compositeSets.emplace(handleKey(source), CachedSet{ set, frame }).first;
+	const uint64_t key = handleKey(texture) * 4 + kind;
+	auto it = m_textureSets.find(key);
+	if (it == m_textureSets.end()) {
+		RHI::ResourceSetDesc desc;
+		if (kind == 0) {
+			// Composite: t0 + s0
+			desc.textures = { { .binding = 0, .texture = texture } };
+			desc.samplers = { { .binding = 0, .sampler = m_compositeSampler } };
+			desc.debugName = "Composite";
+		}
+		else {
+			// DebugView: biçim başına ayrı register (t0 renk, t1 UNorm, t2 derinlik), piksel piksel okunur.
+			desc.textures = { { .binding = kind - 1, .texture = texture } };
+			desc.debugName = "DebugView";
+		}
+		it = m_textureSets.emplace(key, CachedSet{ m_device.createResourceSet(desc), frame }).first;
 	}
 	it->second.lastUsedFrame = frame;
 	return it->second.set;
@@ -536,83 +628,116 @@ void SceneRenderer::releaseUnusedSkins() {
 
 void SceneRenderer::render(RHI::CommandList& commandList, Scene& scene, const RenderView& view) {
 	CATALYST_PROFILE_FUNCTION();
-	if (!view.target || !view.target->isValid())
+	if (view.width == 0 || view.height == 0)
 		return;
-	if (m_viewFrame != m_device.getFrameNumber()) {
-		m_viewFrame = m_device.getFrameNumber();
-		m_viewIndex = 0;
+	RHI::Format outputFormat = RHI::Format::SwapchainColor;	// API değişince pipeline o anki swapchain formatıyla kurulur
+	const RHI::TextureDesc* outputDesc = nullptr;
+	if (view.output.isValid()) {
+		outputDesc = m_device.getTextureDesc(view.output);
+		if (!outputDesc)
+			return;
+		outputFormat = outputDesc->format;
 	}
-	if (m_viewIndex >= MaxViewsPerFrame) {
-		CATALYST_CORE_ERROR("SceneRenderer: frame başına en fazla {0} görünüm çizilebilir.", MaxViewsPerFrame);
+	if (!beginView(view.name))
 		return;
-	}
-	const RenderTarget& target = *view.target;
-	if (!m_formatWarningShown && (target.getDesc().colorFormat != ColorFormat || target.getDesc().depthFormat != DepthFormat)) {
-		CATALYST_CORE_WARN("SceneRenderer: '{0}' hedefinin formatları beklenenden farklı (pipeline'lar R16G16B16A16_Float + D32_Float için).", target.getDesc().name);
-		m_formatWarningShown = true;
-	}
+	const uint32_t viewIndex = m_viewIndex++;
 
 	// Extract + prepare
 	m_stats = {};
 	SceneHost::updateTransforms(scene);
 	FrameUniforms uniforms{};
-	uniforms.viewProjection = view.getViewProjection();
+	uniforms.viewProjection = view.getGpuViewProjection();
 	uniforms.cameraPosition = glm::vec4(view.cameraPosition, 1.0f);
 	extractLights(scene, view, uniforms);
 	extractDrawItems(scene, view);
 
 	const uint32_t slot = m_device.getFrameIndex();
-	m_device.updateBuffer(m_frameBuffers[slot][m_viewIndex], uniforms);
+	m_device.updateBuffer(m_frameBuffers[slot][viewIndex], uniforms);
+	const RHI::ResourceSetHandle frameSet = m_frameSets[slot][viewIndex];
 
-	// Dünyadaki arayüzlerin (WorldSpace canvas) geometrisi pass'ten önce hazırlanır.
-	const bool worldUI = m_ui->prepareWorld(scene, glm::vec2(static_cast<float>(target.getWidth()), static_cast<float>(target.getHeight())));
+	// Dünyadaki arayüzlerin (WorldSpace canvas) geometrisi pass'lerden önce hazırlanır.
+	const bool worldUI = m_ui->prepareWorld(scene, glm::vec2(static_cast<float>(view.width), static_cast<float>(view.height)));
+	const bool debugLines = m_settings.debugDraw && view.debugDraw && !DebugDraw::getVertices().empty();
+	m_gpuViewProjection = view.getGpuViewProjection();
+	m_debugViewData = { m_settings.exposure, view.nearPlane, view.farPlane, view.orthographic ? 1.0f : 0.0f };
+	// Opaklar önce (sıralama anahtarının en üst biti saydamlık).
+	const size_t transparentBegin = static_cast<size_t>(std::partition_point(m_drawItems.begin(), m_drawItems.end(),
+		[](const DrawItem& item) { return (item.sortKey >> 63) == 0; }) - m_drawItems.begin());
 
-	// Submit
+	// Graph
+	RenderGraph& graph = m_graph;
+	graph.reset(view.name);
+	const RGTexture output = outputDesc ? graph.importTexture("Output", view.output, *outputDesc) : graph.importSwapchain(view.width, view.height);
+	const RGTexture color = graph.createTexture({ .name = "SceneColor", .width = view.width, .height = view.height, .format = ColorFormat });
+	const RGTexture depth = graph.createTexture({ .name = "SceneDepth", .width = view.width, .height = view.height, .format = DepthFormat });
 	const glm::vec3 clear = linearColor(view.backgroundColor);
-	commandList.beginLabel("Scene");
-	commandList.beginRendering(target.makeRenderingInfo({ clear.r, clear.g, clear.b, 1.0f }));
-	commandList.bindResourceSet(0, m_frameSets[slot][m_viewIndex]);
-	RHI::PipelineHandle boundPipeline;
-	RHI::ResourceSetHandle boundMaterial, boundSkin;
-	const GpuMesh* boundMesh = nullptr;
-	for (const DrawItem& item : m_drawItems) {
-		if (item.pipeline != boundPipeline) {
-			commandList.setPipeline(item.pipeline);
-			boundPipeline = item.pipeline;
-		}
-		if (item.material->getResourceSet() != boundMaterial) {
-			commandList.bindResourceSet(1, item.material->getResourceSet());
-			boundMaterial = item.material->getResourceSet();
-		}
-		if (item.mesh != boundMesh) {
-			commandList.setVertexBuffer(0, item.mesh->vertexBuffer);
-			if (item.mesh->skinBuffer.isValid())
-				commandList.setVertexBuffer(1, item.mesh->skinBuffer);
-			commandList.setIndexBuffer(item.mesh->indexBuffer, item.mesh->indexType);
-			boundMesh = item.mesh;
-		}
-		if (item.skin.isValid()) {
-			// Skin'li çizim: kemik matrisleri dünya uzayında, nesne verisi (push constant) kullanılmaz.
-			if (item.skin != boundSkin) {
-				commandList.bindResourceSet(2, item.skin);
-				boundSkin = item.skin;
-			}
-			commandList.drawIndexed(item.submesh->indexCount, 1, item.submesh->firstIndex, 0);
-			++m_stats.drawCalls;
-			continue;
-		}
-		commandList.pushConstants(ObjectData{ *item.world, *item.normalMatrix });
-		commandList.drawIndexed(item.submesh->indexCount, 1, item.submesh->firstIndex, 0);
-		++m_stats.drawCalls;
+
+	graph.addPass("Opaque")
+		.color(color, RHI::LoadOp::Clear, { clear.r, clear.g, clear.b, 1.0f })
+		.depth(depth, RHI::LoadOp::Clear, 0.0f)
+		.execute([this, frameSet, transparentBegin](RGContext& context) {
+			context.commandList.bindResourceSet(0, frameSet);
+			submitDrawItems(context.commandList, 0, transparentBegin, DrawMode::Lit);
+		});
+	if (transparentBegin < m_drawItems.size()) {
+		// Saydamlar arkadan öne, opakların derinliğiyle.
+		graph.addPass("Transparent").color(color, RHI::LoadOp::Load).depth(depth, RHI::LoadOp::Load)
+			.execute([this, frameSet, transparentBegin](RGContext& context) {
+				context.commandList.bindResourceSet(0, frameSet);
+				submitDrawItems(context.commandList, transparentBegin, m_drawItems.size(), DrawMode::Lit);
+			});
 	}
-	if (m_settings.debugDraw && view.debugDraw)
-		drawDebugLines(commandList);
-	// Saydam yüzey: sahnenin derinliğiyle sınanır, derinlik yazmaz (kendi pipeline'ı ve resource set'leri).
-	if (worldUI)
-		m_ui->drawWorld(commandList, view.getViewProjection());
-	commandList.endRendering();
-	commandList.endLabel();
-	++m_viewIndex;
+	if (debugLines || worldUI) {
+		// Debug çizgileri ve dünyadaki arayüz: sahnenin derinliğiyle sınanır, derinlik yazmaz.
+		graph.addPass("Overlays").color(color, RHI::LoadOp::Load).depthRead(depth)
+			.execute([this, frameSet, debugLines, worldUI](RGContext& context) {
+				context.commandList.bindResourceSet(0, frameSet);
+				if (debugLines)
+					drawDebugLines(context.commandList);
+				if (worldUI)
+					m_ui->drawWorld(context.commandList, m_gpuViewProjection);
+			});
+	}
+	// Debug görünümü için normaller: yalnızca SceneNormals gösterilirken çalışır (yoksa graph atar).
+	const RGTexture normals = graph.createTexture({ .name = "SceneNormals", .width = view.width, .height = view.height, .format = NormalsFormat });
+	const RGTexture normalsDepth = graph.createTexture({ .name = "NormalsDepth", .width = view.width, .height = view.height, .format = DepthFormat });
+	graph.addPass("Normals")
+		.color(normals, RHI::LoadOp::Clear, { 0.5f, 0.5f, 0.5f, 1.0f })
+		.depth(normalsDepth, RHI::LoadOp::Clear, 0.0f)
+		.execute([this, frameSet](RGContext& context) {
+			context.commandList.bindResourceSet(0, frameSet);
+			submitDrawItems(context.commandList, 0, m_drawItems.size(), DrawMode::Normals);
+		});
+	graph.addPass("Composite").sample(color).color(output, RHI::LoadOp::DontCare)
+		.execute([this, color, outputFormat](RGContext& context) {
+			context.commandList.setPipeline(getCompositePipeline(outputFormat));
+			context.commandList.bindResourceSet(0, getTextureSet(context.getTexture(color), 0));
+			context.commandList.pushConstants(m_settings.exposure);
+			context.commandList.draw(3);
+		});
+	if (view.debugTexture) {
+		// Çıktıyı tamamen yeniden yazar: Composite (ve yalnızca ona katkısı olan pass'ler) atılır.
+		const RGTexture shown = graph.findTexture(view.debugTexture);
+		const RHI::Format format = shown.isValid() ? graph.getDesc(shown).format : RHI::Format::Unknown;
+		const bool integer = format == RHI::Format::R32_UInt || format == RHI::Format::R32_SInt;
+		if (shown.isValid() && shown != output && !integer) {
+			DebugViewMode mode = DebugViewMode::UNorm;
+			if (RHI::isDepthFormat(format))
+				mode = DebugViewMode::Depth;
+			else if (format == RHI::Format::R11G11B10_Float || (format >= RHI::Format::R16_Float && format <= RHI::Format::R32G32B32A32_Float))
+				mode = DebugViewMode::Color;
+			graph.addPass("DebugView").sample(shown).color(output, RHI::LoadOp::DontCare)
+				.execute([this, shown, mode, outputFormat](RGContext& context) {
+					context.commandList.setPipeline(getDebugViewPipeline(mode, outputFormat));
+					context.commandList.bindResourceSet(0, getTextureSet(context.getTexture(shown), 1 + static_cast<uint32_t>(mode)));
+					context.commandList.pushConstants(m_debugViewData);
+					context.commandList.draw(3);
+				});
+		}
+	}
+	graph.compile();
+	graph.execute(commandList, m_pool);
+	storeGraphReport(view.name);
 }
 
 void SceneRenderer::renderUI(RHI::CommandList& commandList, Scene& scene, RHI::TextureHandle output, glm::vec2 screenSize, const glm::mat3& screenToTarget) {
@@ -667,7 +792,7 @@ void SceneRenderer::composite(RHI::CommandList& commandList, RHI::TextureHandle 
 	RHI::ScopedLabel label(commandList, "Composite");
 	commandList.beginRendering(rendering);
 	commandList.setPipeline(getCompositePipeline(format));
-	commandList.bindResourceSet(0, getCompositeResourceSet(source));
+	commandList.bindResourceSet(0, getTextureSet(source, 0));
 	commandList.pushConstants(m_settings.exposure);
 	commandList.draw(3);
 	commandList.endRendering();

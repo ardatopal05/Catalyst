@@ -248,7 +248,7 @@ RHI::PipelineHandle UIRenderer::getPipeline(RHI::Format colorFormat, RHI::Format
 	desc.rasterizer.cullMode = RHI::CullMode::None;
 	const bool depth = depthFormat != RHI::Format::Unknown;
 	// Dünya canvas'ı sahnenin derinliğiyle sınanır ama derinlik yazmaz (saydam yüzey).
-	desc.depthStencil = { .depthTest = depth, .depthWrite = false, .depthCompare = RHI::CompareOp::LessOrEqual };
+	desc.depthStencil = { .depthTest = depth, .depthWrite = false, .depthCompare = RHI::CompareOp::GreaterOrEqual };	// reverse-Z
 	desc.blend = {
 		.enabled = true,
 		.srcColor = RHI::BlendFactor::SrcAlpha, .dstColor = RHI::BlendFactor::OneMinusSrcAlpha,

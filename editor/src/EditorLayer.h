@@ -8,6 +8,7 @@
 #include "Panels/HierarchyPanel.h"
 #include "Panels/InspectorPanel.h"
 #include "Panels/LightingPanel.h"
+#include "Panels/RenderGraphPanel.h"
 #include "Panels/SettingsWindows.h"
 #include "Panels/ViewportPanels.h"
 #include "Scripting/ExternalEditor.h"
@@ -102,6 +103,7 @@ namespace Catalyst::Editor {
 		ConsolePanel m_console;
 		ContentBrowserPanel m_contentBrowser;
 		LightingPanel m_lighting;
+		RenderGraphPanel m_renderGraph;
 		EditorPreferences m_preferences;
 		ProjectSettingsWindow m_projectSettings;
 		PreferencesWindow m_preferencesWindow{ m_preferences, m_console.clearOnPlay };

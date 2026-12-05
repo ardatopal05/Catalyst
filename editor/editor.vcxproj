@@ -90,6 +90,7 @@
     <ClCompile Include="src\Panels\HierarchyPanel.cpp" />
     <ClCompile Include="src\Panels\InspectorPanel.cpp" />
     <ClCompile Include="src\Panels\LightingPanel.cpp" />
+    <ClCompile Include="src\Panels\RenderGraphPanel.cpp" />
     <ClCompile Include="src\Panels\SettingsWindows.cpp" />
     <ClCompile Include="src\Panels\ViewportPanels.cpp" />
     <ClCompile Include="src\Scripting\ExternalEditor.cpp" />
@@ -119,6 +120,7 @@
     <ClInclude Include="src\Panels\HierarchyPanel.h" />
     <ClInclude Include="src\Panels\InspectorPanel.h" />
     <ClInclude Include="src\Panels\LightingPanel.h" />
+    <ClInclude Include="src\Panels\RenderGraphPanel.h" />
     <ClInclude Include="src\Panels\Panel.h" />
     <ClInclude Include="src\Panels\SettingsWindows.h" />
     <ClInclude Include="src\Panels\ViewportPanels.h" />

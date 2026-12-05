@@ -169,6 +169,7 @@
     <ClInclude Include="src\Renderer\ModelLoader.h" />
     <ClInclude Include="src\Renderer\RenderTarget.h" />
     <ClInclude Include="src\Renderer\RenderView.h" />
+    <ClInclude Include="src\Renderer\RenderGraph.h" />
     <ClInclude Include="src\Renderer\SceneRenderer.h" />
     <ClInclude Include="src\Renderer\TextureLoader.h" />
     <ClInclude Include="src\RHI\CommandList.h" />
@@ -496,6 +497,7 @@
     <ClCompile Include="src\Renderer\ModelLoader.cpp" />
     <ClCompile Include="src\Renderer\RenderTarget.cpp" />
     <ClCompile Include="src\Renderer\RenderView.cpp" />
+    <ClCompile Include="src\Renderer\RenderGraph.cpp" />
     <ClCompile Include="src\Renderer\SceneRenderer.cpp" />
     <ClCompile Include="src\Renderer\TextureLoader.cpp" />
     <ClCompile Include="src\RHI\CommandList.cpp" />
@@ -528,8 +530,13 @@
   <ItemGroup>
     <None Include="assets\shaders\Composite.hlsl" />
     <None Include="assets\shaders\DebugLines.hlsl" />
+    <None Include="assets\shaders\DebugNormals.hlsl" />
+    <None Include="assets\shaders\DebugView.hlsl" />
+    <None Include="assets\shaders\EntityId.hlsl" />
+    <None Include="assets\shaders\Fullscreen.hlsli" />
     <None Include="assets\shaders\ImGui.hlsl" />
     <None Include="assets\shaders\Lit.hlsl" />
+    <None Include="assets\shaders\SceneCommon.hlsli" />
     <None Include="assets\shaders\UI.hlsl" />
     <None Include="..\build\Catalyst.Common.props" />
   </ItemGroup>

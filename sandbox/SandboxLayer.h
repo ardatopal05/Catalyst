@@ -51,9 +51,10 @@ private:
 	std::unique_ptr<Catalyst::Scene> m_stressScene;		// stres testi açıkken gösterilen sahne
 	ApiSwitchTest m_apiSwitchTest;
 
-	Catalyst::RenderTarget m_sceneTarget;	// HDR sahne (color + depth)
-	Catalyst::RenderTarget m_sceneDisplay;	// ekrana uygun (sRGB kodlu) kopya: ImGui'de gösterilen
-	Catalyst::RenderTarget m_gameTarget, m_gameDisplay;
+	Catalyst::RenderTarget m_sceneDisplay;	// Scene görünümünün son görüntüsü (pencere modunda ImGui'de gösterilen)
+	Catalyst::RenderTarget m_gameDisplay;
+	uint32_t m_sceneWidth = 0, m_sceneHeight = 0;
+	float getSceneAspectRatio() const { return m_sceneHeight > 0 ? static_cast<float>(m_sceneWidth) / static_cast<float>(m_sceneHeight) : 1.0f; }
 	Catalyst::FlyCamera m_camera;
 	Catalyst::Camera m_cameraSettings;		// Scene görünümünün kamerası (fly kamera)
 

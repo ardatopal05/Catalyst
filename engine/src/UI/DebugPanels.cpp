@@ -451,3 +451,210 @@ void UI::drawMaterialEditor(AssetManager& assets, UUID material) {
 		ImGui::TextDisabled(metadata->builtin ? "motorun hazır materyali" : (metadata->parent.isValid() ? "modelin parçası (kaydedilmez)" : "kodda oluşturuldu (kaydedilmez)"));
 	}
 }
+
+// --- Render graph ---
+
+namespace {
+	const char* passTypeName(RGPassType type) {
+		switch (type) {
+		case RGPassType::Graphics: return "Çizim";
+		case RGPassType::Compute:  return "Hesaplama";
+		case RGPassType::Other:    return "Diğer";
+		}
+		return "";
+	}
+
+	bool writesTexture(RGAccess access) {
+		return access == RGAccess::StorageWrite || access == RGAccess::ColorTarget || access == RGAccess::DepthTarget || access == RGAccess::ExternalWrite;
+	}
+
+	std::string formatBytes(uint64_t bytes) {
+		if (bytes >= 1024ull * 1024ull)
+			return std::format("{:.1f} MB", static_cast<double>(bytes) / (1024.0 * 1024.0));
+		return std::format("{:.1f} KB", static_cast<double>(bytes) / 1024.0);
+	}
+}
+
+void RenderGraphPanel::draw(const SceneRenderer& renderer, const RHI::Device& device, std::unordered_map<std::string, std::string>& debugTextures) {
+	const std::span<const SceneRenderer::ViewGraph> graphs = renderer.getViewGraphs();
+	if (graphs.empty()) {
+		ImGui::TextDisabled("Henüz çizilen bir görünüm yok.");
+		return;
+	}
+	const SceneRenderer::ViewGraph* selected = &graphs.front();
+	for (const SceneRenderer::ViewGraph& graph : graphs)
+		if (graph.name == m_view)
+			selected = &graph;
+	m_view = selected->name;
+	const uint64_t frame = device.getFrameNumber();
+	const auto isStale = [&](const SceneRenderer::ViewGraph& graph) { return frame > graph.frame + 2; };
+
+	ImGui::SetNextItemWidth(ImGui::GetFontSize() * 12.0f);
+	if (ImGui::BeginCombo("Görünüm", selected->name.c_str())) {
+		for (const SceneRenderer::ViewGraph& graph : graphs) {
+			const std::string label = isStale(graph) ? std::format("{} (çizilmiyor)", graph.name) : graph.name;
+			if (ImGui::Selectable(label.c_str(), &graph == selected))
+				m_view = graph.name;
+		}
+		ImGui::EndCombo();
+	}
+	const RenderGraphReport& report = selected->report;
+
+	// Debug görünümü: çıktıya sahnenin yerine bir ara texture.
+	if (selected->name != "EntityIds") {
+		std::string& shown = debugTextures[selected->name];
+		ImGui::SameLine();
+		ImGui::SetNextItemWidth(ImGui::GetFontSize() * 12.0f);
+		if (ImGui::BeginCombo("Göster", shown.empty() ? "Son görüntü" : shown.c_str())) {
+			if (ImGui::Selectable("Son görüntü", shown.empty()))
+				shown.clear();
+			for (const RenderGraphReport::Texture& texture : report.textures) {
+				if (texture.imported || texture.format == RHI::Format::R32_UInt || texture.format == RHI::Format::R32_SInt)
+					continue;
+				if (ImGui::Selectable(texture.name, shown == texture.name))
+					shown = texture.name;
+			}
+			ImGui::EndCombo();
+		}
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("Görünümde son görüntü yerine bir ara texture gösterilir (derinlik: yakın beyaz, uzak siyah).");
+	}
+
+	uint32_t culled = 0;
+	for (const RenderGraphReport::Pass& pass : report.passes)
+		culled += pass.culled ? 1 : 0;
+	const RenderGraphPool& pool = renderer.getGraphPool();
+	ImGui::Text("Graph'ın CPU maliyeti: %.1f µs  |  RHI komutları: %.1f µs  |  Bariyer: %u", report.cpuMilliseconds * 1000.0,
+		report.rhiMilliseconds * 1000.0, report.barriers);
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("Graph'ın kendi işi: derleme (atma, ömürler, bariyerler) ve çalıştırırken hazırlık.\n"
+			"RHI komutları: graph'ın verdiği bariyerler, hedef değişimleri ve GPU ölçüm aralıkları.\n"
+			"Pass'lerin kendi çizimleri ikisine de dahil değil.");
+	ImGui::Text("Pass: %u çalışan, %u atılan", static_cast<uint32_t>(report.passes.size()) - culled, culled);
+	ImGui::Text("Ara texture'lar: %u fiziksel, %s  |  Havuz (bütün görünümler): %u texture, %s", report.physicalTextures,
+		formatBytes(report.transientBytes).c_str(), pool.getTextureCount(), formatBytes(pool.getBytes()).c_str());
+
+	// GPU süreleri: graph'ın aralığı (görünümün adı) ve hemen altındaki pass aralıkları.
+	const std::vector<RHI::GpuTiming>& timings = device.getGpuTimings();
+	size_t graphTiming = timings.size();
+	for (size_t i = 0; i < timings.size(); ++i) {
+		if (timings[i].name == report.name) {
+			graphTiming = i;
+			break;
+		}
+	}
+	const auto gpuMilliseconds = [&](const char* pass) {
+		if (graphTiming == timings.size())
+			return -1.0;
+		const uint32_t depth = timings[graphTiming].depth;
+		for (size_t i = graphTiming + 1; i < timings.size() && timings[i].depth > depth; ++i)
+			if (timings[i].depth == depth + 1 && timings[i].name == pass)
+				return timings[i].milliseconds;
+		return -1.0;
+	};
+
+	ImGui::SeparatorText("Pass'ler");
+	constexpr ImGuiTableFlags tableFlags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_Resizable | ImGuiTableFlags_SizingStretchProp;
+	if (ImGui::BeginTable("##passes", 5, tableFlags)) {
+		ImGui::TableSetupColumn("Pass", ImGuiTableColumnFlags_WidthStretch, 1.2f);
+		ImGui::TableSetupColumn("Tür", ImGuiTableColumnFlags_WidthStretch, 0.7f);
+		ImGui::TableSetupColumn("GPU (ms)", ImGuiTableColumnFlags_WidthStretch, 0.7f);
+		ImGui::TableSetupColumn("Bariyer", ImGuiTableColumnFlags_WidthStretch, 0.5f);
+		ImGui::TableSetupColumn("Okur -> yazar", ImGuiTableColumnFlags_WidthStretch, 3.0f);
+		ImGui::TableHeadersRow();
+		for (const RenderGraphReport::Pass& pass : report.passes) {
+			ImGui::TableNextRow();
+			ImGui::TableNextColumn();
+			if (pass.culled)
+				ImGui::TextDisabled("%s (atıldı)", pass.name);
+			else
+				ImGui::TextUnformatted(pass.name);
+			if (pass.culled && ImGui::IsItemHovered())
+				ImGui::SetTooltip("Çıktısını kullanan yok: çalıştırılmadı.");
+			ImGui::TableNextColumn();
+			ImGui::TextUnformatted(passTypeName(pass.type));
+			ImGui::TableNextColumn();
+			const double gpu = pass.culled ? -1.0 : gpuMilliseconds(pass.name);
+			if (gpu >= 0.0)
+				ImGui::Text("%.3f", gpu);
+			else
+				ImGui::TextDisabled("-");
+			ImGui::TableNextColumn();
+			ImGui::Text("%u", pass.barrierCount);
+			ImGui::TableNextColumn();
+			std::string reads, writes;
+			for (uint32_t u = pass.firstUse; u < pass.firstUse + pass.useCount; ++u) {
+				const RenderGraphReport::Use& use = report.uses[u];
+				std::string& list = writesTexture(use.access) ? writes : reads;
+				if (!list.empty())
+					list += ", ";
+				list += report.textures[use.texture].name;
+			}
+			ImGui::TextWrapped("%s -> %s", reads.empty() ? "-" : reads.c_str(), writes.empty() ? "-" : writes.c_str());
+		}
+		if (graphTiming != timings.size()) {
+			ImGui::TableNextRow();
+			ImGui::TableNextColumn();
+			ImGui::TextDisabled("Toplam");
+			ImGui::TableNextColumn();
+			ImGui::TableNextColumn();
+			ImGui::Text("%.3f", timings[graphTiming].milliseconds);
+		}
+		ImGui::EndTable();
+	}
+
+	ImGui::SeparatorText("Texture'lar");
+	const auto passCount = static_cast<uint32_t>(report.passes.size());
+	if (ImGui::BeginTable("##textures", 6, tableFlags)) {
+		ImGui::TableSetupColumn("Texture", ImGuiTableColumnFlags_WidthStretch, 1.2f);
+		ImGui::TableSetupColumn("Boyut", ImGuiTableColumnFlags_WidthStretch, 0.8f);
+		ImGui::TableSetupColumn("Format", ImGuiTableColumnFlags_WidthStretch, 1.2f);
+		ImGui::TableSetupColumn("Bellek", ImGuiTableColumnFlags_WidthStretch, 0.7f);
+		ImGui::TableSetupColumn("Ömür (pass'ler)", ImGuiTableColumnFlags_WidthStretch, 1.6f);
+		ImGui::TableSetupColumn("Fiziksel", ImGuiTableColumnFlags_WidthStretch, 0.7f);
+		ImGui::TableHeadersRow();
+		for (const RenderGraphReport::Texture& texture : report.textures) {
+			ImGui::TableNextRow();
+			ImGui::TableNextColumn();
+			if (texture.used)
+				ImGui::TextUnformatted(texture.name);
+			else
+				ImGui::TextDisabled("%s", texture.name);
+			ImGui::TableNextColumn();
+			ImGui::Text("%ux%u", texture.width, texture.height);
+			ImGui::TableNextColumn();
+			ImGui::TextUnformatted(texture.swapchain ? "Swapchain" : RHI::getFormatName(texture.format));
+			ImGui::TableNextColumn();
+			if (texture.bytes > 0 && !texture.imported)
+				ImGui::TextUnformatted(formatBytes(texture.bytes).c_str());
+			else
+				ImGui::TextDisabled("-");
+			ImGui::TableNextColumn();
+			// Ömür çubuğu: pass sırası boyunca ilk ve son kullanım.
+			const float width = ImGui::GetContentRegionAvail().x;
+			const float height = ImGui::GetTextLineHeight();
+			const ImVec2 origin = ImGui::GetCursorScreenPos();
+			ImDrawList* drawList = ImGui::GetWindowDrawList();
+			drawList->AddRectFilled(origin, ImVec2(origin.x + width, origin.y + height), ImGui::GetColorU32(ImGuiCol_FrameBg));
+			if (texture.used && passCount > 0) {
+				const float x0 = origin.x + width * static_cast<float>(texture.firstPass) / static_cast<float>(passCount);
+				const float x1 = origin.x + width * static_cast<float>(texture.lastPass + 1) / static_cast<float>(passCount);
+				const ImU32 color = texture.imported ? IM_COL32(110, 160, 220, 255) : IM_COL32(120, 200, 140, 255);
+				drawList->AddRectFilled(ImVec2(x0, origin.y + 2.0f), ImVec2(x1, origin.y + height - 2.0f), color, 2.0f);
+			}
+			ImGui::Dummy(ImVec2(width, height));
+			if (ImGui::IsItemHovered() && texture.used)
+				ImGui::SetTooltip("%s -> %s", report.passes[texture.firstPass].name, report.passes[texture.lastPass].name);
+			ImGui::TableNextColumn();
+			if (texture.swapchain)
+				ImGui::TextDisabled("ekran");
+			else if (texture.imported)
+				ImGui::TextDisabled("dışarıdan");
+			else if (!texture.used)
+				ImGui::TextDisabled("ayrılmadı");
+			else
+				ImGui::Text("#%u", texture.physical);
+		}
+		ImGui::EndTable();
+	}
+}

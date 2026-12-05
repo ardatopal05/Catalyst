@@ -1,12 +1,15 @@
 #pragma once
 #include "Core/Base.h"
 #include "Renderer/GpuMaterial.h"
+#include "Renderer/RenderGraph.h"
 #include "RHI/RHITypes.h"
 
 #include <glm/glm.hpp>
 
 #include <cstdint>
 #include <memory>
+#include <span>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -49,14 +52,19 @@ namespace Catalyst {
 	//   prepare : frustum culling, opak / saydam ayrımı, sıralama (opaklar durum + önden arkaya, saydamlar arkadan öne)
 	//   submit  : RHI komutları (Blinn-Phong, bir directional + MaxLocalLights nokta/spot ışık)
 	//
+	// Her görünüm bir render graph'tır (Renderer/RenderGraph.h): "Opaque" -> "Transparent" -> "Overlays" (debug çizgileri,
+	// dünyadaki arayüz) -> "Composite" (HDR -> görünümün çıktısı). Ara texture'lar (SceneColor, SceneDepth) graph'ın
+	// havuzundan gelir; görünümler ve frame'ler arasında paylaşılır. Derinlik reverse-Z'dir (temizleme 0, karşılaştırma
+	// Greater). RenderView::debugTexture ile çıktıya bir ara texture gösterilir (SceneColor, SceneDepth, SceneNormals).
+	//
 	// Kullanım (frame başına en fazla MaxViewsPerFrame görünüm):
-	//   renderer.render(cmd, scene, RenderView::fromEntity(target, camera));
-	//   renderer.composite(cmd, target.getColor(), displayTexture);   // displayTexture geçersizse swapchain'e
+	//   renderer.render(cmd, scene, RenderView::fromEntity(displayTarget, camera));   // displayTarget: UNorm
 	// Global/statik durum yok: aynı frame'de aynı ya da farklı sahnelerden birden fazla görünüm çizilebilir.
 	class CATALYST_API SceneRenderer {
 	public:
 		static constexpr RHI::Format ColorFormat = RHI::Format::R16G16B16A16_Float;	// linear HDR
-		static constexpr RHI::Format DepthFormat = RHI::Format::D32_Float;
+		static constexpr RHI::Format DepthFormat = RHI::Format::D32_Float;	// reverse-Z: yakın 1, uzak 0
+		static constexpr RHI::Format NormalsFormat = RHI::Format::R10G10B10A2_UNorm;	// debug görünümü (SceneNormals)
 		static constexpr uint32_t MaxViewsPerFrame = 4;
 		static constexpr uint32_t MaxLocalLights = 16;	// nokta + spot (en yakınlar); Faz 10'da clustered forward
 		static constexpr uint32_t MaxJoints = 256;		// skin'li mesh başına eklem (Lit.hlsl'deki MaxJoints)
@@ -69,15 +77,16 @@ namespace Catalyst {
 		SceneRenderSettings& getSettings() { return m_settings; }
 		const SceneRenderStats& getLastStats() const { return m_stats; }
 
-		// Sahneyi view.target'a çizer (önce sahnenin dünya matrislerini günceller).
+		// Sahneyi view.output'a (geçersizse swapchain'e) çizer (önce sahnenin dünya matrislerini günceller).
 		void render(RHI::CommandList& commandList, Scene& scene, const RenderView& view);
 
-		// HDR kaynağı UNorm bir hedefe kopyalar: pozlama + linear -> sRGB. output geçersizse swapchain'e.
+		// HDR kaynağı UNorm bir hedefe kopyalar: pozlama + linear -> sRGB. output geçersizse swapchain'e. (render() bunu
+		// kendi graph'ında yapar; graph dışındaki HDR texture'lar için.)
 		void composite(RHI::CommandList& commandList, RHI::TextureHandle source, RHI::TextureHandle output = {});
 
 		// Editör (fareyle seçme, roadmap 7.4): görünümdeki nesneler kendi entity kimliklerini (entt handle + 1; 0 boş)
-		// R32_UInt renk + derinlikli bir hedefe yazar. Bir görünüm yuvası kullanır (MaxViewsPerFrame). Sonuç
-		// SceneHost::makeEntity(scene, id - 1) ile entity'ye çevrilir.
+		// view.output'a (R32_UInt, Sampled | ColorAttachment) yazar; derinlik graph'ın geçici texture'ı. Bir görünüm yuvası
+		// kullanır (MaxViewsPerFrame). Sonuç SceneHost::makeEntity(scene, id - 1) ile entity'ye çevrilir.
 		static constexpr RHI::Format EntityIdFormat = RHI::Format::R32_UInt;
 		void renderEntityIds(RHI::CommandList& commandList, Scene& scene, const RenderView& view);
 
@@ -87,6 +96,16 @@ namespace Catalyst {
 		void renderUI(RHI::CommandList& commandList, Scene& scene, RHI::TextureHandle output, glm::vec2 screenSize,
 			const glm::mat3& screenToTarget = glm::mat3(1.0f));
 		UIRenderer& getUIRenderer() { return *m_ui; }
+
+		// Görünümlerin son derlenen graph'ları (editörün Render Grafiği paneli). Görünüm adına göre; birkaç saniye
+		// çizilmeyen görünümünki silinir.
+		struct ViewGraph {
+			std::string name;
+			uint64_t frame = 0;
+			RenderGraphReport report;
+		};
+		std::span<const ViewGraph> getViewGraphs() const { return m_viewGraphs; }
+		const RenderGraphPool& getGraphPool() const { return m_pool; }
 	private:
 		// Lit.hlsl'deki `struct LocalLight` ile aynı düzen.
 		struct LocalLightData {
@@ -142,10 +161,18 @@ namespace Catalyst {
 			const glm::mat4& world, AABB& bounds, const AABB& meshBounds);
 		void releaseUnusedSkins();
 		RHI::PipelineHandle getCompositePipeline(RHI::Format format);
-		RHI::ResourceSetHandle getCompositeResourceSet(RHI::TextureHandle source);
 		void extractLights(Scene& scene, const RenderView& view, FrameUniforms& uniforms);
 		void extractDrawItems(Scene& scene, const RenderView& view);
 		void drawDebugLines(RHI::CommandList& commandList);
+		enum class DrawMode : uint8_t { Lit, EntityId, Normals };
+		void submitDrawItems(RHI::CommandList& commandList, size_t begin, size_t end, DrawMode mode);
+		// Debug görünümü: texture'ın biçimine göre DebugView.hlsl'in bir giriş noktası.
+		enum class DebugViewMode : uint8_t { Color, UNorm, Depth };
+		RHI::PipelineHandle getDebugViewPipeline(DebugViewMode mode, RHI::Format format);
+		// Tek texture'lı resource set'ler (önbellekli; kind: 0 composite, 1 + DebugViewMode).
+		RHI::ResourceSetHandle getTextureSet(RHI::TextureHandle texture, uint32_t kind);
+		bool beginView(const char* what);
+		void storeGraphReport(const char* name);
 
 		RHI::Device& m_device;
 		AssetManager& m_assets;
@@ -153,12 +180,15 @@ namespace Catalyst {
 		SceneRenderSettings m_settings;
 		SceneRenderStats m_stats;
 
-		RHI::ShaderHandle m_debugShader, m_compositeShader;
+		RHI::ShaderHandle m_debugShader, m_compositeShader, m_normalsShader, m_normalsSkinnedShader;
+		RHI::ShaderHandle m_debugViewShaders[3];	// DebugViewMode
 		std::unordered_map<uint64_t, RHI::PipelineHandle> m_materialPipelines;
 		RHI::PipelineHandle m_debugPipeline;
 		RHI::ShaderHandle m_entityIdShader, m_entityIdSkinnedShader;
 		RHI::PipelineHandle m_entityIdPipelines[2];	// [0] arka yüzler kırpılır, [1] iki taraflı
 		RHI::PipelineHandle m_entityIdSkinnedPipelines[2];
+		RHI::PipelineHandle m_normalsPipelines[2], m_normalsSkinnedPipelines[2];
+		std::unordered_map<uint32_t, RHI::PipelineHandle> m_debugViewPipelines;	// (format << 2) | mode
 		std::unordered_map<uint64_t, RHI::ShaderHandle> m_skinnedShaders;	// materyal shader'ı -> skin'li varyantı
 		std::unordered_map<uint64_t, SkinBuffers> m_skins;					// (sahne, entity) -> eklem matrisleri
 		std::vector<glm::mat4> m_skinMatrices;
@@ -175,12 +205,20 @@ namespace Catalyst {
 		uint64_t m_debugUploadedFrame = 0;
 		uint32_t m_debugVertexCount = 0;
 
-		std::unordered_map<uint64_t, CachedSet> m_compositeSets;
+		std::unordered_map<uint64_t, CachedSet> m_textureSets;
+
+		RenderGraphPool m_pool;
+		RenderGraph m_graph;
+		std::vector<ViewGraph> m_viewGraphs;
+		// Çizilen görünümün pass'lerinin okuduğu (lambda'lar küçük kalsın diye üye).
+		glm::mat4 m_gpuViewProjection{ 1.0f };
+		struct DebugViewData {	// DebugView.hlsl'deki PushData
+			float exposure, nearPlane, farPlane, orthographic;
+		} m_debugViewData{};
 
 		// Görünüm başına yeniden kullanılan geçici liste (her frame ayırmamak için).
 		std::vector<DrawItem> m_drawItems;
 		uint64_t m_viewFrame = 0;
 		uint32_t m_viewIndex = 0;
-		bool m_formatWarningShown = false;
 	};
 }

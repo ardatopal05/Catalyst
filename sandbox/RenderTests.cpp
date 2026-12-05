@@ -92,6 +92,7 @@ struct RenderTestLayer::TestCase {
 	bool wireframe = false;
 	void (*build)(RenderTestLayer& layer, Scene& scene) = nullptr;
 	void (*debugShapes)() = nullptr;	// her çizimden önce (DebugDraw frame sonunda temizlenir)
+	const char* debugTexture = nullptr;	// RenderView::debugTexture: son görüntü yerine graph'taki bir ara texture
 };
 
 RenderTestLayer::RenderTestLayer(bool updateReferences) : Layer("RenderTestLayer"), m_updateReferences(updateReferences) {}
@@ -120,9 +121,7 @@ void RenderTestLayer::onAttach() {
 
 	AssetManager& assets = app.getAssetManager();
 	m_renderer = std::make_unique<SceneRenderer>(device, assets);
-	m_sceneTarget = RenderTarget({ .colorFormat = SceneRenderer::ColorFormat, .depthFormat = SceneRenderer::DepthFormat, .name = "RenderTest.Scene" });
 	m_displayTarget = RenderTarget({ .colorFormat = RHI::Format::R8G8B8A8_UNorm, .depthFormat = RHI::Format::Unknown, .name = "RenderTest.Display" });
-	m_sceneTarget.resize(device, Width, Height);
 	m_displayTarget.resize(device, Width, Height);
 	for (size_t i = 0; i < testCases().size(); ++i) {
 		m_readbacks.push_back(device.createBuffer({
@@ -180,7 +179,6 @@ void RenderTestLayer::onDetach() {
 	for (RHI::BufferHandle buffer : m_readbacks)
 		device.destroyBuffer(buffer);
 	m_displayTarget.destroy(device);
-	m_sceneTarget.destroy(device);
 	m_renderer.reset();
 }
 
@@ -202,6 +200,16 @@ Entity RenderTestLayer::addShape(Scene& scene, const Mesh& mesh, const Material&
 }
 
 const std::array<RenderTestLayer::TestCase, RenderTestLayer::SceneCount>& RenderTestLayer::testCases() {
+	// Primitive'ler, materyaller, missing texture, eşit olmayan ölçek (debug görünümü testlerinde de).
+	constexpr auto primitives = [](RenderTestLayer& layer, Scene& scene) {
+		layer.addShape(scene, layer.m_plane, layer.m_ground, Vector3::zero);
+		layer.addShape(scene, layer.m_cube, layer.m_red, { -2.6f, 0.5f, 0.4f });
+		layer.addShape(scene, layer.m_sphere, layer.m_blue, { 2.5f, 0.5f, 0.6f });
+		layer.addShape(scene, layer.m_capsule, layer.m_green, { -1.4f, 0.7f, -2.2f });
+		Transform& squashed = layer.addShape(scene, layer.m_cube, layer.m_missing, { 1.6f, 0.4f, -2.4f }).getTransform();
+		squashed.rotation = Quaternion::angleAxis(30.0f, Vector3::up);
+		squashed.scale = { 1.6f, 0.8f, 0.8f };
+	};
 	static const std::array<TestCase, SceneCount> list = { {
 		// glTF: texture'lar (sRGB/linear), normal map + tangent'lar, emissive, mip'ler; model hiyerarşisi (kök + pivot + mesh'ler)
 		{ "lantern", { 2.0f, 1.7f, 2.6f }, { 0.0f, 1.0f, 0.0f }, false, [](RenderTestLayer& layer, Scene& scene) {
@@ -222,15 +230,7 @@ const std::array<RenderTestLayer::TestCase, RenderTestLayer::SceneCount>& Render
 			pivot.getTransform().position = { -center.x, -bounds.min.y, -center.z };
 		}, nullptr },
 		// Primitive'ler, materyaller, missing texture, eşit olmayan ölçek, debug çizgileri (blend + depth testi)
-		{ "primitives", { 0.0f, 1.8f, 5.0f }, { 0.0f, 1.0f, 0.0f }, false, [](RenderTestLayer& layer, Scene& scene) {
-			layer.addShape(scene, layer.m_plane, layer.m_ground, Vector3::zero);
-			layer.addShape(scene, layer.m_cube, layer.m_red, { -2.6f, 0.5f, 0.4f });
-			layer.addShape(scene, layer.m_sphere, layer.m_blue, { 2.5f, 0.5f, 0.6f });
-			layer.addShape(scene, layer.m_capsule, layer.m_green, { -1.4f, 0.7f, -2.2f });
-			Transform& squashed = layer.addShape(scene, layer.m_cube, layer.m_missing, { 1.6f, 0.4f, -2.4f }).getTransform();
-			squashed.rotation = Quaternion::angleAxis(30.0f, Vector3::up);
-			squashed.scale = { 1.6f, 0.8f, 0.8f };
-		}, [] {
+		{ "primitives", { 0.0f, 1.8f, 5.0f }, { 0.0f, 1.0f, 0.0f }, false, primitives, [] {
 			DebugDraw::grid({ 0.0f, 0.002f, 0.0f }, 24.0f, 1.0f, { 0.25f, 0.25f, 0.28f, 0.6f }, 4);
 			DebugDraw::axes(Transform{}, 1.0f);
 			DebugDraw::arrow({ 0.4f, 4.5f, 0.5f }, { -0.4f, 3.3f, -0.5f }, { 1.0f, 0.85f, 0.2f, 1.0f });
@@ -257,6 +257,10 @@ const std::array<RenderTestLayer::TestCase, RenderTestLayer::SceneCount>& Render
 			bone1.findChild("Bone2").getTransform().rotation = Quaternion::angleAxis(-40.0f, Vector3::forward);
 			bone0.getTransform().scale = { 1.4f, 1.0f, 1.4f };
 		}, nullptr },
+		// Render graph'ın debug görünümleri: reverse-Z derinlik (yakın beyaz, uzak siyah; Composite atılır) ve normaller
+		// (yalnızca gösterilince çalışan pass).
+		{ "debug-depth", { 0.0f, 1.8f, 5.0f }, { 0.0f, 1.0f, 0.0f }, false, primitives, nullptr, "SceneDepth" },
+		{ "debug-normals", { 0.0f, 1.8f, 5.0f }, { 0.0f, 1.0f, 0.0f }, false, primitives, nullptr, "SceneNormals" },
 		// Wireframe (polygon mode line) ve çift taraflı olmayan materyallerin arka yüz kırpması
 		{ "wireframe", { 0.0f, 1.4f, 3.2f }, { 0.0f, 0.6f, 0.0f }, true, [](RenderTestLayer& layer, Scene& scene) {
 			layer.addShape(scene, layer.m_sphere, layer.m_blue, { -0.8f, 0.6f, 0.0f });
@@ -393,13 +397,20 @@ void RenderTestLayer::renderScene(size_t index, RHI::CommandList& commandList) {
 	if (test.debugShapes)
 		test.debugShapes();
 
-	m_renderer->render(commandList, scene, RenderView::fromEntity(m_sceneTarget, SceneHost::findMainCamera(scene)));
-	m_renderer->composite(commandList, m_sceneTarget.getColor(), m_displayTarget.getColor());
+	const Entity camera = SceneHost::findMainCamera(scene);
+	RenderView view = RenderView::fromEntity(m_displayTarget, camera);
+	view.name = "RenderTest";
+	view.debugTexture = test.debugTexture;
+	m_renderer->render(commandList, scene, view);
 	// Ekran arayüzü (canvas'ı olmayan sahnelerde bir şey çizmez).
 	m_renderer->renderUI(commandList, scene, m_displayTarget.getColor(), { static_cast<float>(Width), static_cast<float>(Height) });
 	commandList.copyTextureToBuffer(m_displayTarget.getColor(), 0, {}, m_readbacks[index]);
-	// İlerleme ekranda da görünsün.
-	m_renderer->composite(commandList, m_sceneTarget.getColor());
+	// İlerleme ekranda da görünsün (aynı kamera, swapchain'e).
+	Window& window = Application::get().getWindow();
+	RenderView progress = RenderView::fromEntity(window.getFramebufferWidth(), window.getFramebufferHeight(), camera);
+	progress.name = "RenderTest.Ekran";
+	progress.debugTexture = test.debugTexture;
+	m_renderer->render(commandList, scene, progress);
 }
 
 void RenderTestLayer::onUpdate(Timestep) {
@@ -470,7 +481,16 @@ void RenderTestLayer::readResults() {
 
 		const std::filesystem::path reference = referencePath(name);
 		if (m_updateReferences && m_apiIndex == 0) {
-			if (writePng(reference, pixels))
+			// Yalnızca olmayan ya da toleransın dışında kalan referanslar yeniden yazılır (git'te gereksiz değişiklik olmasın).
+			bool matches = false;
+			if (const std::optional<Image> current = Image::loadFromFile(reference);
+				current && current->width == Width && current->height == Height && current->format == ImageFormat::RGBA8) {
+				std::vector<uint8_t> currentPixels(ImageBytes);
+				std::memcpy(currentPixels.data(), current->pixels.data(), ImageBytes);
+				const Difference difference = compareImages(pixels, currentPixels);
+				matches = difference.differentRatio <= MaxDifferentRatio && difference.meanDifference <= MaxMeanDifference;
+			}
+			if (!matches && writePng(reference, pixels))
 				CATALYST_INFO("Referans yazıldı: {0}", reference.string());
 		}
 		std::string error;

@@ -10,7 +10,6 @@ RHI::TextureHandle ThumbnailRenderer::get(EditorContext& context, UUID asset) {
 	const auto it = m_entries.find(asset);
 	if (it == m_entries.end()) {
 		auto entry = std::make_unique<Entry>();
-		entry->target = RenderTarget({ SceneRenderer::ColorFormat, SceneRenderer::DepthFormat, "Thumbnail" });
 		entry->display = RenderTarget({ RHI::Format::R8G8B8A8_UNorm, RHI::Format::Unknown, "Thumbnail.Display" });
 		m_entries.emplace(asset, std::move(entry));
 		m_queue.push_back(asset);
@@ -88,7 +87,6 @@ void ThumbnailRenderer::render(EditorContext& context, RHI::Device& device, RHI:
 		if (!buildPreview(context, asset, bounds))
 			continue;
 		Entry& entry = *it->second;
-		entry.target.resize(device, Size, Size);
 		entry.display.resize(device, Size, Size);
 		// Kamera: sınırların hepsi görünecek uzaklıkta, hafif yukarıdan ve yandan.
 		Camera camera;
@@ -103,10 +101,10 @@ void ThumbnailRenderer::render(EditorContext& context, RHI::Device& device, RHI:
 		Transform transform;
 		transform.position = fromGlm(center + direction * distance);
 		transform.lookAt(fromGlm(center));
-		RenderView view = RenderView::create(entry.target, camera, transform);
+		RenderView view = RenderView::create(entry.display, camera, transform);
+		view.name = "Önizleme";
 		view.debugDraw = false;	// sahne görünümünün ızgarası/çizgileri önizlemeye girmesin
 		context.renderer->render(commandList, *m_scene, view);
-		context.renderer->composite(commandList, entry.target.getColor(), entry.display.getColor());
 		entry.generation = generation;
 		entry.ready = true;
 		m_queue.erase(m_queue.begin() + static_cast<ptrdiff_t>(i));
@@ -116,7 +114,6 @@ void ThumbnailRenderer::render(EditorContext& context, RHI::Device& device, RHI:
 
 void ThumbnailRenderer::destroy(RHI::Device& device) {
 	for (auto& [id, entry] : m_entries) {
-		entry->target.destroy(device);
 		entry->display.destroy(device);
 	}
 	m_entries.clear();

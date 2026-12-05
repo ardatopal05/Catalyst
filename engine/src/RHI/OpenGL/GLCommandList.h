@@ -138,7 +138,6 @@ namespace Catalyst::RHI {
 		bool m_inRendering = false;
 		bool m_skipPass = false;		// hedef hazırlanamadı: pass'teki çizimler atlanır
 		uint32_t m_colorAttachmentCount = 0;
-		bool m_discardDepth = false;
 		bool m_depthHasStencil = false;
 		bool m_depthReadOnly = false;	// salt okunur derinlik: pipeline ne derse desin yazılmaz
 		GLuint m_boundIndirectBuffer = 0;

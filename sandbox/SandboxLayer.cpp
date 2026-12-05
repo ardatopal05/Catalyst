@@ -18,11 +18,8 @@ void SandboxLayer::onAttach() {
 	RHI::Device& device = app.getGraphicsDevice();
 
 	m_renderer = std::make_unique<SceneRenderer>(device, app.getAssetManager());
-	const RenderTarget::Desc hdr{ .colorFormat = SceneRenderer::ColorFormat, .depthFormat = SceneRenderer::DepthFormat };
 	const RenderTarget::Desc display{ .colorFormat = RHI::Format::R8G8B8A8_UNorm, .depthFormat = RHI::Format::Unknown };
-	m_sceneTarget = RenderTarget({ hdr.colorFormat, hdr.depthFormat, "SceneView" });
 	m_sceneDisplay = RenderTarget({ display.colorFormat, display.depthFormat, "SceneView.Display" });
-	m_gameTarget = RenderTarget({ hdr.colorFormat, hdr.depthFormat, "GameView" });
 	m_gameDisplay = RenderTarget({ display.colorFormat, display.depthFormat, "GameView.Display" });
 
 	// Kayıtlı sahne varsa o açılır (roadmap 6: sahne dosyası); yoksa koddan kurulup kaydedilir.
@@ -43,7 +40,7 @@ void SandboxLayer::onDetach() {
 	m_runtimeScene.reset();
 	m_stressScene.reset();
 	m_editScene.reset();
-	for (RenderTarget* target : { &m_sceneTarget, &m_sceneDisplay, &m_gameTarget, &m_gameDisplay })
+	for (RenderTarget* target : { &m_sceneDisplay, &m_gameDisplay })
 		target->destroy(device);
 	m_renderer.reset();
 	CATALYST_INFO("SandboxLayer çıkarıldı.");
@@ -180,9 +177,17 @@ void SandboxLayer::renderViews(RHI::Device& device, Scene& scene) {
 		width = static_cast<uint32_t>(m_sceneViewSize.x);
 		height = static_cast<uint32_t>(m_sceneViewSize.y);
 	}
-	m_sceneTarget.resize(device, width, height);
+	m_sceneWidth = width;
+	m_sceneHeight = height;
+	// Pencere modunda görünümün texture'ına, değilse doğrudan swapchain'e (ImGui açıksa üstüne çizilir).
+	RenderView sceneView = RenderView::create(width, height, m_cameraSettings, m_camera.transform);
+	sceneView.name = "Sahne";
+	if (sceneInWindow) {
+		m_sceneDisplay.resize(device, width, height);
+		sceneView.output = m_sceneDisplay.getColor();
+	}
 	const auto start = std::chrono::steady_clock::now();
-	m_renderer->render(cmd, scene, RenderView::create(m_sceneTarget, m_cameraSettings, m_camera.transform));
+	m_renderer->render(cmd, scene, sceneView);
 	if (m_stressScene) {
 		m_stressAccumulatedMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 		if (++m_stressFrames == 200) {
@@ -194,24 +199,16 @@ void SandboxLayer::renderViews(RHI::Device& device, Scene& scene) {
 			m_stressFrames = 0;
 		}
 	}
-	if (sceneInWindow) {
-		m_sceneDisplay.resize(device, width, height);
-		m_renderer->composite(cmd, m_sceneTarget.getColor(), m_sceneDisplay.getColor());
-	}
-	else {
-		m_renderer->composite(cmd, m_sceneTarget.getColor());	// swapchain'e; ImGui (açıksa) üstüne çizilir
-	}
 
 	// Game görünümü: sahnenin kendi kamerasından, debug çizimleri olmadan (aynı frame'de ikinci RenderView).
 	const Entity mainCamera = SceneHost::findMainCamera(scene);
 	if (m_showUI && m_gameViewVisible && mainCamera && m_gameViewSize.x >= 1.0f && m_gameViewSize.y >= 1.0f) {
 		const uint32_t gameWidth = static_cast<uint32_t>(m_gameViewSize.x), gameHeight = static_cast<uint32_t>(m_gameViewSize.y);
-		m_gameTarget.resize(device, gameWidth, gameHeight);
 		m_gameDisplay.resize(device, gameWidth, gameHeight);
-		RenderView view = RenderView::fromEntity(m_gameTarget, mainCamera);
+		RenderView view = RenderView::fromEntity(m_gameDisplay, mainCamera);
+		view.name = "Oyun";
 		view.debugDraw = false;
 		m_renderer->render(cmd, scene, view);
-		m_renderer->composite(cmd, m_gameTarget.getColor(), m_gameDisplay.getColor());
 	}
 }
 
@@ -242,7 +239,7 @@ void SandboxLayer::addSceneViewGizmos(Scene& scene) {
 		if (const Entity mainCamera = SceneHost::findMainCamera(scene)) {
 			Camera camera = *mainCamera.getComponent<Camera>();
 			camera.farClip = std::min(camera.farClip, 3.0f);
-			const float aspect = m_gameTarget.isValid() ? m_gameTarget.getAspectRatio() : 16.0f / 9.0f;
+			const float aspect = m_gameDisplay.isValid() ? m_gameDisplay.getAspectRatio() : 16.0f / 9.0f;
 			const Transform& transform = mainCamera.getTransform();
 			DebugDraw::frustum(toGlm(camera.getProjectionMatrix(aspect)) * makeViewMatrix(toGlm(transform.getWorldPosition()), toGlm(transform.getWorldRotation())),
 				{ 0.9f, 0.9f, 0.9f, 0.8f });
@@ -351,7 +348,7 @@ void SandboxLayer::handleHotkeys(Application& app, RHI::Device& device) {
 		else {
 			Camera camera = m_cameraSettings;
 			camera.farClip = 8.0f;
-			m_frozenFrustum = toGlm(camera.getProjectionMatrix(m_sceneTarget.getAspectRatio()))
+			m_frozenFrustum = toGlm(camera.getProjectionMatrix(getSceneAspectRatio()))
 				* makeViewMatrix(toGlm(m_camera.transform.position), toGlm(m_camera.transform.rotation));
 		}
 	}
@@ -463,7 +460,7 @@ void SandboxLayer::drawSceneView() {
 		if (m_sceneDisplay.isValid() && available.x > 0.0f && available.y > 0.0f)
 			ImGui::Image(UI::textureRef(m_sceneDisplay.getColor()), available);
 		m_sceneViewHovered = ImGui::IsItemHovered();
-		const std::string info = std::format("{}x{}  |  kamera hızı {:.1f}  |  {}", m_sceneTarget.getWidth(), m_sceneTarget.getHeight(),
+		const std::string info = std::format("{}x{}  |  kamera hızı {:.1f}  |  {}", m_sceneWidth, m_sceneHeight,
 			m_camera.moveSpeed, m_camera.isControlling() ? "kontrol ediliyor" : "sağ tık: kamera");
 		ImGui::GetWindowDrawList()->AddText({ origin.x + 8.0f, origin.y + 6.0f }, IM_COL32(255, 255, 255, 200), info.c_str());
 	}
@@ -532,7 +529,7 @@ void SandboxLayer::drawSceneSettings() {
 		if (!frozen)
 			m_frozenFrustum.reset();
 		else
-			m_frozenFrustum = toGlm(m_cameraSettings.getProjectionMatrix(m_sceneTarget.getAspectRatio()))
+			m_frozenFrustum = toGlm(m_cameraSettings.getProjectionMatrix(getSceneAspectRatio()))
 				* makeViewMatrix(toGlm(m_camera.transform.position), toGlm(m_camera.transform.rotation));
 	}
 	bool stress = m_stressScene != nullptr;

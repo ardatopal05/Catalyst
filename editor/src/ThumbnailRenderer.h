@@ -23,7 +23,7 @@ namespace Catalyst::Editor {
 		void destroy(RHI::Device& device);
 	private:
 		struct Entry {
-			RenderTarget target, display;
+			RenderTarget display;	// son görüntü (UNorm)
 			uint64_t generation = 0;	// çizildiğindeki asset nesli
 			bool ready = false;
 		};

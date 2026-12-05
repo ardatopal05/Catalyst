@@ -78,4 +78,40 @@ TEST_SUITE("Camera") {
 			for (int j = 0; j < 4; ++j)
 				CHECK(std::isfinite(projection[i][j]));
 	}
+	TEST_CASE("reverse-Z: GPU izdüşümü derinliği ters çevirir (yakın 1, uzak 0), x/y aynı kalır") {
+		for (const ProjectionType type : { ProjectionType::Perspective, ProjectionType::Orthographic }) {
+			Camera camera;
+			camera.projection = type;
+			camera.nearClip = 0.5f;
+			camera.farClip = 200.0f;
+			const float aspect = 16.0f / 9.0f;
+			const glm::mat4 standard = projectionOf(camera, aspect);
+			const glm::mat4 reversed = makeReverseZProjection(camera, aspect);
+			const glm::vec3 nearPoint = toNdc(reversed, { 0.3f, -0.2f, -0.5f });
+			const glm::vec3 farPoint = toNdc(reversed, { 30.0f, 12.0f, -200.0f });
+			CHECK(nearPoint.z == doctest::Approx(1.0f).epsilon(1e-4));
+			CHECK(farPoint.z == doctest::Approx(0.0f).epsilon(1e-4));
+			// Ara noktada iki matrisin derinlikleri toplamı 1 (d_ters = 1 - d), ekrandaki konum aynı.
+			const glm::vec3 point{ 1.0f, 0.5f, -20.0f };
+			const glm::vec3 a = toNdc(standard, point), b = toNdc(reversed, point);
+			CHECK(a.x == doctest::Approx(b.x).epsilon(1e-4));
+			CHECK(a.y == doctest::Approx(b.y).epsilon(1e-4));
+			CHECK(a.z + b.z == doctest::Approx(1.0f).epsilon(1e-4));
+		}
+	}
+
+	TEST_CASE("RenderView: standart ve GPU izdüşümü, yakın/uzak düzlemler") {
+		Camera camera;
+		camera.nearClip = 0.0f;	// kırpılır
+		camera.farClip = 50.0f;
+		const RenderView view = RenderView::create(320, 180, camera, glm::vec3(0.0f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
+		CHECK(view.width == 320);
+		CHECK(view.getAspectRatio() == doctest::Approx(320.0f / 180.0f));
+		CHECK(view.nearPlane > 0.0f);
+		CHECK(view.farPlane == doctest::Approx(50.0f));
+		CHECK_FALSE(view.orthographic);
+		CHECK_FALSE(view.output.isValid());	// swapchain
+		CHECK(toNdc(view.getViewProjection(), { 0.0f, 0.0f, -50.0f }).z == doctest::Approx(1.0f).epsilon(1e-4));
+		CHECK(toNdc(view.getGpuViewProjection(), { 0.0f, 0.0f, -50.0f }).z == doctest::Approx(0.0f).epsilon(1e-4));
+	}
 }

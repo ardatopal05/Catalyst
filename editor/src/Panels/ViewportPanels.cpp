@@ -99,9 +99,6 @@ namespace {
 		return glm::mat2(glm::vec2(c, s), glm::vec2(-s, c)) * glm::mat2(glm::vec2(rect.scale.x, 0.0f), glm::vec2(0.0f, rect.scale.y));
 	}
 
-	RenderTarget::Desc hdrDesc(const char* name) {
-		return { SceneRenderer::ColorFormat, SceneRenderer::DepthFormat, name };
-	}
 	RenderTarget::Desc displayDesc(const char* name) {
 		return { RHI::Format::R8G8B8A8_UNorm, RHI::Format::Unknown, name };
 	}
@@ -155,11 +152,10 @@ namespace {
 // --- Scene görünümü ---
 
 SceneViewPanel::SceneViewPanel()
-	: Panel("Scene", "Sahne", ICON_FA_BORDER_ALL), m_target(hdrDesc("SceneView")), m_display(displayDesc("SceneView.Display")),
-	m_idTarget({ SceneRenderer::EntityIdFormat, SceneRenderer::DepthFormat, "SceneView.EntityIds" }) {}
+	: Panel("Scene", "Sahne", ICON_FA_BORDER_ALL), m_display(displayDesc("SceneView.Display")),
+	m_idTarget({ SceneRenderer::EntityIdFormat, RHI::Format::Unknown, "SceneView.EntityIds" }) {}
 
 void SceneViewPanel::destroy(RHI::Device& device) {
-	m_target.destroy(device);
 	m_display.destroy(device);
 	m_idTarget.destroy(device);
 	device.destroyBuffer(m_readback);
@@ -731,12 +727,12 @@ void SceneViewPanel::render(EditorContext& context, RHI::Device& device, RHI::Co
 	}
 	addSceneGizmos(context);
 	const uint32_t width = static_cast<uint32_t>(m_size.x), height = static_cast<uint32_t>(m_size.y);
-	m_target.resize(device, width, height);
 	m_display.resize(device, width, height);
-	const RenderView view = RenderView::create(m_target, m_camera.settings, m_camera.getTransform());
+	RenderView view = RenderView::create(m_display, m_camera.settings, m_camera.getTransform());
+	view.name = "Sahne";
+	view.debugTexture = context.getDebugTexture(view.name);
 	m_viewProjection = view.getViewProjection();
 	context.renderer->render(commandList, context.getActiveScene(), view);
-	context.renderer->composite(commandList, m_target.getColor(), m_display.getColor());
 	processPick(context, device, commandList);
 }
 
@@ -749,7 +745,7 @@ void SceneViewPanel::processPick(EditorContext& context, RHI::Device& device, RH
 	}
 	if (!m_pick->issued) {
 		// Kimlikler bu frame çizilir ve tıklanan piksel okuma buffer'ına kopyalanır.
-		m_idTarget.resize(device, m_target.getWidth(), m_target.getHeight());
+		m_idTarget.resize(device, m_display.getWidth(), m_display.getHeight());
 		const RenderView view = RenderView::create(m_idTarget, m_camera.settings, m_camera.getTransform());
 		context.renderer->renderEntityIds(commandList, context.getActiveScene(), view);
 		const uint32_t x = std::min(m_pick->x, m_idTarget.getWidth() - 1), y = std::min(m_pick->y, m_idTarget.getHeight() - 1);
@@ -1131,10 +1127,9 @@ void SceneViewPanel::onImGuiRender(EditorContext& context) {
 // --- Game görünümü ---
 
 GameViewPanel::GameViewPanel()
-	: Panel("Game", "Oyun", ICON_FA_GAMEPAD), m_target(hdrDesc("GameView")), m_display(displayDesc("GameView.Display")) {}
+	: Panel("Game", "Oyun", ICON_FA_GAMEPAD), m_display(displayDesc("GameView.Display")) {}
 
 void GameViewPanel::destroy(RHI::Device& device) {
-	m_target.destroy(device);
 	m_display.destroy(device);
 }
 
@@ -1145,12 +1140,12 @@ void GameViewPanel::render(EditorContext& context, RHI::Device& device, RHI::Com
 	if (!camera)
 		return;
 	const uint32_t width = static_cast<uint32_t>(m_size.x), height = static_cast<uint32_t>(m_size.y);
-	m_target.resize(device, width, height);
 	m_display.resize(device, width, height);
-	RenderView view = RenderView::fromEntity(m_target, camera);
+	RenderView view = RenderView::fromEntity(m_display, camera);
+	view.name = "Oyun";
+	view.debugTexture = context.getDebugTexture(view.name);
 	view.debugDraw = false;
 	context.renderer->render(commandList, context.getActiveScene(), view);
-	context.renderer->composite(commandList, m_target.getColor(), m_display.getColor());
 	// Oyun arayüzü (ekran canvas'ları) görüntünün üstüne.
 	context.renderer->renderUI(commandList, context.getActiveScene(), m_display.getColor(), glm::vec2(static_cast<float>(width), static_cast<float>(height)));
 }
