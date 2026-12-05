@@ -87,6 +87,53 @@ namespace {
 
 // --- Sahneler ---
 
+namespace {
+	// Gökyüzü testi için HDR panorama (equirectangular, linear): ufukta sıcak, tepede mavi gökyüzü, gri yer ve gökyüzünde
+	// parlak bir ışık kaynağı (yansımalarda ve yayılan ışıkta yönü görünsün).
+	Image createTestPanorama() {
+		constexpr uint32_t PanoramaWidth = 512, PanoramaHeight = 256;
+		constexpr float Pi = 3.14159265f;
+		Image image;
+		image.width = PanoramaWidth;
+		image.height = PanoramaHeight;
+		image.format = ImageFormat::RGBA32F;
+		image.pixels.resize(static_cast<size_t>(PanoramaWidth) * PanoramaHeight * 16);
+		auto* pixels = reinterpret_cast<float*>(image.pixels.data());
+		const glm::vec3 light = glm::normalize(glm::vec3(0.0f, 0.5f, 1.0f));
+		for (uint32_t y = 0; y < PanoramaHeight; ++y) {
+			const float elevation = (0.5f - (static_cast<float>(y) + 0.5f) / PanoramaHeight) * Pi;
+			for (uint32_t x = 0; x < PanoramaWidth; ++x) {
+				const float azimuth = ((static_cast<float>(x) + 0.5f) / PanoramaWidth - 0.5f) * 2.0f * Pi;
+				const glm::vec3 direction(std::cos(elevation) * std::cos(azimuth), std::sin(elevation), std::cos(elevation) * std::sin(azimuth));
+				glm::vec3 color;
+				if (elevation > 0.0f) {
+					const float t = std::sqrt(std::sin(elevation));
+					color = glm::mix(glm::vec3(1.0f, 0.82f, 0.62f) * 0.9f, glm::vec3(0.22f, 0.42f, 0.9f) * 0.6f, t);
+				}
+				else {
+					color = glm::vec3(0.24f, 0.22f, 0.2f) * 0.5f;
+				}
+				const float angle = std::acos(std::clamp(glm::dot(direction, light), -1.0f, 1.0f));
+				color += glm::vec3(1.0f, 0.95f, 0.85f) * (60.0f * std::exp(-angle * angle / (2.0f * 0.06f * 0.06f)));
+				float* pixel = pixels + (static_cast<size_t>(y) * PanoramaWidth + x) * 4;
+				pixel[0] = color.r;
+				pixel[1] = color.g;
+				pixel[2] = color.b;
+				pixel[3] = 1.0f;
+			}
+		}
+		return image;
+	}
+
+	// Güneşi gökyüzünde verilen yükseklikte (derece) ve yatay açıda (derece; 0 = -Z, kameranın baktığı yön) konumlar.
+	void placeSun(Scene& scene, float elevation, float azimuth) {
+		const float e = glm::radians(elevation);
+		const float a = glm::radians(azimuth);
+		const Vector3 towardSun(std::cos(e) * std::sin(a), std::sin(e), -std::cos(e) * std::cos(a));
+		scene.findByName("Güneş").getTransform().rotation = Quaternion::lookRotation(-towardSun);
+	}
+}
+
 // Sahneler sabittir: zaman, pencere boyutu ya da kullanıcı ayarına bağlı hiçbir şey yok. Işık ve ortam Faz 4'teki
 // referanslarla aynı (directional ışık yönü (-0.35, -1, -0.45), varsayılan ortam ve kamera ayarları).
 struct RenderTestLayer::TestCase {
@@ -147,6 +194,7 @@ void RenderTestLayer::onAttach() {
 	m_capsule = Mesh(assets.createMesh(Primitives::capsule(0.35f, 1.4f), "RenderTest.Capsule"));
 	const UUID checker = assets.createTexture(Image::createCheckerboard(256, 2, { 190, 190, 190, 255 }, { 140, 140, 140, 255 }), true, "RenderTest.Checker");
 	m_checker = Texture(assets.createTexture(Image::createCheckerboard(64, 4, { 255, 210, 60, 255 }, { 40, 40, 40, 255 }), true, "RenderTest.UIChecker"));
+	m_panorama = Texture(assets.createTexture(createTestPanorama(), false, "RenderTest.Panorama"));
 
 	const auto material = [&](const char* name, std::initializer_list<std::pair<const char*, Vector4>> parameters, UUID albedo = UUID::invalid()) {
 		MaterialDefinition definition;
@@ -327,6 +375,40 @@ const std::array<RenderTestLayer::TestCase, RenderTestLayer::SceneCount>& Render
 			environment.exposureMode = ExposureMode::Fixed;
 			scene.findByName("Kamera").getComponent<Camera>()->backgroundColor = Color(0.5f, 0.5f, 0.5f);
 		}, nullptr, nullptr, nullptr, true },
+		// Fiziksel gökyüzü: öğlen (mavi gökyüzü, ufukta açılan renk, beyaz güneş ışığı, gökyüzünden gelen ışık).
+		{ "sky-noon", { 0.0f, 1.2f, 6.0f }, { 0.0f, 2.2f, 0.0f }, false, [](RenderTestLayer& layer, Scene& scene) {
+			layer.addShape(scene, layer.m_bigPlane, layer.m_ground, Vector3::zero);
+			layer.addShape(scene, layer.m_cube, layer.m_red, { -2.0f, 0.5f, 0.0f });
+			layer.addShape(scene, layer.m_sphere, layer.m_pbrGrid[1][1], { 0.0f, 0.5f, 0.5f });
+			layer.addShape(scene, layer.m_sphere, layer.m_blue, { 2.0f, 0.5f, 0.0f });
+			scene.getEnvironment().sky = SkyMode::Atmosphere;
+			placeSun(scene, 55.0f, 140.0f);
+		}, nullptr },
+		// Gün batımı: güneş ufukta ve kameranın önünde (turuncu gökyüzü ve ışık, güneş diski).
+		{ "sky-sunset", { 0.0f, 1.2f, 6.0f }, { 0.0f, 1.9f, 0.0f }, false, [](RenderTestLayer& layer, Scene& scene) {
+			layer.addShape(scene, layer.m_bigPlane, layer.m_ground, Vector3::zero);
+			layer.addShape(scene, layer.m_cube, layer.m_red, { -2.0f, 0.5f, 0.0f });
+			layer.addShape(scene, layer.m_sphere, layer.m_pbrGrid[1][1], { 0.0f, 0.5f, 0.5f });
+			layer.addShape(scene, layer.m_sphere, layer.m_blue, { 2.0f, 0.5f, 0.0f });
+			scene.getEnvironment().sky = SkyMode::Atmosphere;
+			placeSun(scene, 4.0f, 12.0f);
+		}, nullptr },
+		// Gökyüzünden gelen ışık: PBR küreleri yalnızca gökyüzüyle (güneş arkada); pürüzlülük arttıkça yansıma bulanıklaşır.
+		{ "sky-ibl", { 0.0f, 0.0f, 7.8f }, { 0.0f, 0.0f, 0.0f }, false, [](RenderTestLayer& layer, Scene& scene) {
+			layer.addPbrGrid(scene, 0);
+			scene.getEnvironment().sky = SkyMode::Atmosphere;
+			placeSun(scene, 35.0f, 180.0f);
+		}, nullptr },
+		// HDR panorama: arka plan, yansımalar ve yayılan ışık ondan (güneş yok); dönüş ve parlaklık.
+		{ "sky-texture", { 0.0f, 0.0f, 7.8f }, { 0.0f, 0.0f, 0.0f }, false, [](RenderTestLayer& layer, Scene& scene) {
+			layer.addPbrGrid(scene, 0);
+			scene.destroy(scene.findByName("Güneş"));
+			Environment& environment = scene.getEnvironment();
+			environment.sky = SkyMode::Texture;
+			environment.skyTexture = layer.m_panorama;
+			environment.skyRotation = 30.0f;
+			environment.skyIntensity = 1.5f;
+		}, nullptr },
 		// Wireframe (polygon mode line) ve çift taraflı olmayan materyallerin arka yüz kırpması
 		{ "wireframe", { 0.0f, 1.4f, 3.2f }, { 0.0f, 0.6f, 0.0f }, true, [](RenderTestLayer& layer, Scene& scene) {
 			layer.addShape(scene, layer.m_sphere, layer.m_blue, { -0.8f, 0.6f, 0.0f });
@@ -450,6 +532,8 @@ void RenderTestLayer::buildScenes() {
 		camera.addComponent<Camera>().primary = true;
 		camera.getTransform().position = test.cameraPosition;
 		camera.getTransform().lookAt(test.cameraTarget);
+		// Referanslar tek renk arka planla (kameranın rengi, Environment::ambientColor); gökyüzü testleri kendisi seçer.
+		scene->getEnvironment().sky = SkyMode::Color;
 		test.build(*this, *scene);
 		m_scenes[i] = std::move(scene);
 	}

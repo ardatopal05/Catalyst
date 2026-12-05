@@ -32,7 +32,7 @@ private:
 	struct TestCase;
 	enum class Phase { Render, Read, Switching, Done };
 
-	static constexpr size_t SceneCount = 13;
+	static constexpr size_t SceneCount = 17;
 	static constexpr uint32_t PbrColumns = 6;
 	static const std::array<TestCase, SceneCount>& testCases();
 	void buildScenes();
@@ -66,6 +66,7 @@ private:
 	Catalyst::UUID m_lantern = Catalyst::UUID::invalid();
 	Catalyst::UUID m_worm = Catalyst::UUID::invalid();
 	Catalyst::Texture m_checker;
+	Catalyst::Texture m_panorama;
 
 	static inline int s_exitCode = 0;
 };

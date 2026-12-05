@@ -2,6 +2,7 @@
 #include "Core/Base.h"
 #include "Renderer/GpuMaterial.h"
 #include "Renderer/RenderGraph.h"
+#include "Renderer/SkyRenderer.h"
 #include "RHI/RHITypes.h"
 
 #include <glm/glm.hpp>
@@ -29,6 +30,7 @@ namespace Catalyst {
 	struct Submesh;
 	struct RenderView;
 	class UIRenderer;
+	struct Environment;
 
 	struct SceneRenderSettings {
 		bool wireframe = false;
@@ -51,9 +53,10 @@ namespace Catalyst {
 	//
 	//   extract : sahneden render verisi (dünya matrisleri, mesh/materyal, ışıklar)
 	//   prepare : frustum culling, opak / saydam ayrımı, sıralama (opaklar durum + önden arkaya, saydamlar arkadan öne)
-	//   submit  : RHI komutları (Blinn-Phong, bir directional + MaxLocalLights nokta/spot ışık)
+	//   submit  : RHI komutları (PBR, bir directional + MaxLocalLights nokta/spot ışık + gökyüzünden gelen ışık)
 	//
-	// Her görünüm bir render graph'tır (Renderer/RenderGraph.h): "Opaque" -> "Transparent" -> ("LuminanceHistogram" ->
+	// Her görünüm bir render graph'tır (Renderer/RenderGraph.h): (gökyüzü: SkyRenderer'ın LUT ve ışık pass'leri) -> "Opaque"
+	// -> "Sky" (arka plan) -> "Transparent" -> ("LuminanceHistogram" ->
 	// "AutoExposure": otomatik pozlama) -> "Overlays" (debug çizgileri, dünyadaki arayüz) -> "Composite" (pozlama, ton
 	// eşleme, sRGB ve dithering -> görünümün çıktısı). Ara texture'lar (SceneColor, SceneDepth) graph'ın havuzundan gelir;
 	// görünümler ve frame'ler arasında paylaşılır. Otomatik pozlamanın durumu görünümün adına bağlı kalıcı bir buffer'dadır
@@ -132,6 +135,11 @@ namespace Catalyst {
 			glm::vec4 ambientColor;
 			glm::uvec4 lightCount;	// x: yerel ışık sayısı
 			LocalLightData lights[MaxLocalLights];
+			glm::mat4 inverseViewProjection;
+			glm::vec4 sunDirection;		// xyz: güneşe doğru, w: cos(güneş diskinin yarıçapı)
+			glm::vec4 sunDiskRadiance;	// rgb
+			glm::vec4 skyParams;		// x: gökyüzü modu, y: panoramanın dönüşü (radyan), z: parlaklık, w: 1 = ışık gökyüzünden
+			glm::vec4 skyExtra;			// x: kameranın yüksekliği (km), y: panoramanın genişliği
 		};
 		struct ObjectData {
 			glm::mat4 model;
@@ -170,7 +178,10 @@ namespace Catalyst {
 			const glm::mat4& world, AABB& bounds, const AABB& meshBounds);
 		void releaseUnusedSkins();
 		RHI::PipelineHandle getCompositePipeline(RHI::Format format);
-		void extractLights(Scene& scene, const RenderView& view, FrameUniforms& uniforms);
+		// Işıklar; sun: ilk directional ışık (atmosferden geçmeden önceki ışığı).
+		void extractLights(Scene& scene, const RenderView& view, FrameUniforms& uniforms, SkyRenderer::Sun& sun);
+		// Gökyüzüyle ilgili frame verisi (güneş diski, ayarlar) ve atmosferde güneşin ışığının rengi.
+		void applySky(const Environment& environment, const RenderView& view, const SkyRenderer::Sun& sun, FrameUniforms& uniforms);
 		void extractDrawItems(Scene& scene, const RenderView& view);
 		void drawDebugLines(RHI::CommandList& commandList);
 		enum class DrawMode : uint8_t { Lit, EntityId, Normals };
@@ -179,7 +190,8 @@ namespace Catalyst {
 		enum class DebugViewMode : uint8_t { Color, UNorm, Depth };
 		RHI::PipelineHandle getDebugViewPipeline(DebugViewMode mode, RHI::Format format);
 		// Graph pass'lerinin resource set'leri (önbellekli: texture/buffer'lar havuzdan geldiğinden çoğu frame aynı).
-		enum class SetKind : uint8_t { Composite, DebugColor, DebugUNorm, DebugDepth, Histogram, Adapt };
+		// Frame: texture = yansıma küpü, first = frame buffer'ı, second = küresel harmonikler.
+		enum class SetKind : uint8_t { Composite, DebugColor, DebugUNorm, DebugDepth, Histogram, Adapt, Frame };
 		RHI::ResourceSetHandle getResourceSet(SetKind kind, RHI::TextureHandle texture, RHI::BufferHandle first = {}, RHI::BufferHandle second = {});
 		// Görünüm başına pozlama durumu (görünümün adıyla). GPU buffer'ları ilk otomatik pozlamada oluşturulur.
 		struct ExposureState {
@@ -200,6 +212,7 @@ namespace Catalyst {
 		RHI::Device& m_device;
 		AssetManager& m_assets;
 		std::unique_ptr<UIRenderer> m_ui;
+		std::unique_ptr<SkyRenderer> m_sky;
 		SceneRenderSettings m_settings;
 		SceneRenderStats m_stats;
 
@@ -229,9 +242,9 @@ namespace Catalyst {
 		RHI::ResourceSetHandle m_brdfLutSet;
 		uint32_t m_backendGeneration = 0;	// içeriği üretilen cihaz (RHI::Device::getBackendGeneration)
 
-		// Frame verisi: frame yuvası x görünüm başına ayrı buffer (GPU önceki frame'i okurken üzerine yazılmasın).
+		// Frame verisi: frame yuvası x görünüm başına ayrı buffer (GPU önceki frame'i okurken üzerine yazılmasın). Set'i
+		// görünümün gökyüzü ışığıyla birlikte (SetKind::Frame).
 		RHI::BufferHandle m_frameBuffers[RHI::MaxFramesInFlight][MaxViewsPerFrame];
-		RHI::ResourceSetHandle m_frameSets[RHI::MaxFramesInFlight][MaxViewsPerFrame];
 
 		RHI::BufferHandle m_debugVertexBuffers[RHI::MaxFramesInFlight];
 		uint64_t m_debugVertexCapacity[RHI::MaxFramesInFlight]{};

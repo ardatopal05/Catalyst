@@ -4,6 +4,7 @@
 #include "Asset/AssetTypes.h"
 #include "Catalyst/Scene/Scene.h"
 #include "Math/MathInterop.h"
+#include "Renderer/Atmosphere.h"
 #include "Renderer/DebugDraw.h"
 #include "Renderer/Image.h"
 #include "Renderer/GpuMesh.h"
@@ -118,6 +119,7 @@ namespace {
 SceneRenderer::SceneRenderer(RHI::Device& device, AssetManager& assets) : m_device(device), m_assets(assets), m_pool(device) {
 	CATALYST_PROFILE_FUNCTION();
 	m_ui = std::make_unique<UIRenderer>(device, assets);
+	m_sky = std::make_unique<SkyRenderer>(device, assets, ColorFormat, DepthFormat);
 	m_compositeSampler = device.createSampler({
 		.mipFilter = RHI::Filter::Nearest,
 		.addressU = RHI::AddressMode::ClampToEdge, .addressV = RHI::AddressMode::ClampToEdge, .addressW = RHI::AddressMode::ClampToEdge,
@@ -141,12 +143,6 @@ SceneRenderer::SceneRenderer(RHI::Device& device, AssetManager& assets) : m_devi
 				.memory = RHI::MemoryType::Upload,
 				.recreatePolicy = RHI::RecreatePolicy::OwnerReuploads,
 				.debugName = std::format("SceneFrame[{}][{}]", frame, view),
-			});
-			m_frameSets[frame][view] = device.createResourceSet({
-				.buffers = { { .binding = 0, .buffer = m_frameBuffers[frame][view] } },
-				.textures = { { .binding = 0, .texture = m_brdfLut } },
-				.samplers = { { .binding = 0, .sampler = m_compositeSampler } },
-				.debugName = "SceneFrame",
 			});
 		}
 	}
@@ -200,10 +196,8 @@ SceneRenderer::~SceneRenderer() {
 	m_device.destroyShader(m_entityIdSkinnedShader);
 	for (uint32_t frame = 0; frame < RHI::MaxFramesInFlight; ++frame) {
 		m_device.destroyBuffer(m_debugVertexBuffers[frame]);
-		for (uint32_t view = 0; view < MaxViewsPerFrame; ++view) {
-			m_device.destroyResourceSet(m_frameSets[frame][view]);
+		for (uint32_t view = 0; view < MaxViewsPerFrame; ++view)
 			m_device.destroyBuffer(m_frameBuffers[frame][view]);
-		}
 	}
 	m_device.destroyTexture(m_brdfLut);
 	m_device.destroyShader(m_debugShader);
@@ -369,7 +363,8 @@ void SceneRenderer::renderEntityIds(RHI::CommandList& commandList, Scene& scene,
 	uniforms.viewProjection = view.getGpuViewProjection();
 	const uint32_t slot = m_device.getFrameIndex();
 	m_device.updateBuffer(m_frameBuffers[slot][viewIndex], uniforms);
-	const RHI::ResourceSetHandle frameSet = m_frameSets[slot][viewIndex];
+	const RHI::ResourceSetHandle frameSet = getResourceSet(SetKind::Frame, m_sky->getDefaultSpecular(), m_frameBuffers[slot][viewIndex],
+		m_sky->getDefaultDiffuseSH());
 
 	m_graph.reset("EntityIds");
 	const RGTexture ids = m_graph.importTexture("EntityIds", view.output, *outputDesc);
@@ -507,6 +502,14 @@ RHI::ResourceSetHandle SceneRenderer::getResourceSet(SetKind kind, RHI::TextureH
 			desc.storageBuffers = { { .binding = 1, .buffer = second } };
 			desc.debugName = "AutoExposure";
 			break;
+		case SetKind::Frame:
+			// SceneCommon.hlsli: b0 frame verisi, t0 BRDF tablosu, t1 yansıma küpü, t2 küresel harmonikler, s0 linear.
+			desc.buffers = { { .binding = 0, .buffer = first } };
+			desc.textures = { { .binding = 0, .texture = m_brdfLut }, { .binding = 1, .texture = texture } };
+			desc.samplers = { { .binding = 0, .sampler = m_sky->getLinearSampler() } };
+			desc.structuredBuffers = { { .binding = 2, .buffer = second } };
+			desc.debugName = "SceneFrame";
+			break;
 		}
 		it = m_resourceSets.emplace(key, CachedSet{ m_device.createResourceSet(desc), frame }).first;
 	}
@@ -550,7 +553,7 @@ bool SceneRenderer::getViewExposure(std::string_view viewName, ViewExposure& exp
 	return false;
 }
 
-void SceneRenderer::extractLights(Scene& scene, const RenderView& view, FrameUniforms& uniforms) {
+void SceneRenderer::extractLights(Scene& scene, const RenderView& view, FrameUniforms& uniforms, SkyRenderer::Sun& sun) {
 	const entt::registry& registry = SceneHost::getRegistry(scene);
 	uniforms.lightDirection = glm::vec4(0.0f, -1.0f, 0.0f, 0.0f);
 	uniforms.lightColor = glm::vec4(0.0f);
@@ -572,11 +575,13 @@ void SceneRenderer::extractLights(Scene& scene, const RenderView& view, FrameUni
 		const glm::vec3 forward = -glm::vec3(world.world[2]);
 		const glm::vec3 direction = glm::dot(forward, forward) > 1.0e-12f ? glm::normalize(forward) : glm::vec3(0.0f, -1.0f, 0.0f);
 		if (light.type == LightType::Directional) {
-			// Sahnenin "güneşi": ilk aktif directional ışık (Faz 10'da birden fazla + gölgeler).
+			// Sahnenin "güneşi": ilk aktif directional ışık.
 			if (!hasDirectional) {
 				hasDirectional = true;
 				uniforms.lightDirection = glm::vec4(direction, 0.0f);
 				uniforms.lightColor = glm::vec4(radiance, 1.0f);
+				sun.direction = -direction;
+				sun.radiance = radiance;
 			}
 			continue;
 		}
@@ -603,6 +608,25 @@ void SceneRenderer::extractLights(Scene& scene, const RenderView& view, FrameUni
 
 	const Environment& environment = scene.getEnvironment();
 	uniforms.ambientColor = glm::vec4(linearColor(environment.ambientColor) * environment.ambientIntensity, 1.0f);
+}
+
+void SceneRenderer::applySky(const Environment& environment, const RenderView& view, const SkyRenderer::Sun& sun, FrameUniforms& uniforms) {
+	const float altitude = Atmosphere::altitudeKm(view.cameraPosition.y);
+	const float intensity = std::max(environment.skyIntensity, 0.0f);
+	const float sunRadius = glm::radians(std::clamp(environment.sunSize, 0.1f, 10.0f) * 0.5f);
+	uniforms.inverseViewProjection = glm::inverse(view.getGpuViewProjection());
+	uniforms.sunDirection = glm::vec4(sun.direction, std::cos(sunRadius));
+	uniforms.skyParams = glm::vec4(static_cast<float>(environment.sky), glm::radians(environment.skyRotation), intensity, 0.0f);
+	uniforms.skyExtra = glm::vec4(altitude, 0.0f, 0.0f, 0.0f);
+	if (environment.sky != SkyMode::Atmosphere || glm::dot(sun.radiance, sun.radiance) <= 0.0f)
+		return;
+	// Güneşin ışığı atmosferden geçerek gelir: ufka yaklaştıkça kızarır ve azalır, ufkun altında söner.
+	const glm::vec3 transmittance = Atmosphere::transmittance(AtmosphereParams::earth(std::clamp(environment.atmosphereHaze, 0.0f, 10.0f)),
+		altitude, sun.direction);
+	uniforms.lightColor = glm::vec4(sun.radiance * transmittance, 1.0f);
+	// Diskin parlaklığı: güneşin aydınlatması (π x ışık) / diskin katı açısı. Yarım duyarlıklı float'a sığsın diye sınırlı.
+	const glm::vec3 disk = glm::pi<float>() * sun.radiance * transmittance * intensity / Atmosphere::sunSolidAngle(std::clamp(environment.sunSize, 0.1f, 10.0f));
+	uniforms.sunDiskRadiance = glm::vec4(glm::min(disk, glm::vec3(30000.0f)), 0.0f);
 }
 
 void SceneRenderer::extractDrawItems(Scene& scene, const RenderView& view) {
@@ -772,12 +796,10 @@ void SceneRenderer::render(RHI::CommandList& commandList, Scene& scene, const Re
 	FrameUniforms uniforms{};
 	uniforms.viewProjection = view.getGpuViewProjection();
 	uniforms.cameraPosition = glm::vec4(view.cameraPosition, 1.0f);
-	extractLights(scene, view, uniforms);
+	SkyRenderer::Sun sun;
+	extractLights(scene, view, uniforms, sun);
+	applySky(scene.getEnvironment(), view, sun, uniforms);
 	extractDrawItems(scene, view);
-
-	const uint32_t slot = m_device.getFrameIndex();
-	m_device.updateBuffer(m_frameBuffers[slot][viewIndex], uniforms);
-	const RHI::ResourceSetHandle frameSet = m_frameSets[slot][viewIndex];
 
 	// Dünyadaki arayüzlerin (WorldSpace canvas) geometrisi pass'lerden önce hazırlanır.
 	const bool worldUI = m_ui->prepareWorld(scene, glm::vec2(static_cast<float>(view.width), static_cast<float>(view.height)));
@@ -859,17 +881,29 @@ void SceneRenderer::render(RHI::CommandList& commandList, Scene& scene, const Re
 		}
 	}
 
+	// Gökyüzü: LUT'lar ve (gökyüzü değiştiyse) ondan gelen ışık. Frame set'i görünümün gökyüzü ışığıyla.
+	const SkyRenderer::ViewSky sky = m_sky->addPasses(graph, environment, sun, Atmosphere::altitudeKm(view.cameraPosition.y), view.drawSky);
+	uniforms.skyParams.w = sky.environmentLighting ? 1.0f : 0.0f;
+	uniforms.skyExtra.y = static_cast<float>(sky.equirectWidth);
+	const uint32_t slot = m_device.getFrameIndex();
+	m_device.updateBuffer(m_frameBuffers[slot][viewIndex], uniforms);
+	const RHI::ResourceSetHandle frameSet = getResourceSet(SetKind::Frame, sky.specular, m_frameBuffers[slot][viewIndex], sky.diffuseSH);
+	const RGTexture skySpecular = sky.specularTexture;
+	const RGBuffer skyDiffuse = sky.diffuseBuffer;
+
 	graph.addPass("Opaque")
 		.color(color, RHI::LoadOp::Clear, { clear.r, clear.g, clear.b, 1.0f })
 		.depth(depth, RHI::LoadOp::Clear, 0.0f)
-		.sample(brdfLut)
+		.sample(brdfLut).sample(skySpecular).read(skyDiffuse)
 		.execute([this, frameSet, transparentBegin](RGContext& context) {
 			context.commandList.bindResourceSet(0, frameSet);
 			submitDrawItems(context.commandList, 0, transparentBegin, DrawMode::Lit);
 		});
+	// Gökyüzü opaklardan sonra (yalnızca boş pikseller), saydamlardan önce (arkalarında görünsün).
+	m_sky->addBackgroundPass(graph, sky, color, depth, frameSet);
 	if (transparentBegin < m_drawItems.size()) {
 		// Saydamlar arkadan öne, opakların derinliğiyle.
-		graph.addPass("Transparent").color(color, RHI::LoadOp::Load).depth(depth, RHI::LoadOp::Load).sample(brdfLut)
+		graph.addPass("Transparent").color(color, RHI::LoadOp::Load).depth(depth, RHI::LoadOp::Load).sample(brdfLut).sample(skySpecular).read(skyDiffuse)
 			.execute([this, frameSet, transparentBegin](RGContext& context) {
 				context.commandList.bindResourceSet(0, frameSet);
 				submitDrawItems(context.commandList, transparentBegin, m_drawItems.size(), DrawMode::Lit);

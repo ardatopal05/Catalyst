@@ -11,6 +11,9 @@
 #include "Catalyst/Scene/SkinnedMeshRenderer.h"
 #include "Catalyst/Scene/Transform.h"
 #include "Catalyst/Scene/UI.h"
+#include "Serialization/SceneSerializer.h"
+
+#include <yaml-cpp/yaml.h>
 
 using namespace Catalyst;
 
@@ -30,7 +33,7 @@ void Reflection::registerBuiltinTypes() {
 		.field("nearClip", &Camera::nearClip, { .minimum = 0.01f, .hasMinimum = true, .tooltip = "Bundan yakını çizilmez (birim)" })
 		.field("farClip", &Camera::farClip, { .minimum = 0.02f, .hasMinimum = true, .tooltip = "Bundan uzağı çizilmez (birim)" })
 		.field("primary", &Camera::primary, { .tooltip = "Oyun görüntüsünü bu kamera çizer" })
-		.field("backgroundColor", &Camera::backgroundColor);
+		.field("backgroundColor", &Camera::backgroundColor, { .tooltip = "Arka planın rengi (Işıklandırma panelinde gökyüzü Renk iken)" });
 
 	reflect<Light>("Light")
 		.field("type", &Light::type)
@@ -89,7 +92,15 @@ void Reflection::registerBuiltinTypes() {
 
 	reflectEnum<ExposureMode>({ { "Automatic", ExposureMode::Automatic }, { "Fixed", ExposureMode::Fixed } });
 	reflectEnum<ToneMapping>({ { "AgX", ToneMapping::AgX }, { "ACES", ToneMapping::ACES }, { "None", ToneMapping::None } });
-	reflect<Environment>("Environment", TypeKind::Struct)
+	reflectEnum<SkyMode>({ { "Color", SkyMode::Color }, { "Atmosphere", SkyMode::Atmosphere }, { "Texture", SkyMode::Texture } });
+	// Sürüm 2: gökyüzü. Önceki sahneler tek renkli arka planla kalır (görünüşleri değişmesin).
+	reflect<Environment>("Environment", TypeKind::Struct, 2)
+		.field("sky", &Environment::sky)
+		.field("skyTexture", &Environment::skyTexture)
+		.field("skyRotation", &Environment::skyRotation, { .rangeMin = -180.0f, .rangeMax = 180.0f, .hasRange = true })
+		.field("skyIntensity", &Environment::skyIntensity, { .minimum = 0.0f, .hasMinimum = true })
+		.field("atmosphereHaze", &Environment::atmosphereHaze, { .rangeMin = 0.0f, .rangeMax = 10.0f, .hasRange = true })
+		.field("sunSize", &Environment::sunSize, { .rangeMin = 0.1f, .rangeMax = 10.0f, .hasRange = true })
 		.field("ambientColor", &Environment::ambientColor)
 		.field("ambientIntensity", &Environment::ambientIntensity, { .minimum = 0.0f, .hasMinimum = true })
 		.field("exposureMode", &Environment::exposureMode)
@@ -99,6 +110,10 @@ void Reflection::registerBuiltinTypes() {
 		.field("brightAdaptationSpeed", &Environment::brightAdaptationSpeed, { .minimum = 0.0f, .hasMinimum = true })
 		.field("darkAdaptationSpeed", &Environment::darkAdaptationSpeed, { .minimum = 0.0f, .hasMinimum = true })
 		.field("toneMapping", &Environment::toneMapping);
+	SceneSerializer::registerMigration("Environment", [](YAML::Node& data, uint32_t fromVersion) {
+		if (fromVersion == 1 && !data["sky"])
+			data["sky"] = "Color";
+	});
 
 	reflect<MeshRenderer>("MeshRenderer")
 		.field("mesh", &MeshRenderer::mesh)

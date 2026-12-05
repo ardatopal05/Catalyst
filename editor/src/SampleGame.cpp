@@ -447,9 +447,8 @@ std::vector<std::string> SampleGame::buildScene(EditorContext& context) {
 	// --- Ortam: güneş, ortam ışığı, gökyüzü, kamera ---
 	if (const Entity floor = scene.findByName("Zemin"))
 		scene.destroy(floor);
-	Environment& environment = scene.getEnvironment();
-	environment.ambientColor = Color(0.6f, 0.7f, 0.9f, 1.0f);
-	environment.ambientIntensity = 0.62f;
+	// Gökyüzü kubbesi (model) arka planı çizer; ışık ve yansımalar gerçek gökyüzünden (güneşin yönüne göre).
+	scene.getEnvironment().sky = SkyMode::Atmosphere;
 	if (const Entity sun = scene.findByName("Güneş")) {
 		sun.getTransform().rotation = Quaternion::euler(-48.0f, 28.0f, 0.0f);
 		Light& light = *sun.getComponent<Light>();

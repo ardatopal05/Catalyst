@@ -2,8 +2,8 @@
 formatVersion: 1
 name: "Main"
 environment:
-  ambientColor: [0.6, 0.7, 0.9, 1]
-  ambientIntensity: 0.62
+  _version: 2
+  sky: Atmosphere
 entities:
   - id: "5E0C0A10A0000001"
     name: "Ana Kamera"

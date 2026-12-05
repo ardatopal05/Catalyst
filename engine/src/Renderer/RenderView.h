@@ -34,7 +34,10 @@ namespace Catalyst {
 		float nearPlane = 0.1f, farPlane = 1000.0f;
 		bool orthographic = false;
 		glm::vec3 cameraPosition{ 0.0f };
+		// Arka plan: sahnenin gökyüzü (Environment::sky) tek renkse ya da drawSky kapalıysa bu renk.
 		Color backgroundColor{ 0.36f, 0.42f, 0.5f };
+		// Sahnenin gökyüzü arka plana çizilir (önizlemelerde kapalı: arka plan düz renk, ışık yine gökyüzünden).
+		bool drawSky = true;
 		// DebugDraw çizgileri (Scene görünümünde açık, Game görünümünde kapalı).
 		bool debugDraw = true;
 		// Otomatik pozlama zamanla uyum sağlar (göz uyumu). Kapalıyken her frame anında hedefe gelir: tek kare

@@ -28,7 +28,7 @@ bool ThumbnailRenderer::buildPreview(EditorContext& context, UUID asset, AABB& b
 	if (!metadata)
 		return false;
 	m_scene = std::make_unique<Scene>("Önizleme");
-	m_scene->getEnvironment().ambientIntensity = 0.55f;
+	m_scene->getEnvironment().sky = SkyMode::Atmosphere;	// yansımalarda gökyüzü (metaller tanınır)
 	m_scene->getEnvironment().exposureMode = ExposureMode::Fixed;	// her asset aynı ışıkta: karşılaştırılabilir
 	const Entity sun = m_scene->createEntity("Güneş");
 	Light& light = sun.addComponent<Light>();
@@ -106,6 +106,7 @@ void ThumbnailRenderer::render(EditorContext& context, RHI::Device& device, RHI:
 		view.name = "Önizleme";
 		view.debugDraw = false;	// sahne görünümünün ızgarası/çizgileri önizlemeye girmesin
 		view.adaptExposure = false;
+		view.drawSky = false;	// düz arka plan; ışık ve yansımalar yine gökyüzünden
 		context.renderer->render(commandList, *m_scene, view);
 		entry.generation = generation;
 		entry.ready = true;

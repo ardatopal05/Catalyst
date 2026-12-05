@@ -130,6 +130,9 @@
     <ClCompile Include="Renderer\ModelLoaderTests.cpp">
       <Filter>Renderer</Filter>
     </ClCompile>
+    <ClCompile Include="Renderer\AtmosphereTests.cpp">
+      <Filter>Renderer</Filter>
+    </ClCompile>
     <ClCompile Include="Renderer\RenderGraphTests.cpp">
       <Filter>Renderer</Filter>
     </ClCompile>

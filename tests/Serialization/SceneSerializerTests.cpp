@@ -53,6 +53,11 @@ namespace SerializerTestTypes {
 		scene.getEnvironment().exposure = -1.5f;
 		scene.getEnvironment().darkAdaptationSpeed = 0.25f;
 		scene.getEnvironment().toneMapping = ToneMapping::ACES;
+		scene.getEnvironment().sky = SkyMode::Texture;
+		scene.getEnvironment().skyRotation = -45.0f;
+		scene.getEnvironment().skyIntensity = 1.75f;
+		scene.getEnvironment().atmosphereHaze = 2.5f;
+		scene.getEnvironment().sunSize = 0.6f;
 
 		const Entity camera = scene.createEntity("Kamera");
 		Camera& settings = camera.addComponent<Camera>();
@@ -109,6 +114,11 @@ TEST_SUITE("SceneSerializer") {
 		CHECK(loaded.getEnvironment().exposure == -1.5f);
 		CHECK(loaded.getEnvironment().darkAdaptationSpeed == 0.25f);
 		CHECK(loaded.getEnvironment().toneMapping == ToneMapping::ACES);
+		CHECK(loaded.getEnvironment().sky == SkyMode::Texture);
+		CHECK(loaded.getEnvironment().skyRotation == -45.0f);
+		CHECK(loaded.getEnvironment().skyIntensity == 1.75f);
+		CHECK(loaded.getEnvironment().atmosphereHaze == 2.5f);
+		CHECK(loaded.getEnvironment().sunSize == 0.6f);
 		CHECK(loaded.getEntityCount() == original.getEntityCount());
 		const std::vector<Entity> roots = loaded.getRootEntities();
 		REQUIRE(roots.size() == 3);
@@ -284,6 +294,16 @@ entities: []
 		CHECK(environment.exposureMode == ExposureMode::Automatic);
 		CHECK(environment.exposure == 0.0f);
 		CHECK(environment.toneMapping == ToneMapping::AgX);
+		// Gökyüzünden önceki sahneler tek renkli arka planla açılır (görünüşleri değişmez).
+		CHECK(environment.sky == SkyMode::Color);
+	}
+
+	TEST_CASE("yeni sahnelerin gökyüzü atmosfer") {
+		Scene scene;
+		CHECK(scene.getEnvironment().sky == SkyMode::Atmosphere);
+		Scene loaded;
+		REQUIRE(SceneSerializer::deserialize(loaded, SceneSerializer::serialize(scene)));
+		CHECK(loaded.getEnvironment().sky == SkyMode::Atmosphere);
 	}
 
 	TEST_CASE("bozuk ya da daha yeni dosya reddedilir") {

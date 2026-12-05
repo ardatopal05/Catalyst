@@ -29,9 +29,24 @@ namespace Catalyst {
 		Fixed,		// her zaman aynı (exposure ile)
 	};
 
+	// Sahnenin arka planı ve her yönden gelen ışığı.
+	enum class SkyMode : uint8_t {
+		Color,		// tek renk: arka plan kameranın rengi, ortam ışığı ambientColor
+		Atmosphere,	// gerçekçi gökyüzü: rengi güneşin (sahnedeki ilk Directional ışık) yüksekliğine göre değişir
+		Texture,	// HDR görüntü (360 derece panorama): arka plan ve ortam ışığı ondan
+	};
+
 	// Sahnenin ortamı ve görüntüsü (Işıklandırma paneli).
 	struct Environment {
-		// Ortam ışığı: hiçbir ışığın doğrudan görmediği yüzeyler de bu kadar aydınlanır.
+		// Gökyüzü. Atmosfer ve HDR görüntüde yüzeyler gökyüzünün ışığıyla aydınlanır ve onu yansıtır.
+		SkyMode sky = SkyMode::Atmosphere;
+		Texture skyTexture;			// Texture: panorama (.hdr; genişlik = 2 x yükseklik)
+		float skyRotation = 0.0f;	// Texture: panoramanın dikey eksen etrafında dönüşü (derece)
+		float skyIntensity = 1.0f;	// gökyüzünün ve ondan gelen ışığın parlaklığı (güneşin kendi ışığı değil)
+		float atmosphereHaze = 1.0f;	// Atmosphere: pus (0 çok berrak, 1 açık bir gün, büyük = puslu)
+		float sunSize = 1.0f;		// Atmosphere: güneş diskinin görünen çapı (derece; gerçekte 0.53)
+
+		// Ortam ışığı (Color): hiçbir ışığın doğrudan görmediği yüzeyler de bu kadar aydınlanır.
 		Color ambientColor{ 0.42f, 0.46f, 0.52f };
 		float ambientIntensity = 0.35f;
 

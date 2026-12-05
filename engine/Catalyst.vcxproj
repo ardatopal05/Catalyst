@@ -169,6 +169,8 @@
     <ClInclude Include="src\Renderer\ModelLoader.h" />
     <ClInclude Include="src\Renderer\RenderTarget.h" />
     <ClInclude Include="src\Renderer\RenderView.h" />
+    <ClInclude Include="src\Renderer\Atmosphere.h" />
+    <ClInclude Include="src\Renderer\SkyRenderer.h" />
     <ClInclude Include="src\Renderer\RenderGraph.h" />
     <ClInclude Include="src\Renderer\SceneRenderer.h" />
     <ClInclude Include="src\Renderer\TextureLoader.h" />
@@ -497,6 +499,8 @@
     <ClCompile Include="src\Renderer\ModelLoader.cpp" />
     <ClCompile Include="src\Renderer\RenderTarget.cpp" />
     <ClCompile Include="src\Renderer\RenderView.cpp" />
+    <ClCompile Include="src\Renderer\Atmosphere.cpp" />
+    <ClCompile Include="src\Renderer\SkyRenderer.cpp" />
     <ClCompile Include="src\Renderer\RenderGraph.cpp" />
     <ClCompile Include="src\Renderer\SceneRenderer.cpp" />
     <ClCompile Include="src\Renderer\TextureLoader.cpp" />

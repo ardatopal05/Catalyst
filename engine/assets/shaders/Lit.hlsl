@@ -1,5 +1,5 @@
 // Fiziksel tabanlı aydınlatma (metallic-roughness, glTF materyal modeliyle aynı): bir directional ışık + en fazla 16
-// nokta/spot ışık + ortam ışığı. GGX, Smith görünürlüğü, Schlick Fresnel, çok saçılma düzeltmesi (BRDF tablosu), ince
+// nokta/spot ışık + ortam ışığı (gökyüzünden ya da tek renk). GGX, Smith görünürlüğü, Schlick Fresnel, çok saçılma düzeltmesi (BRDF tablosu), ince
 // kabartmada parlama titremesine karşı pürüzlülük genişletme. Bütün hesaplar linear uzayda, çıktı HDR render target'a.
 //
 // Işık birimi "1 = beyaz": 1 yoğunluktaki ışığın dik vurduğu beyaz mat yüzey 1 parlaklıkta görünür (BRDF'ler π ile
@@ -30,7 +30,7 @@ Texture2D u_MetallicRoughnessMap : register(t3, space1);	// linear: g pürüzlü
 Texture2D u_OcclusionMap : register(t4, space1);			// linear: r ortam kapatma (glTF)
 SamplerState u_Sampler : register(s0, space1);
 
-// Frame'in kaynakları (SceneRenderer'ın frame set'i): BRDF tablosu (BrdfLut.hlsl).
+// Frame'in kaynakları (SceneRenderer'ın frame set'i): BRDF tablosu (BrdfLut.hlsl); gökyüzü ışığı SceneCommon.hlsli'de.
 Texture2D<float2> u_BrdfLut : register(t0, space0);
 SamplerState u_LinearClamp : register(s0, space0);
 
@@ -172,12 +172,27 @@ float4 PSMain(VSOutput input, bool isFrontFace : SV_IsFrontFace) : SV_Target {
 		color += shade(surface, L, light.color.rgb * attenuation);
 	}
 
-	// Ortam ışığı: her yönden aynı renkte gelen ışık. Yansıyan pay (E) yayılan ışıktan düşülür: enerji korunur.
+	// Ortam ışığı. Yansıyan pay (E) yayılan ışıktan düşülür: enerji korunur.
 	const float occlusion = lerp(1.0, occlusionSample, u_OcclusionStrength);
 	const float3 E = lerp(dfg.xxx, dfg.yyy, surface.f0);
 	const float3 ambientDiffuse = surface.diffuseColor * (1.0 - E) * occlusion;
 	const float3 ambientSpecular = E * surface.energyCompensation * specularOcclusion(surface.NdotV, occlusion, surface.alpha);
-	color += u_AmbientColor.rgb * (ambientDiffuse + ambientSpecular);
+	if (u_SkyParams.w > 0.5) {
+		// Gökyüzünden (IBL): yayılan ışık normal yönünden, yansıma pürüzlülüğe göre bulanık küpten. Pürüzlü yüzeylerde
+		// yansımanın en güçlü geldiği yön normale doğru kayar (Lagarde ve de Rousiers 2014).
+		const float3 R = reflect(-surface.V, N);
+		const float lobe = (1.0 - surface.alpha) * (sqrt(1.0 - surface.alpha) + surface.alpha);
+		const float3 dominant = normalize(lerp(N, R, lobe));
+		// Kabartma yüzeyin altına bakan yansımalar yüzeyin kendisince kapatılır.
+		const float3 geometricNormal = normalize(input.normal) * (isFrontFace ? 1.0 : -1.0);
+		const float horizon = saturate(1.0 + 1.3 * dot(R, geometricNormal));
+		const float3 reflection = u_SpecularEnvironment.SampleLevel(u_LinearClamp, dominant, perceptualRoughness * (SpecularMipCount - 1.0)).rgb;
+		color += environmentDiffuse(N) * ambientDiffuse + reflection * (ambientSpecular * horizon * horizon);
+	}
+	else {
+		// Her yönden aynı renkte gelen ışık (Environment::ambientColor).
+		color += u_AmbientColor.rgb * (ambientDiffuse + ambientSpecular);
+	}
 
 	color += emissive;
 	return float4(color, baseColor.a);

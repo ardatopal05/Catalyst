@@ -2,6 +2,7 @@
 #include "Commands/SceneCommands.h"
 #include "EditorContext.h"
 #include "Inspector/FieldDrawer.h"
+#include "Asset/AssetTypes.h"
 #include "Renderer/SceneRenderer.h"
 #include "UI/EditorUI.h"
 
@@ -18,16 +19,51 @@ void LightingPanel::onImGuiRender(EditorContext& context) {
 		return;
 	}
 	Scene& scene = context.getActiveScene();
-	ImGui::SeparatorText("Ortam ışığı");
 	const Environment before = scene.getEnvironment();
 	EditResult result;
-	if (Gui::beginProperties("##environment")) {
+	ImGui::SeparatorText("Gökyüzü");
+	if (Gui::beginProperties("##sky")) {
 		Environment& environment = scene.getEnvironment();
-		Gui::property("Renk", "Hiçbir ışığın doğrudan görmediği yüzeylerin aldığı ışık");
-		result.track(ImGui::ColorEdit3("##ambientColor", &environment.ambientColor.r, ImGuiColorEditFlags_Float));
-		Gui::property("Yoğunluk");
-		result.track(ImGui::DragFloat("##ambientIntensity", &environment.ambientIntensity, 0.01f, 0.0f, 8.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp));
+		Gui::property("Gökyüzü", "Renk: düz arka plan (kameranın rengi) ve tek renk ortam ışığı.\n"
+			"Atmosfer: gerçekçi gökyüzü. Rengi güneşin (sahnedeki ilk Directional ışık) yüksekliğine göre kendiliğinden\n"
+			"değişir: öğlen mavi, gün batımında turuncu.\n"
+			"HDR görüntü: 360 derece panorama (.hdr).\n"
+			"Atmosfer ve HDR görüntüde nesneler gökyüzünün ışığıyla aydınlanır ve onu yansıtır.");
+		int sky = static_cast<int>(environment.sky);
+		result.track(ImGui::Combo("##sky", &sky, "Renk\0Atmosfer\0HDR görüntü\0"));
+		environment.sky = static_cast<SkyMode>(sky);
+		if (environment.sky == SkyMode::Atmosphere) {
+			Gui::property("Pus", "Havadaki toz ve nem: 0 çok berrak, 1 açık bir gün, büyük değerler puslu.\n"
+				"Pus güneşin etrafındaki parlamayı ve ufuktaki beyazlığı artırır.");
+			result.track(ImGui::DragFloat("##haze", &environment.atmosphereHaze, 0.02f, 0.0f, 10.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp));
+			Gui::property("Güneşin boyutu", "Gökyüzündeki güneş diskinin çapı (derece). Gerçekte 0.53.");
+			result.track(ImGui::DragFloat("##sunSize", &environment.sunSize, 0.01f, 0.1f, 10.0f, "%.2f°", ImGuiSliderFlags_AlwaysClamp));
+		}
+		else if (environment.sky == SkyMode::Texture) {
+			Gui::property("Görüntü", "360 derece panorama: genişliği yüksekliğinin iki katı, tercihen .hdr");
+			UUID texture = environment.skyTexture.getID();
+			result |= drawAssetField("##skyTexture", texture, AssetType::Texture, FieldContext{ &scene, context.assets });
+			environment.skyTexture = Texture(texture);
+			Gui::property("Dönüş", "Panoramanın dikey eksen etrafında dönüşü (derece)");
+			result.track(ImGui::DragFloat("##skyRotation", &environment.skyRotation, 0.5f, -180.0f, 180.0f, "%.1f°", ImGuiSliderFlags_AlwaysClamp));
+		}
+		if (environment.sky != SkyMode::Color) {
+			Gui::property("Parlaklık", "Gökyüzünün ve ondan gelen ışığın parlaklığı (güneşin kendi ışığı değişmez)");
+			result.track(ImGui::DragFloat("##skyIntensity", &environment.skyIntensity, 0.01f, 0.0f, 16.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp));
+		}
 		Gui::endProperties();
+	}
+
+	if (scene.getEnvironment().sky == SkyMode::Color) {
+		ImGui::SeparatorText("Ortam ışığı");
+		if (Gui::beginProperties("##environment")) {
+			Environment& environment = scene.getEnvironment();
+			Gui::property("Renk", "Hiçbir ışığın doğrudan görmediği yüzeylerin aldığı ışık");
+			result.track(ImGui::ColorEdit3("##ambientColor", &environment.ambientColor.r, ImGuiColorEditFlags_Float));
+			Gui::property("Yoğunluk");
+			result.track(ImGui::DragFloat("##ambientIntensity", &environment.ambientIntensity, 0.01f, 0.0f, 8.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp));
+			Gui::endProperties();
+		}
 	}
 
 	ImGui::SeparatorText("Pozlama ve ton eşleme");

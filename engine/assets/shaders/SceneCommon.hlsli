@@ -1,6 +1,7 @@
 // Sahne shader'larının ortak sözleşmesi: frame verisi (set 0), standart vertex düzeni, nesne verisi (push constant)
 // ve skin'li mesh'lerin eklemleri (set 2). Materyal shader'ları bunu içerir: #include "SceneCommon.hlsli"
 // C++ karşılıkları: Renderer/SceneRenderer.h (FrameUniforms, LocalLightData, ObjectData, MaxLocalLights, MaxJoints).
+// Frame set'i (space0): b0 Frame, t0 BRDF tablosu (Lit.hlsl), t1 yansıma küpü, t2 küresel harmonikler, s0 linear sampler.
 //
 // Derinlik ters çevrilmiştir (reverse-Z): u_ViewProjection yakın düzlemi 1'e, uzak düzlemi 0'a götürür.
 #ifndef SCENE_COMMON_HLSLI
@@ -22,7 +23,32 @@ cbuffer Frame : register(b0, space0) {
 	float4 u_AmbientColor;		// rgb: linear
 	uint4 u_LightCount;			// x: yerel (nokta/spot) ışık sayısı
 	LocalLight u_Lights[MaxLocalLights];
+	float4x4 u_InverseViewProjection;	// ekran -> dünya (gökyüzünün yönleri)
+	float4 u_SunDirection;		// xyz: güneşe doğru (normalize), w: cos(güneş diskinin yarıçapı)
+	float4 u_SunDiskRadiance;	// rgb: güneş diskinin parlaklığı (atmosferden geçmiş; güneş yoksa 0)
+	float4 u_SkyParams;			// x: gökyüzü (0 renk, 1 atmosfer, 2 HDR görüntü), y: görüntünün dönüşü (radyan), z: parlaklık, w: 1 = ışık gökyüzünden (IBL)
+	float4 u_SkyExtra;			// x: kameranın yüksekliği (km), y: HDR görüntünün genişliği (texel)
 };
+
+// Gökyüzünden gelen ışık (u_SkyParams.w = 1): pürüzlülüğe göre bulanıklaştırılmış yansıma küpü ve yayılan ışığın küresel
+// harmonikleri (EnvironmentLighting.hlsl). Frame set'inde; renk modunda siyah küp.
+static const float SpecularMipCount = 6.0;	// SkyRenderer::SpecularMips
+TextureCube<float4> u_SpecularEnvironment : register(t1, space0);
+StructuredBuffer<float4> u_DiffuseSH : register(t2, space0);
+
+// Normal yönünden gelen yayılan ışık ("1 = beyaz" ölçeğinde; kosinüsle evrişilmiş ve π'ye bölünmüş).
+float3 environmentDiffuse(float3 n) {
+	float3 result = u_DiffuseSH[0].rgb * 0.282095;
+	result += u_DiffuseSH[1].rgb * (0.488603 * n.y);
+	result += u_DiffuseSH[2].rgb * (0.488603 * n.z);
+	result += u_DiffuseSH[3].rgb * (0.488603 * n.x);
+	result += u_DiffuseSH[4].rgb * (1.092548 * n.x * n.y);
+	result += u_DiffuseSH[5].rgb * (1.092548 * n.y * n.z);
+	result += u_DiffuseSH[6].rgb * (0.315392 * (3.0 * n.z * n.z - 1.0));
+	result += u_DiffuseSH[7].rgb * (1.092548 * n.x * n.z);
+	result += u_DiffuseSH[8].rgb * (0.546274 * (n.x * n.x - n.y * n.y));
+	return max(result, 0.0);
+}
 
 // Mesh'lerin vertex düzeni (GpuMesh::getVertexLayout). Girdilerin hepsi okunmalı: okunmayanı derleyici atar ve düzen
 // pipeline'ınkiyle eşleşmez.
