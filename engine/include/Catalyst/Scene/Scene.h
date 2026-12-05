@@ -45,6 +45,19 @@ namespace Catalyst {
 		float skyIntensity = 1.0f;	// gökyüzünün ve ondan gelen ışığın parlaklığı (güneşin kendi ışığı değil)
 		float atmosphereHaze = 1.0f;	// Atmosphere: pus (0 çok berrak, 1 açık bir gün, büyük = puslu)
 		float sunSize = 1.0f;		// Atmosphere: güneş diskinin görünen çapı (derece; gerçekte 0.53)
+		// Atmosphere: uzaktaki nesnelerin havanın rengine karışması (hava perspektifi). 1 gerçekteki kadar (ancak kilometrelerce
+		// uzakta belirgin), büyük değerler daha yakından başlatır; 0 kapalı.
+		float aerialPerspective = 1.0f;
+
+		// Sis: uzaklaştıkça nesneler sise karışır. Yoğunluk sis yüksekliğinin altında sabit, üstünde yükseldikçe azalır.
+		// Sis güneşin, lambaların ve gökyüzünün ışığını saçar; ışık huzmeleri açıkken gölgeler sisin içinde huzmeler oluşturur.
+		bool fog = false;
+		float fogDensity = 0.01f;		// sis yüksekliğinin altında: 0.01'de 100 metre ötesi üçte bir görünür (büyük = daha yoğun)
+		float fogHeight = 0.0f;			// sis bu yüksekliğe kadar yoğun (metre)
+		float fogFalloff = 20.0f;		// sis yüksekliğinin üstünde her bu kadar metrede yoğunluk üçte birine iner
+		Color fogColor{ 1.0f, 1.0f, 1.0f };	// sisin ışığı saçtığı renk (beyaz: ışığın kendi rengi)
+		float fogSunGlow = 0.6f;		// güneşe ve lambalara doğru bakınca sisin parlaması: 0 her yöne eşit, 0.95 çok güçlü
+		bool fogLightShafts = true;		// ışık huzmeleri: gölgeler sisin içinde görünür, nokta ve spot ışıklar sisi aydınlatır
 
 		// Ortam ışığı (Color): hiçbir ışığın doğrudan görmediği yüzeyler de bu kadar aydınlanır.
 		Color ambientColor{ 0.42f, 0.46f, 0.52f };

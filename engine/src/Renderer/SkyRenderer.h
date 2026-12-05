@@ -47,6 +47,8 @@ namespace Catalyst {
 			RGTexture specularTexture;			// graph'taki karşılıkları: aydınlatan pass'ler okur
 			RGBuffer diffuseBuffer;
 			RGTexture skyView;					// atmosfer: arka planın LUT'u
+			RGTexture transmittance;			// atmosfer: geçirgenlik ve çoklu saçılma LUT'ları (hava perspektifi)
+			RGTexture multiScattering;
 			RGTexture equirect;					// panorama
 			uint32_t equirectWidth = 0;
 		};

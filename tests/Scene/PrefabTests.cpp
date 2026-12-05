@@ -137,7 +137,7 @@ TEST_SUITE("Prefab") {
 		const std::string text = SceneSerializer::serialize(scene);
 		CHECK(text.find("prefab:") != std::string::npos);
 		CHECK(text.find("Namlu") == std::string::npos);		// çocuklar prefab'dan gelir
-		CHECK(text.find("Light") == std::string::npos);
+		CHECK(text.find("Light:") == std::string::npos);	// bileşen (Environment'ın "fogLightShafts" alanı değil)
 
 		Scene loaded;
 		REQUIRE(SceneSerializer::deserialize(loaded, text));

@@ -1,5 +1,6 @@
 #pragma once
 #include "Core/Base.h"
+#include "Renderer/FogRenderer.h"
 #include "Renderer/GpuMaterial.h"
 #include "Renderer/RenderGraph.h"
 #include "Renderer/ShadowRenderer.h"
@@ -59,8 +60,8 @@ namespace Catalyst {
 	//   submit  : RHI komutları (PBR, bir directional + MaxLocalLights nokta/spot ışık + gökyüzünden gelen ışık)
 	//
 	// Her görünüm bir render graph'tır (Renderer/RenderGraph.h): (gökyüzü: SkyRenderer'ın LUT ve ışık pass'leri) -> (gölgeler:
-	// ShadowRenderer'ın "ShadowCascade0..3" ve "ShadowAtlas" pass'leri) -> "Opaque"
-	// -> "Sky" (arka plan) -> "Transparent" -> ("LuminanceHistogram" ->
+	// ShadowRenderer'ın "ShadowCascade0..3" ve "ShadowAtlas" pass'leri) -> (sis: FogRenderer'ın "FogScattering", "FogIntegrate" ve
+	// "AerialPerspective" pass'leri) -> "Opaque" -> "Sky" (arka plan) -> "Fog" (opaklara ve gökyüzüne sis) -> "Transparent" -> ("LuminanceHistogram" ->
 	// "AutoExposure": otomatik pozlama) -> "Overlays" (debug çizgileri, dünyadaki arayüz) -> "Composite" (pozlama, ton
 	// eşleme, sRGB ve dithering -> görünümün çıktısı). Ara texture'lar (SceneColor, SceneDepth) graph'ın havuzundan gelir;
 	// görünümler ve frame'ler arasında paylaşılır. Otomatik pozlamanın durumu görünümün adına bağlı kalıcı bir buffer'dadır
@@ -146,6 +147,7 @@ namespace Catalyst {
 			glm::vec4 skyExtra;			// x: kameranın yüksekliği (km), y: panoramanın genişliği
 			glm::vec4 cameraForward;	// xyz
 			ShadowRenderer::ShadowUniforms shadows;
+			FogRenderer::FogUniforms fog;
 		};
 		struct ObjectData {
 			glm::mat4 model;
@@ -195,14 +197,14 @@ namespace Catalyst {
 		enum class DrawMode : uint8_t { Lit, EntityId, Normals };
 		void submitDrawItems(RHI::CommandList& commandList, size_t begin, size_t end, DrawMode mode);
 		// Debug görünümü: texture'ın biçimine göre DebugView.hlsl'in bir giriş noktası.
-		enum class DebugViewMode : uint8_t { Color, UNorm, Depth };
+		enum class DebugViewMode : uint8_t { Color, UNorm, Depth, Volume };
 		RHI::PipelineHandle getDebugViewPipeline(DebugViewMode mode, RHI::Format format);
 		// Graph pass'lerinin resource set'leri (önbellekli: texture/buffer'lar havuzdan geldiğinden çoğu frame aynı).
 		// Frame: texture = yansıma küpü, first = frame buffer'ı, second = küresel harmonikler, cascades/atlas = gölge
-		// haritaları (geçersizse boş haritalar).
-		enum class SetKind : uint8_t { Composite, DebugColor, DebugUNorm, DebugDepth, Histogram, Adapt, Frame };
+		// haritaları (geçersizse boş haritalar), fog/aerial = sis hacmi ve hava perspektifi (geçersizse boş hacim).
+		enum class SetKind : uint8_t { Composite, DebugColor, DebugUNorm, DebugDepth, DebugVolume, Histogram, Adapt, Frame };
 		RHI::ResourceSetHandle getResourceSet(SetKind kind, RHI::TextureHandle texture, RHI::BufferHandle first = {}, RHI::BufferHandle second = {},
-			RHI::TextureHandle cascades = {}, RHI::TextureHandle atlas = {});
+			RHI::TextureHandle cascades = {}, RHI::TextureHandle atlas = {}, RHI::TextureHandle fog = {}, RHI::TextureHandle aerial = {});
 		// Görünüm başına pozlama durumu (görünümün adıyla). GPU buffer'ları ilk otomatik pozlamada oluşturulur.
 		struct ExposureState {
 			std::string name;
@@ -224,6 +226,7 @@ namespace Catalyst {
 		std::unique_ptr<UIRenderer> m_ui;
 		std::unique_ptr<SkyRenderer> m_sky;
 		std::unique_ptr<ShadowRenderer> m_shadows;
+		std::unique_ptr<FogRenderer> m_fog;
 		// Gölgesiz görünümlerin frame set'i için boş (1x1, derinlik 1) haritalar ve gölgelerin karşılaştırma sampler'ı.
 		RHI::TextureHandle m_defaultCascades, m_defaultAtlas;
 		RHI::SamplerHandle m_shadowSampler;
@@ -235,7 +238,7 @@ namespace Catalyst {
 		SceneRenderStats m_stats;
 
 		RHI::ShaderHandle m_debugShader, m_compositeShader, m_normalsShader, m_normalsSkinnedShader;
-		RHI::ShaderHandle m_debugViewShaders[3];	// DebugViewMode
+		RHI::ShaderHandle m_debugViewShaders[4];	// DebugViewMode
 		std::unordered_map<uint64_t, RHI::PipelineHandle> m_materialPipelines;
 		RHI::PipelineHandle m_debugPipeline;
 		RHI::ShaderHandle m_entityIdShader, m_entityIdSkinnedShader;
@@ -270,7 +273,7 @@ namespace Catalyst {
 		uint32_t m_debugVertexCount = 0;
 
 		struct SetKey {
-			uint64_t texture = 0, first = 0, second = 0, cascades = 0, atlas = 0;
+			uint64_t texture = 0, first = 0, second = 0, cascades = 0, atlas = 0, fog = 0, aerial = 0;
 			SetKind kind = SetKind::Composite;
 			bool operator==(const SetKey&) const = default;
 		};

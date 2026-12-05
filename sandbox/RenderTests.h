@@ -32,7 +32,7 @@ private:
 	struct TestCase;
 	enum class Phase { Render, Read, Switching, Done };
 
-	static constexpr size_t SceneCount = 21;
+	static constexpr size_t SceneCount = 25;
 	static constexpr uint32_t PbrColumns = 6;
 	static const std::array<TestCase, SceneCount>& testCases();
 	void buildScenes();
@@ -62,7 +62,7 @@ private:
 	std::vector<Catalyst::RHI::BufferHandle> m_readbacks;
 	// Kodda oluşturulan asset'ler (asset yöneticisinde, kaydedilmez) ve projedeki Lantern modeli.
 	Catalyst::Mesh m_plane, m_bigPlane, m_quad, m_cube, m_sphere, m_capsule;
-	Catalyst::Material m_ground, m_fineGround, m_red, m_blue, m_green, m_missing, m_fence;
+	Catalyst::Material m_ground, m_fineGround, m_red, m_blue, m_green, m_missing, m_fence, m_glass;
 	Catalyst::Material m_pbrGrid[4][PbrColumns];
 	Catalyst::UUID m_lantern = Catalyst::UUID::invalid();
 	Catalyst::UUID m_worm = Catalyst::UUID::invalid();

@@ -304,6 +304,8 @@ SkyRenderer::ViewSky SkyRenderer::addPasses(RenderGraph& graph, const Environmen
 		push.atmosphere = AtmosphereParams::earth(haze);
 		transmittance = graph.importTexture("Transmittance", m_transmittance, *m_device.getTextureDesc(m_transmittance));
 		multiScattering = graph.importTexture("MultiScattering", m_multiScattering, *m_device.getTextureDesc(m_multiScattering));
+		sky.transmittance = transmittance;
+		sky.multiScattering = multiScattering;
 		if (m_lutHaze != haze) {
 			m_lutHaze = haze;
 			graph.addPass("Transmittance", RGPassType::Compute).storageWrite(transmittance).sideEffect()

@@ -43,10 +43,11 @@ namespace Catalyst {
 	// yazılmaz, shader reflection'dan çıkar (roadmap 6.4): shader'a bir parametre eklenince materyalde kendiliğinden belirir.
 	//
 	// Kurallar: parametre adları "u_" önekiyle yazılır; adında "Color" geçen float3/float4 renk sayılır (sRGB düzenlenir,
-	// shader'a linear gider). "u_Flags" motora ayrılmıştır: bit 0 normal map bağlı, bit 1 alfa maskesi.
+	// shader'a linear gider). "u_Flags" motora ayrılmıştır: bit 0 normal map bağlı, bit 1 alfa maskesi, bit 2 saydam (harmanlanır).
 	struct CATALYST_API MaterialLayout {
 		static constexpr uint32_t FlagNormalMap = 1;
 		static constexpr uint32_t FlagAlphaMask = 2;
+		static constexpr uint32_t FlagTransparent = 4;	// AlphaMode::Blend: shader sisi kendisi uygular (Fog.hlsli: applyFog)
 
 		uint32_t uniformBufferSize = 0;		// 0: materyal cbuffer'ı yok
 		uint32_t uniformBinding = 0;

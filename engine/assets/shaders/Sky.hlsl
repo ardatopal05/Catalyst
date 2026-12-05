@@ -8,7 +8,7 @@
 
 Texture2D<float4> u_SkyView : register(t0, space1);		// PSAtmosphere
 Texture2D<float4> u_Equirect : register(t1, space1);	// PSTexture
-SamplerState u_LinearClamp : register(s0, space1);
+SamplerState u_SkyLinearClamp : register(s0, space1);
 SamplerState u_EquirectSampler : register(s1, space1);	// yatayda tekrar, dikeyde kırpma
 
 struct SkyOutput {
@@ -42,7 +42,7 @@ float2 equirectUv(float3 direction, float rotation) {
 float3 atmosphereSky(float3 direction) {
 	const float bottom = AtmosphereBottomRadius;
 	const float r = bottom + max(u_SkyExtra.x, 0.001);
-	float3 color = u_SkyView.SampleLevel(u_LinearClamp, skyViewLutUv(direction, u_SunDirection.xyz, r, bottom), 0.0).rgb;
+	float3 color = u_SkyView.SampleLevel(u_SkyLinearClamp, skyViewLutUv(direction, u_SunDirection.xyz, r, bottom), 0.0).rgb;
 
 	// Güneş diski: kenara doğru kararan (limb darkening), yerin arkasında görünmez.
 	const float cosAngle = dot(direction, u_SunDirection.xyz);

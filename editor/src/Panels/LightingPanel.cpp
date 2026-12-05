@@ -38,6 +38,10 @@ void LightingPanel::onImGuiRender(EditorContext& context) {
 			result.track(ImGui::DragFloat("##haze", &environment.atmosphereHaze, 0.02f, 0.0f, 10.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp));
 			Gui::property("Güneşin boyutu", "Gökyüzündeki güneş diskinin çapı (derece). Gerçekte 0.53.");
 			result.track(ImGui::DragFloat("##sunSize", &environment.sunSize, 0.01f, 0.1f, 10.0f, "%.2f°", ImGuiSliderFlags_AlwaysClamp));
+			Gui::property("Hava perspektifi", "Uzaktaki nesneler havanın rengine karışır (dağlar uzakta mavimsi, gün batımında turuncu).\n"
+				"1: gerçekteki kadar (ancak kilometrelerce uzakta belirgin). Büyük değerler etkiyi yakına getirir; 0 kapalı.");
+			result.track(ImGui::DragFloat("##aerialPerspective", &environment.aerialPerspective, 0.1f, 0.0f, 1000.0f, "%.1f",
+				ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_Logarithmic));
 		}
 		else if (environment.sky == SkyMode::Texture) {
 			Gui::property("Görüntü", "360 derece panorama: genişliği yüksekliğinin iki katı, tercihen .hdr");
@@ -50,6 +54,33 @@ void LightingPanel::onImGuiRender(EditorContext& context) {
 		if (environment.sky != SkyMode::Color) {
 			Gui::property("Parlaklık", "Gökyüzünün ve ondan gelen ışığın parlaklığı (güneşin kendi ışığı değişmez)");
 			result.track(ImGui::DragFloat("##skyIntensity", &environment.skyIntensity, 0.01f, 0.0f, 16.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp));
+		}
+		Gui::endProperties();
+	}
+
+	ImGui::SeparatorText("Sis");
+	if (Gui::beginProperties("##fog")) {
+		Environment& environment = scene.getEnvironment();
+		Gui::property("Sis", "Uzaklaştıkça nesneler sise karışır. Sis güneşin, lambaların ve gökyüzünün ışığını saçar.");
+		result.track(ImGui::Checkbox("##fog", &environment.fog));
+		if (environment.fog) {
+			Gui::property("Yoğunluk", "Sis yüksekliğinin altında sisin ne kadar kalın olduğu.\n"
+				"0.01: 100 metre ötesi üçte bir görünür. 0.05: 20 metre ötesi.");
+			result.track(ImGui::DragFloat("##fogDensity", &environment.fogDensity, 0.0005f, 0.0f, 10.0f, "%.4f",
+				ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_Logarithmic));
+			Gui::property("Yükseklik", "Sis bu yüksekliğe kadar yoğun (metre). Üstünde yükseldikçe incelir: vadilerde yoğun, tepelerde ince sis.");
+			result.track(ImGui::DragFloat("##fogHeight", &environment.fogHeight, 0.1f, -10000.0f, 10000.0f, "%.1f m"));
+			Gui::property("İncelme", "Sis yüksekliğinin üstünde her bu kadar metrede sis üçte birine iner.\n"
+				"Küçük değer: sisin üstü keskin bir katman. Büyük değer: her yerde aynı sis.");
+			result.track(ImGui::DragFloat("##fogFalloff", &environment.fogFalloff, 0.1f, 0.01f, 100000.0f, "%.1f m",
+				ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_Logarithmic));
+			Gui::property("Renk", "Sisin ışığı saçtığı renk. Beyaz: ışığın kendi rengi (gün batımında turuncu, gece mavi).");
+			result.track(ImGui::ColorEdit3("##fogColor", &environment.fogColor.r, ImGuiColorEditFlags_Float));
+			Gui::property("Güneş parlaması", "Güneşe ve lambalara doğru bakınca sisin parlaması.\n0: her yöne eşit, 0.95: çok güçlü.");
+			result.track(ImGui::DragFloat("##fogSunGlow", &environment.fogSunGlow, 0.01f, 0.0f, 0.95f, "%.2f", ImGuiSliderFlags_AlwaysClamp));
+			Gui::property("Işık huzmeleri", "Gölgeler sisin içinde görünür (yaprak aralarından süzülen ışık), nokta ve spot ışıklar\n"
+				"çevrelerindeki sisi aydınlatır. Kapalıyken sis daha ucuzdur ama her yerde aynı aydınlıktadır.");
+			result.track(ImGui::Checkbox("##fogLightShafts", &environment.fogLightShafts));
 		}
 		Gui::endProperties();
 	}

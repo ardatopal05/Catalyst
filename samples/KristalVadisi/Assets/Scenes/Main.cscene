@@ -4,6 +4,9 @@ name: "Main"
 environment:
   _version: 2
   sky: Atmosphere
+  fog: true
+  fogDensity: 0.01
+  fogFalloff: 5
 entities:
   - id: "5E0C0A10A0000001"
     name: "Ana Kamera"

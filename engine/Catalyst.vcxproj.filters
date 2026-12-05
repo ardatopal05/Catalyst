@@ -510,6 +510,9 @@
     <ClInclude Include="src\Core\FileSystem\PathText.h">
       <Filter>src\Core\FileSystem</Filter>
     </ClInclude>
+    <ClInclude Include="src\Renderer\FogRenderer.h">
+      <Filter>src\Renderer</Filter>
+    </ClInclude>
     <ClCompile Include="src\Asset\AssetHandles.cpp">
       <Filter>src\Asset</Filter>
     </ClCompile>
@@ -935,6 +938,9 @@
     </ClCompile>
     <ClCompile Include="src\Scene\Prefab.cpp">
       <Filter>src\Scene</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Renderer\FogRenderer.cpp">
+      <Filter>src\Renderer</Filter>
     </ClCompile>
     <None Include="..\build\Catalyst.Common.props">
       <Filter>build</Filter>

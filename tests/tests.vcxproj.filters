@@ -223,5 +223,8 @@
     <ClCompile Include="Scene\PrefabTests.cpp">
       <Filter>Scene</Filter>
     </ClCompile>
+    <ClCompile Include="Renderer\FogTests.cpp">
+      <Filter>Renderer</Filter>
+    </ClCompile>
   </ItemGroup>
 </Project>

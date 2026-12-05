@@ -13,6 +13,7 @@
 #include <cmath>
 #include <format>
 #include <string>
+#include <string_view>
 
 using namespace Catalyst;
 using namespace Catalyst::UI;
@@ -517,7 +518,11 @@ void RenderGraphPanel::draw(const SceneRenderer& renderer, const RHI::Device& de
 			if (ImGui::Selectable("Son görüntü", shown.empty()))
 				shown.clear();
 			for (const RenderGraphReport::Texture& texture : report.textures) {
-				if (texture.imported || texture.format == RHI::Format::R32_UInt || texture.format == RHI::Format::R32_SInt)
+				// Gösterilebilenler: 2D texture'lar ve 3D hacimler (içe aktarılanlar da: atmosferin LUT'ları, sisin ızgarası).
+				const bool shape = texture.dimension == RHI::TextureDimension::Texture2D
+					|| (texture.dimension == RHI::TextureDimension::Texture3D && !RHI::isDepthFormat(texture.format));
+				if (!shape || texture.swapchain || std::string_view(texture.name) == "Output" || texture.format == RHI::Format::R32_UInt
+					|| texture.format == RHI::Format::R32_SInt)
 					continue;
 				if (ImGui::Selectable(texture.name, shown == texture.name))
 					shown = texture.name;
@@ -525,7 +530,8 @@ void RenderGraphPanel::draw(const SceneRenderer& renderer, const RHI::Device& de
 			ImGui::EndCombo();
 		}
 		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("Görünümde son görüntü yerine bir ara texture gösterilir (derinlik: yakın beyaz, uzak siyah).");
+			ImGui::SetTooltip("Görünümde son görüntü yerine bir ara texture gösterilir (derinlik: yakın beyaz, uzak siyah;\n"
+				"3D hacimler: dilimleri yan yana, soldan sağa ve yukarıdan aşağıya yakından uzağa).");
 	}
 
 	uint32_t culled = 0;
@@ -629,7 +635,10 @@ void RenderGraphPanel::draw(const SceneRenderer& renderer, const RHI::Device& de
 			else
 				ImGui::TextDisabled("%s", texture.name);
 			ImGui::TableNextColumn();
-			ImGui::Text("%ux%u", texture.width, texture.height);
+			if (texture.dimension == RHI::TextureDimension::Texture3D)
+				ImGui::Text("%ux%ux%u", texture.width, texture.height, texture.depth);
+			else
+				ImGui::Text("%ux%u", texture.width, texture.height);
 			ImGui::TableNextColumn();
 			ImGui::TextUnformatted(texture.swapchain ? "Swapchain" : RHI::getFormatName(texture.format));
 			ImGui::TableNextColumn();

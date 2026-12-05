@@ -1,5 +1,5 @@
 // Fiziksel tabanlı aydınlatma (metallic-roughness, glTF materyal modeliyle aynı): bir directional ışık + en fazla 16
-// nokta/spot ışık + ortam ışığı (gökyüzünden ya da tek renk), gölgeleriyle (Shadows.hlsli). GGX, Smith görünürlüğü, Schlick Fresnel, çok saçılma düzeltmesi (BRDF tablosu), ince
+// nokta/spot ışık + ortam ışığı (gökyüzünden ya da tek renk), gölgeleriyle (Shadows.hlsli); saydamlarda sis (Fog.hlsli). GGX, Smith görünürlüğü, Schlick Fresnel, çok saçılma düzeltmesi (BRDF tablosu), ince
 // kabartmada parlama titremesine karşı pürüzlülük genişletme. Bütün hesaplar linear uzayda, çıktı HDR render target'a.
 //
 // Işık birimi "1 = beyaz": 1 yoğunluktaki ışığın dik vurduğu beyaz mat yüzey 1 parlaklıkta görünür (BRDF'ler π ile
@@ -11,6 +11,7 @@
 #include "SceneCommon.hlsli"
 #include "Brdf.hlsli"
 #include "Shadows.hlsli"
+#include "Fog.hlsli"
 
 cbuffer Material : register(b0, space1) {
 	float4 u_BaseColor;			// linear; metallerde yansımanın rengi
@@ -31,14 +32,15 @@ Texture2D u_MetallicRoughnessMap : register(t3, space1);	// linear: g pürüzlü
 Texture2D u_OcclusionMap : register(t4, space1);			// linear: r ortam kapatma (glTF)
 SamplerState u_Sampler : register(s0, space1);
 
-// Frame'in kaynakları (SceneRenderer'ın frame set'i): BRDF tablosu (BrdfLut.hlsl); gökyüzü ışığı SceneCommon.hlsli'de.
+// Frame'in kaynakları (SceneRenderer'ın frame set'i): BRDF tablosu (BrdfLut.hlsl); gökyüzü ışığı ve linear sampler
+// SceneCommon.hlsli'de.
 Texture2D<float2> u_BrdfLut : register(t0, space0);
-SamplerState u_LinearClamp : register(s0, space0);
 
 [[vk::push_constant]] ConstantBuffer<ObjectData> u_Object;
 
 static const uint FlagNormalMap = 1;
 static const uint FlagAlphaMask = 2;
+static const uint FlagTransparent = 4;	// harmanlanan: sis burada (opaklara "Fog" pass'i uygular)
 
 struct VSOutput {
 	float4 position : SV_Position;
@@ -204,5 +206,7 @@ float4 PSMain(VSOutput input, bool isFrontFace : SV_IsFrontFace) : SV_Target {
 
 	color += emissive;
 	color *= shadowCascadeTint(input.worldPosition);	// debug görünümü (kapalıyken 1)
+	if ((u_Flags & FlagTransparent) != 0)
+		color = applyFog(color, input.position.xy, input.worldPosition);
 	return float4(color, baseColor.a);
 }

@@ -93,6 +93,7 @@ SceneRenderer::SceneRenderer(RHI::Device& device, AssetManager& assets) : m_devi
 	m_ui = std::make_unique<UIRenderer>(device, assets);
 	m_sky = std::make_unique<SkyRenderer>(device, assets, ColorFormat, DepthFormat);
 	m_shadows = std::make_unique<ShadowRenderer>(device, assets);
+	m_fog = std::make_unique<FogRenderer>(device, ColorFormat);
 	m_shadowSampler = device.createSampler({
 		.mipFilter = RHI::Filter::Nearest,
 		.addressU = RHI::AddressMode::ClampToEdge, .addressV = RHI::AddressMode::ClampToEdge, .addressW = RHI::AddressMode::ClampToEdge,
@@ -260,8 +261,8 @@ void SceneRenderer::createPipelines() {
 	m_brdfLutShader = m_device.createShader({ .path = "engine://shaders/BrdfLut.hlsl", .debugName = "BrdfLut", .computeEntry = "CSMain" });
 	m_brdfLutPipeline = m_device.createComputePipeline({ .shader = m_brdfLutShader, .debugName = "BrdfLut" });
 
-	constexpr const char* debugViewEntries[] = { "PSColor", "PSUNorm", "PSDepth" };
-	for (uint32_t mode = 0; mode < 3; ++mode) {
+	constexpr const char* debugViewEntries[] = { "PSColor", "PSUNorm", "PSDepth", "PSVolume" };
+	for (uint32_t mode = 0; mode < 4; ++mode) {
 		m_debugViewShaders[mode] = m_device.createShader({ .path = "engine://shaders/DebugView.hlsl", .fragmentEntry = debugViewEntries[mode],
 			.debugName = std::format("DebugView.{}", debugViewEntries[mode] + 2) });
 	}
@@ -456,13 +457,13 @@ RHI::PipelineHandle SceneRenderer::getDebugViewPipeline(DebugViewMode mode, RHI:
 
 size_t SceneRenderer::SetKeyHash::operator()(const SetKey& key) const {
 	uint64_t hash = static_cast<uint64_t>(key.kind) * 0x9E3779B97F4A7C15ull;
-	for (const uint64_t value : { key.texture, key.first, key.second, key.cascades, key.atlas })
+	for (const uint64_t value : { key.texture, key.first, key.second, key.cascades, key.atlas, key.fog, key.aerial })
 		hash = (hash ^ value) * 0xBF58476D1CE4E5B9ull + (hash >> 29);
 	return static_cast<size_t>(hash);
 }
 
 RHI::ResourceSetHandle SceneRenderer::getResourceSet(SetKind kind, RHI::TextureHandle texture, RHI::BufferHandle first, RHI::BufferHandle second,
-	RHI::TextureHandle cascades, RHI::TextureHandle atlas) {
+	RHI::TextureHandle cascades, RHI::TextureHandle atlas, RHI::TextureHandle fog, RHI::TextureHandle aerial) {
 	const uint64_t frame = m_device.getFrameNumber();
 	// Kullanılmayanlar (ör. boyutlanınca bırakılan eski texture'ların set'leri) temizlenir.
 	std::erase_if(m_resourceSets, [&](const auto& entry) {
@@ -477,8 +478,12 @@ RHI::ResourceSetHandle SceneRenderer::getResourceSet(SetKind kind, RHI::TextureH
 			cascades = m_defaultCascades;
 		if (!atlas.isValid())
 			atlas = m_defaultAtlas;
+		if (!fog.isValid())
+			fog = m_fog->getDefaultVolume();
+		if (!aerial.isValid())
+			aerial = m_fog->getDefaultVolume();
 	}
-	const SetKey key{ handleKey(texture), handleKey(first), handleKey(second), handleKey(cascades), handleKey(atlas), kind };
+	const SetKey key{ handleKey(texture), handleKey(first), handleKey(second), handleKey(cascades), handleKey(atlas), handleKey(fog), handleKey(aerial), kind };
 	auto it = m_resourceSets.find(key);
 	if (it == m_resourceSets.end()) {
 		RHI::ResourceSetDesc desc;
@@ -493,7 +498,8 @@ RHI::ResourceSetHandle SceneRenderer::getResourceSet(SetKind kind, RHI::TextureH
 		case SetKind::DebugColor:
 		case SetKind::DebugUNorm:
 		case SetKind::DebugDepth:
-			// DebugView: biçim başına ayrı register (t0 renk, t1 UNorm, t2 derinlik), piksel piksel okunur.
+		case SetKind::DebugVolume:
+			// DebugView: biçim başına ayrı register (t0 renk, t1 UNorm, t2 derinlik, t3 3D), piksel piksel okunur.
 			desc.textures = { { .binding = static_cast<uint32_t>(kind) - static_cast<uint32_t>(SetKind::DebugColor), .texture = texture } };
 			desc.debugName = "DebugView";
 			break;
@@ -509,10 +515,10 @@ RHI::ResourceSetHandle SceneRenderer::getResourceSet(SetKind kind, RHI::TextureH
 			break;
 		case SetKind::Frame:
 			// SceneCommon.hlsli: b0 frame verisi, t0 BRDF tablosu, t1 yansıma küpü, t2 küresel harmonikler, t3 kaskatlar,
-			// t4 gölge atlası, s0 linear, s1 gölge karşılaştırması.
+			// t4 gölge atlası, t5 sis hacmi, t6 hava perspektifi, s0 linear, s1 gölge karşılaştırması.
 			desc.buffers = { { .binding = 0, .buffer = first } };
 			desc.textures = { { .binding = 0, .texture = m_brdfLut }, { .binding = 1, .texture = texture }, { .binding = 3, .texture = cascades },
-				{ .binding = 4, .texture = atlas } };
+				{ .binding = 4, .texture = atlas }, { .binding = 5, .texture = fog }, { .binding = 6, .texture = aerial } };
 			desc.samplers = { { .binding = 0, .sampler = m_sky->getLinearSampler() }, { .binding = 1, .sampler = m_shadowSampler } };
 			desc.structuredBuffers = { { .binding = 2, .buffer = second } };
 			desc.debugName = "SceneFrame";
@@ -860,6 +866,8 @@ void SceneRenderer::render(RHI::CommandList& commandList, Scene& scene, const Re
 	m_shadows->prepare(view, directionalShadow ? &m_directionalShadow : nullptr, m_shadowLocals, m_settings.showShadowCascades, uniforms.shadows);
 	for (size_t i = 0; i < m_shadowLocals.size(); ++i)
 		uniforms.lights[m_shadowLightSlots[i]].parameters.y = static_cast<float>(m_shadowLocals[i].shadowIndex + 1);
+	// Sis ve hava perspektifi (hava perspektifi atmosferle; gökyüzü çizilmeyen önizlemelerde de).
+	m_fog->prepare(scene, view, scene.getEnvironment().sky == SkyMode::Atmosphere, uniforms.fog);
 
 	// Dünyadaki arayüzlerin (WorldSpace canvas) geometrisi pass'lerden önce hazırlanır.
 	const bool worldUI = m_ui->prepareWorld(scene, glm::vec2(static_cast<float>(view.width), static_cast<float>(view.height)));
@@ -959,28 +967,61 @@ void SceneRenderer::render(RHI::CommandList& commandList, Scene& scene, const Re
 	const ShadowRenderer::ViewShadows shadows = m_shadows->addPasses(graph);
 	const RGTexture shadowCascades = shadows.cascades.isValid() ? shadows.cascades : defaultCascades;
 	const RGTexture shadowAtlas = shadows.atlas.isValid() ? shadows.atlas : defaultAtlas;
-	const auto litFrameSet = [this, specular = sky.specular, frameBuffer, diffuseSH = sky.diffuseSH, shadowCascades, shadowAtlas](RGContext& context) {
+	// Sis: ızgaranın ışığı gölge haritalarıyla (frame set'inde sis hacimleri boş).
+	FogRenderer::PassInputs fogInputs;
+	fogInputs.shadowFrameSet = [this, specular = sky.specular, frameBuffer, diffuseSH = sky.diffuseSH, shadowCascades, shadowAtlas](RGContext& context) {
 		return getResourceSet(SetKind::Frame, specular, frameBuffer, diffuseSH, context.getTexture(shadowCascades), context.getTexture(shadowAtlas));
 	};
+	fogInputs.frameSet = frameSet;
+	fogInputs.shadowCascades = shadowCascades;
+	fogInputs.shadowAtlas = shadowAtlas;
+	fogInputs.skyDiffuse = skyDiffuse;
+	fogInputs.transmittance = sky.transmittance;
+	fogInputs.multiScattering = sky.multiScattering;
+	fogInputs.atmosphere = AtmosphereParams::earth(std::clamp(environment.atmosphereHaze, 0.0f, 10.0f));
+	fogInputs.sunDirection = sun.direction;
+	fogInputs.sunIlluminance = glm::pi<float>() * sun.radiance * std::max(environment.skyIntensity, 0.0f);
+	fogInputs.altitudeKm = Atmosphere::altitudeKm(view.cameraPosition.y);
+	const FogRenderer::ViewFog fog = m_fog->addPasses(graph, fogInputs);
+	const RGTexture fogVolume = fog.volume;
+	const RGTexture aerialPerspective = fog.aerialPerspective;
+	// Aydınlatan pass'lerin frame set'i: gölge haritaları ve sis hacimleriyle (graph'ın texture'ları).
+	const auto litFrameSet = [this, specular = sky.specular, frameBuffer, diffuseSH = sky.diffuseSH, shadowCascades, shadowAtlas, fogVolume,
+		aerialPerspective](RGContext& context) {
+		return getResourceSet(SetKind::Frame, specular, frameBuffer, diffuseSH, context.getTexture(shadowCascades), context.getTexture(shadowAtlas),
+			fogVolume.isValid() ? context.getTexture(fogVolume) : RHI::TextureHandle(),
+			aerialPerspective.isValid() ? context.getTexture(aerialPerspective) : RHI::TextureHandle());
+	};
+	const auto sampleFog = [&](RenderGraph::PassBuilder& pass) {
+		if (fogVolume.isValid())
+			pass.sample(fogVolume);
+		if (aerialPerspective.isValid())
+			pass.sample(aerialPerspective);
+	};
 
-	graph.addPass("Opaque")
-		.color(color, RHI::LoadOp::Clear, { clear.r, clear.g, clear.b, 1.0f })
+	auto opaque = graph.addPass("Opaque");
+	opaque.color(color, RHI::LoadOp::Clear, { clear.r, clear.g, clear.b, 1.0f })
 		.depth(depth, RHI::LoadOp::Clear, 0.0f)
-		.sample(brdfLut).sample(skySpecular).read(skyDiffuse).sample(shadowCascades).sample(shadowAtlas)
-		.execute([this, litFrameSet, transparentBegin](RGContext& context) {
-			context.commandList.bindResourceSet(0, litFrameSet(context));
-			submitDrawItems(context.commandList, 0, transparentBegin, DrawMode::Lit);
-		});
+		.sample(brdfLut).sample(skySpecular).read(skyDiffuse).sample(shadowCascades).sample(shadowAtlas);
+	sampleFog(opaque);
+	opaque.execute([this, litFrameSet, transparentBegin](RGContext& context) {
+		context.commandList.bindResourceSet(0, litFrameSet(context));
+		submitDrawItems(context.commandList, 0, transparentBegin, DrawMode::Lit);
+	});
 	// Gökyüzü opaklardan sonra (yalnızca boş pikseller), saydamlardan önce (arkalarında görünsün).
 	m_sky->addBackgroundPass(graph, sky, color, depth, frameSet);
+	// Sis ve hava perspektifi opaklara ve gökyüzüne (saydamlar kendi shader'larında).
+	m_fog->addApplyPass(graph, fog, color, depth, litFrameSet, { brdfLut, skySpecular, shadowCascades, shadowAtlas }, skyDiffuse);
 	if (transparentBegin < m_drawItems.size()) {
 		// Saydamlar arkadan öne, opakların derinliğiyle.
-		graph.addPass("Transparent").color(color, RHI::LoadOp::Load).depth(depth, RHI::LoadOp::Load).sample(brdfLut).sample(skySpecular).read(skyDiffuse)
-			.sample(shadowCascades).sample(shadowAtlas)
-			.execute([this, litFrameSet, transparentBegin](RGContext& context) {
-				context.commandList.bindResourceSet(0, litFrameSet(context));
-				submitDrawItems(context.commandList, transparentBegin, m_drawItems.size(), DrawMode::Lit);
-			});
+		auto transparent = graph.addPass("Transparent");
+		transparent.color(color, RHI::LoadOp::Load).depth(depth, RHI::LoadOp::Load).sample(brdfLut).sample(skySpecular).read(skyDiffuse)
+			.sample(shadowCascades).sample(shadowAtlas);
+		sampleFog(transparent);
+		transparent.execute([this, litFrameSet, transparentBegin](RGContext& context) {
+			context.commandList.bindResourceSet(0, litFrameSet(context));
+			submitDrawItems(context.commandList, transparentBegin, m_drawItems.size(), DrawMode::Lit);
+		});
 	}
 	// Otomatik pozlama: sahnenin (debug çizgileri ve dünyadaki arayüz hariç) parlaklık histogramı -> görünümün pozlaması.
 	const RGBuffer exposure = graph.importBuffer("Exposure", exposureBuffer, sizeof(glm::vec4));
@@ -1042,11 +1083,15 @@ void SceneRenderer::render(RHI::CommandList& commandList, Scene& scene, const Re
 		const RGTexture shown = graph.findTexture(view.debugTexture);
 		const RHI::Format format = shown.isValid() ? graph.getDesc(shown).format : RHI::Format::Unknown;
 		const bool integer = format == RHI::Format::R32_UInt || format == RHI::Format::R32_SInt;
-		// Yalnızca düz 2D texture'lar (gölge kaskatları gibi diziler gösterilmez).
-		const bool flat = shown.isValid() && graph.getDesc(shown).dimension == RHI::TextureDimension::Texture2D;
+		// Düz 2D texture'lar ve 3D hacimler (dilimleri yan yana); gölge kaskatları gibi diziler ve küpler gösterilmez.
+		const RHI::TextureDimension dimension = shown.isValid() ? graph.getDesc(shown).dimension : RHI::TextureDimension::Texture2D;
+		const bool volume = dimension == RHI::TextureDimension::Texture3D;
+		const bool flat = dimension == RHI::TextureDimension::Texture2D || (volume && !RHI::isDepthFormat(format));
 		if (shown.isValid() && shown != output && !integer && flat) {
 			DebugViewMode mode = DebugViewMode::UNorm;
-			if (RHI::isDepthFormat(format))
+			if (volume)
+				mode = DebugViewMode::Volume;
+			else if (RHI::isDepthFormat(format))
 				mode = DebugViewMode::Depth;
 			else if (format == RHI::Format::R11G11B10_Float || (format >= RHI::Format::R16_Float && format <= RHI::Format::R32G32B32A32_Float))
 				mode = DebugViewMode::Color;

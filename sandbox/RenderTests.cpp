@@ -223,6 +223,14 @@ void RenderTestLayer::onAttach() {
 		fence.doubleSided = true;
 		m_fence = Material(assets.createMaterial(fence, "Fence"));
 	}
+	{
+		// Saydam (harmanlanan) cam: sis saydamlara kendi shader'larında uygulanır.
+		MaterialDefinition glass;
+		glass.parameters["BaseColor"] = Vector4(0.85f, 0.95f, 1.0f, 0.35f);
+		glass.parameters["Roughness"] = Vector4(0.1f, 0, 0, 0);
+		glass.alphaMode = AlphaMode::Blend;
+		m_glass = Material(assets.createMaterial(glass, "Glass"));
+	}
 	// PBR ızgarası: satırlar metal olmayan, metal (altın), beyaz metal olmayan, beyaz metal; sütunlar pürüzlülük 0 .. 1.
 	const Vector4 gold = srgbColor(1.0f, 0.78f, 0.34f);
 	const Vector4 white(1.0f, 1.0f, 1.0f, 1.0f);
@@ -337,6 +345,42 @@ const std::array<RenderTestLayer::TestCase, RenderTestLayer::SceneCount>& Render
 		const Color linear = camera.backgroundColor.toLinear();
 		const auto encode = [](float value) { return value <= 0.0031308f ? value * 12.92f : 1.055f * std::pow(value, 1.0f / 2.4f) - 0.055f; };
 		camera.backgroundColor = Color(encode(linear.r * Scale), encode(linear.g * Scale), encode(linear.b * Scale));
+	};
+	// Gece: spot ve point ışık, gölgeleriyle (gölge atlası; point'te küpün altı yüzü), zeminde ve duvarda.
+	constexpr auto localLights = [](RenderTestLayer& layer, Scene& scene) {
+		scene.destroy(scene.findByName("Güneş"));
+		Environment& environment = scene.getEnvironment();
+		environment.ambientIntensity = 0.05f;
+		environment.exposureMode = ExposureMode::Fixed;
+		environment.exposure = 0.5f;
+		scene.findByName("Kamera").getComponent<Camera>()->backgroundColor = Color(0.02f, 0.02f, 0.03f);
+		layer.addShape(scene, layer.m_plane, layer.m_ground, Vector3::zero);
+		layer.addShape(scene, layer.m_plane, layer.m_ground, { 0.0f, 0.0f, -2.5f }).getTransform().rotation = Quaternion::angleAxis(90.0f, Vector3::right);
+		layer.addShape(scene, layer.m_cube, layer.m_red, { -1.5f, 0.5f, -0.9f });
+		layer.addShape(scene, layer.m_capsule, layer.m_green, { -2.6f, 0.7f, 0.2f });
+		layer.addShape(scene, layer.m_sphere, layer.m_blue, { 2.5f, 0.5f, 0.6f });
+		Transform& block = layer.addShape(scene, layer.m_cube, layer.m_green, { 0.9f, 0.35f, -1.2f }).getTransform();
+		block.scale = { 0.7f, 0.7f, 0.7f };
+		block.rotation = Quaternion::angleAxis(25.0f, Vector3::up);
+		Transform& pole = layer.addShape(scene, layer.m_cube, layer.m_red, { 1.6f, 0.9f, 1.3f }).getTransform();
+		pole.scale = { 0.08f, 1.8f, 0.08f };
+
+		const Entity spot = scene.createEntity("Spot");
+		spot.getTransform().position = { -1.0f, 3.4f, 1.6f };
+		spot.getTransform().lookAt({ -1.7f, 0.0f, -1.2f });
+		Light& spotLight = spot.addComponent<Light>();
+		spotLight.type = LightType::Spot;
+		spotLight.color = { 1.0f, 0.85f, 0.6f };
+		spotLight.intensity = 8.0f;
+		spotLight.range = 9.0f;
+		spotLight.spotAngle = 55.0f;
+		const Entity point = scene.createEntity("Nokta");
+		point.getTransform().position = { 1.7f, 1.2f, -0.1f };
+		Light& pointLight = point.addComponent<Light>();
+		pointLight.type = LightType::Point;
+		pointLight.color = { 0.55f, 0.75f, 1.0f };
+		pointLight.intensity = 5.0f;
+		pointLight.range = 7.0f;
 	};
 	static const std::array<TestCase, SceneCount> list = { {
 		// glTF: texture'lar (sRGB/linear), normal map + tangent'lar, emissive, mip'ler; model hiyerarşisi (kök + pivot + mesh'ler)
@@ -468,40 +512,60 @@ const std::array<RenderTestLayer::TestCase, RenderTestLayer::SceneCount>& Render
 			placeSun(scene, 7.0f, 60.0f);
 		}, nullptr },
 		// Gece: spot ve point ışığın gölgeleri (gölge atlası; point'te küpün altı yüzü), zeminde ve duvarda.
-		{ "shadow-local", { 0.0f, 2.4f, 6.0f }, { 0.0f, 0.8f, -0.5f }, false, [](RenderTestLayer& layer, Scene& scene) {
-			scene.destroy(scene.findByName("Güneş"));
+		{ "shadow-local", { 0.0f, 2.4f, 6.0f }, { 0.0f, 0.8f, -0.5f }, false, localLights, nullptr },
+		// Yükseklik sisi (analitik, ışık huzmeleri kapalı): uzaklaştıkça zemin ve küpler sise karışır, ufuk sisin içinde; saydam
+		// küre (sisi kendi shader'ında alır) ve sisin üstüne çıkan direk.
+		{ "fog-height", { 0.0f, 1.6f, 7.0f }, { 0.0f, 0.9f, -10.0f }, false, [](RenderTestLayer& layer, Scene& scene) {
+			layer.addShadowShowcase(scene);
+			layer.addShape(scene, layer.m_sphere, layer.m_glass, { 0.6f, 0.9f, 3.2f });
+			Transform& tower = layer.addShape(scene, layer.m_cube, layer.m_blue, { 3.5f, 4.0f, -14.0f }).getTransform();
+			tower.scale = { 0.6f, 8.0f, 0.6f };
 			Environment& environment = scene.getEnvironment();
-			environment.ambientIntensity = 0.05f;
-			environment.exposureMode = ExposureMode::Fixed;
-			environment.exposure = 0.5f;
-			scene.findByName("Kamera").getComponent<Camera>()->backgroundColor = Color(0.02f, 0.02f, 0.03f);
-			layer.addShape(scene, layer.m_plane, layer.m_ground, Vector3::zero);
-			layer.addShape(scene, layer.m_plane, layer.m_ground, { 0.0f, 0.0f, -2.5f }).getTransform().rotation = Quaternion::angleAxis(90.0f, Vector3::right);
-			layer.addShape(scene, layer.m_cube, layer.m_red, { -1.5f, 0.5f, -0.9f });
-			layer.addShape(scene, layer.m_capsule, layer.m_green, { -2.6f, 0.7f, 0.2f });
-			layer.addShape(scene, layer.m_sphere, layer.m_blue, { 2.5f, 0.5f, 0.6f });
-			Transform& block = layer.addShape(scene, layer.m_cube, layer.m_green, { 0.9f, 0.35f, -1.2f }).getTransform();
-			block.scale = { 0.7f, 0.7f, 0.7f };
-			block.rotation = Quaternion::angleAxis(25.0f, Vector3::up);
-			Transform& pole = layer.addShape(scene, layer.m_cube, layer.m_red, { 1.6f, 0.9f, 1.3f }).getTransform();
-			pole.scale = { 0.08f, 1.8f, 0.08f };
-
-			const Entity spot = scene.createEntity("Spot");
-			spot.getTransform().position = { -1.0f, 3.4f, 1.6f };
-			spot.getTransform().lookAt({ -1.7f, 0.0f, -1.2f });
-			Light& spotLight = spot.addComponent<Light>();
-			spotLight.type = LightType::Spot;
-			spotLight.color = { 1.0f, 0.85f, 0.6f };
-			spotLight.intensity = 8.0f;
-			spotLight.range = 9.0f;
-			spotLight.spotAngle = 55.0f;
-			const Entity point = scene.createEntity("Nokta");
-			point.getTransform().position = { 1.7f, 1.2f, -0.1f };
-			Light& pointLight = point.addComponent<Light>();
-			pointLight.type = LightType::Point;
-			pointLight.color = { 0.55f, 0.75f, 1.0f };
-			pointLight.intensity = 5.0f;
-			pointLight.range = 7.0f;
+			environment.sky = SkyMode::Atmosphere;
+			environment.fog = true;
+			environment.fogDensity = 0.05f;
+			environment.fogHeight = 0.5f;
+			environment.fogFalloff = 3.0f;
+			environment.fogLightShafts = false;
+			placeSun(scene, 25.0f, 140.0f);
+		}, nullptr },
+		// Hacimsel sis: güneş kameranın önünde ve alçakta, çitin deliklerinden ve nesnelerin arasından ışık huzmeleri; güneşe
+		// doğru parlayan pus.
+		{ "fog-shafts", { 0.0f, 1.5f, 7.5f }, { 0.0f, 1.3f, -3.0f }, false, [](RenderTestLayer& layer, Scene& scene) {
+			layer.addShadowShowcase(scene);
+			layer.addShape(scene, layer.m_sphere, layer.m_glass, { 1.2f, 1.1f, 3.0f });
+			Environment& environment = scene.getEnvironment();
+			environment.sky = SkyMode::Atmosphere;
+			environment.fog = true;
+			environment.fogDensity = 0.06f;
+			environment.fogHeight = 3.0f;
+			environment.fogFalloff = 10.0f;
+			environment.fogSunGlow = 0.8f;
+			placeSun(scene, 16.0f, 10.0f);
+		}, nullptr },
+		// Gece sisi: spot ve point ışık sisi aydınlatır, nesnelerin gölgeleri sisin içinde (gölge atlası).
+		{ "fog-local", { 0.0f, 2.4f, 6.0f }, { 0.0f, 0.8f, -0.5f }, false, [](RenderTestLayer& layer, Scene& scene) {
+			localLights(layer, scene);
+			Environment& environment = scene.getEnvironment();
+			environment.fog = true;
+			environment.fogDensity = 0.12f;
+			environment.fogHeight = 4.0f;
+			environment.fogSunGlow = 0.4f;
+		}, nullptr },
+		// Hava perspektifi: uzaktaki kuleler havanın rengine karışır (etki yakına getirilmiş), sis yok.
+		{ "aerial-perspective", { 0.0f, 3.0f, 10.0f }, { 0.0f, 6.0f, -200.0f }, false, [](RenderTestLayer& layer, Scene& scene) {
+			layer.addShape(scene, layer.m_bigPlane, layer.m_ground, Vector3::zero);
+			for (int i = 0; i < 6; ++i) {
+				const float z = -15.0f - static_cast<float>(i * i) * 14.0f;
+				Transform& tower = layer.addShape(scene, layer.m_cube, i % 2 == 0 ? layer.m_red : layer.m_green,
+					{ (i % 2 == 0 ? -1.0f : 1.0f) * (4.0f + static_cast<float>(i) * 6.0f), 8.0f, z }).getTransform();
+				tower.scale = { 4.0f, 16.0f, 4.0f };
+			}
+			Environment& environment = scene.getEnvironment();
+			environment.sky = SkyMode::Atmosphere;
+			environment.aerialPerspective = 150.0f;
+			scene.findByName("Kamera").getComponent<Camera>()->farClip = 1000.0f;
+			placeSun(scene, 20.0f, 60.0f);
 		}, nullptr },
 		// Wireframe (polygon mode line) ve çift taraflı olmayan materyallerin arka yüz kırpması
 		{ "wireframe", { 0.0f, 1.4f, 3.2f }, { 0.0f, 0.6f, 0.0f }, true, [](RenderTestLayer& layer, Scene& scene) {

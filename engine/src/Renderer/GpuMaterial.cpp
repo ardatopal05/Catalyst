@@ -174,6 +174,8 @@ void GpuMaterial::build(RHI::Device& device, RHI::ShaderHandle shader, const Mat
 	}
 	if (definition.alphaMode == AlphaMode::Mask)
 		flags |= MaterialLayout::FlagAlphaMask;
+	if (definition.alphaMode == AlphaMode::Blend)
+		flags |= MaterialLayout::FlagTransparent;
 	if (layout.flagsOffset >= 0 && static_cast<size_t>(layout.flagsOffset) + sizeof(flags) <= data.size())
 		std::memcpy(data.data() + layout.flagsOffset, &flags, sizeof(flags));
 

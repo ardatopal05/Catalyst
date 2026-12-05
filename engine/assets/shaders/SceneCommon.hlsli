@@ -2,7 +2,8 @@
 // ve skin'li mesh'lerin eklemleri (set 2). Materyal shader'ları bunu içerir: #include "SceneCommon.hlsli"
 // C++ karşılıkları: Renderer/SceneRenderer.h (FrameUniforms, LocalLightData, ObjectData, MaxLocalLights, MaxJoints).
 // Frame set'i (space0): b0 Frame, t0 BRDF tablosu (Lit.hlsl), t1 yansıma küpü, t2 küresel harmonikler, t3 kaskatlar ve t4
-// gölge atlası (Shadows.hlsli), s0 linear sampler, s1 gölge karşılaştırma sampler'ı.
+// gölge atlası (Shadows.hlsli), t5 sis hacmi ve t6 hava perspektifi (Fog.hlsli), s0 linear sampler, s1 gölge karşılaştırma
+// sampler'ı.
 //
 // Derinlik ters çevrilmiştir (reverse-Z): u_ViewProjection yakın düzlemi 1'e, uzak düzlemi 0'a götürür.
 #ifndef SCENE_COMMON_HLSLI
@@ -48,7 +49,16 @@ cbuffer Frame : register(b0, space0) {
 	float4 u_ShadowOptions;		// x: gölgenin bittiği derinlik, y: sönmenin başladığı derinlik, z: kaskat geçişinin payı, w: 1 = kaskatları renklendir
 	float4 u_ShadowAtlasSize;	// x: atlasın kenarı (texel), y: 1 / kenar
 	LocalShadow u_LocalShadows[MaxLocalShadows];
+	// Sis ve hava perspektifi (Fog.hlsli; FogRenderer::FogUniforms).
+	float4 u_FogDensity;		// x: yoğunluk (1/m; sis yüksekliğinin altında), y: sis yüksekliği (m), z: 1 / incelme mesafesi (1/m), w: faz fonksiyonunun g'si
+	float4 u_FogColor;			// rgb: sisin rengi (saçılan pay), w: 1 = sis açık
+	float4 u_FogVolume;			// x: hacimsel sisin mesafesi (görüş derinliği, m; 0: hacim yok), y: dilim dağılımının sabiti (1/m), z: 1 / log2(1 + y x), w: dilim sayısı
+	float4 u_AerialPerspective;	// x: 1 = açık, y: LUT'un mesafesi (görüş derinliği, m), z: dilim sayısı
+	float4 u_ViewportSize;		// xy: görünümün boyutu (piksel), zw: 1 / boyut
+	float4 u_CameraPlanes;		// x: yakın, y: uzak düzlem, z: 1 = dik izdüşüm
 };
+
+SamplerState u_LinearClamp : register(s0, space0);
 
 // Gökyüzünden gelen ışık (u_SkyParams.w = 1): pürüzlülüğe göre bulanıklaştırılmış yansıma küpü ve yayılan ışığın küresel
 // harmonikleri (EnvironmentLighting.hlsl). Frame set'inde; renk modunda siyah küp.

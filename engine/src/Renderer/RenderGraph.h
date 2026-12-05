@@ -125,6 +125,8 @@ namespace Catalyst {
 			const char* name = "";
 			uint32_t width = 0, height = 0;
 			RHI::Format format = RHI::Format::Unknown;
+			RHI::TextureDimension dimension = RHI::TextureDimension::Texture2D;
+			uint32_t depth = 1;					// 3D texture'ın dilimleri
 			RHI::TextureUsage usage = RHI::TextureUsage::None;
 			bool imported = false;
 			bool swapchain = false;

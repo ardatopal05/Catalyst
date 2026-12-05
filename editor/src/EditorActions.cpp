@@ -263,6 +263,10 @@ void Actions::populateDefaultScene(Scene& scene) {
 	light.type = LightType::Directional;
 	light.intensity = 2.0f;
 	sun.getTransform().rotation = Quaternion::euler(-50.0f, -30.0f, 0.0f);
+	// Hafif bir yükseklik sisi: uzak nesneler havaya karışır.
+	Environment& environment = scene.getEnvironment();
+	environment.fog = true;
+	environment.fogDensity = 0.005f;
 }
 
 void Actions::drawCreateMenuItems(EditorContext& context, Entity parent) {

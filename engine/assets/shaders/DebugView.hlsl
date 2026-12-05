@@ -3,6 +3,8 @@
 //   PSColor : HDR renk (pozlama + linear -> sRGB)
 //   PSUNorm : UNorm veri olduğu gibi (ör. normaller)
 //   PSDepth : reverse-Z derinlik -> kameraya uzaklık, logaritmik (yakın beyaz, uzak siyah)
+//   PSVolume: 3D texture'ın (sis hacmi, hava perspektifi) dilimleri yan yana, soldan sağa ve yukarıdan aşağıya yakından
+//             uzağa; renk HDR gibi gösterilir
 #include "Fullscreen.hlsli"
 
 struct PushData {
@@ -16,6 +18,7 @@ struct PushData {
 Texture2D<float4> u_Color : register(t0, space0);
 Texture2D<float4> u_Data : register(t1, space0);
 Texture2D<float> u_Depth : register(t2, space0);
+Texture3D<float4> u_Volume : register(t3, space0);
 
 FullscreenOutput VSMain(uint vertexId : SV_VertexID) {
 	return fullscreenTriangle(vertexId);
@@ -36,6 +39,19 @@ float4 PSUNorm(FullscreenOutput input) : SV_Target {
 	uint2 size;
 	u_Data.GetDimensions(size.x, size.y);
 	return float4(u_Data.Load(sourcePixel(input.uv, size)).rgb, 1.0);
+}
+
+float4 PSVolume(FullscreenOutput input) : SV_Target {
+	uint3 size;
+	u_Volume.GetDimensions(size.x, size.y, size.z);
+	const uint columns = (uint)ceil(sqrt((float)size.z));
+	const uint rows = (size.z + columns - 1) / columns;
+	const float2 grid = input.uv * float2(columns, rows);
+	const uint slice = (uint)grid.y * columns + (uint)grid.x;
+	if (slice >= size.z)
+		return float4(0.0, 0.0, 0.0, 1.0);
+	const int3 texel = int3(min(uint2(frac(grid) * float2(size.xy)), size.xy - 1), slice);
+	return float4(linearToSRGB(u_Volume.Load(int4(texel, 0)).rgb * u_Push.exposure), 1.0);
 }
 
 float4 PSDepth(FullscreenOutput input) : SV_Target {

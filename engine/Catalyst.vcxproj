@@ -163,6 +163,7 @@
     <ClInclude Include="src\Reflection\BuiltinTypes.h" />
     <ClInclude Include="src\Renderer\DebugDraw.h" />
     <ClInclude Include="src\Renderer\FlyCamera.h" />
+    <ClInclude Include="src\Renderer\FogRenderer.h" />
     <ClInclude Include="src\Renderer\GpuMaterial.h" />
     <ClInclude Include="src\Renderer\GpuMesh.h" />
     <ClInclude Include="src\Renderer\Image.h" />
@@ -495,6 +496,7 @@
     <ClCompile Include="src\Reflection\TypeRegistry.cpp" />
     <ClCompile Include="src\Renderer\DebugDraw.cpp" />
     <ClCompile Include="src\Renderer\FlyCamera.cpp" />
+    <ClCompile Include="src\Renderer\FogRenderer.cpp" />
     <ClCompile Include="src\Renderer\GpuMaterial.cpp" />
     <ClCompile Include="src\Renderer\GpuMesh.cpp" />
     <ClCompile Include="src\Renderer\Image.cpp" />

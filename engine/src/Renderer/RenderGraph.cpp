@@ -537,6 +537,8 @@ void RenderGraph::buildReport() {
 		entry.width = texture.desc.width;
 		entry.height = texture.desc.height;
 		entry.format = texture.desc.format;
+		entry.dimension = texture.desc.dimension;
+		entry.depth = texture.desc.depth;
 		entry.usage = texture.isImported ? texture.importedUsage : texture.usage;
 		entry.imported = texture.isImported;
 		entry.swapchain = texture.isSwapchain;
