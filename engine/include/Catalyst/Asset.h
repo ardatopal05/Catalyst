@@ -58,9 +58,10 @@ namespace Catalyst {
 		UUID m_id = UUID::invalid();
 	};
 
-	// Bir yüzeyin nasıl görüneceği: renk, parlaklık, texture'lar. Parametre isimleri materyalin shader'ından gelir
-	// (varsayılan shader'da "BaseColor", "EmissiveColor", "Specular", "Shininess", "NormalScale", "AlbedoMap",
-	// "NormalMap", "EmissiveMap"). Renkler, renk seçicide görünen değerdir.
+	// Bir yüzeyin nasıl görüneceği: renk, metaliklik, pürüzlülük, texture'lar. Parametre isimleri materyalin shader'ından
+	// gelir (varsayılan shader'da "BaseColor", "Metallic", "Roughness", "EmissiveColor", "EmissiveIntensity",
+	// "NormalScale", "OcclusionStrength", "AlbedoMap", "NormalMap", "MetallicRoughnessMap", "OcclusionMap",
+	// "EmissiveMap"). Renkler, renk seçicide görünen değerdir.
 	//
 	// Değişiklik bu materyali kullanan her nesneyi etkiler (materyal paylaşılır). Yalnızca bir nesneyi
 	// değiştirmek için önce kopyalayın:  Material own = renderer->materials[0].clone(); own.setColor(Color::red);

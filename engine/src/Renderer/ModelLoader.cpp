@@ -330,10 +330,11 @@ std::optional<ModelData> ModelLoader::loadGLTF(const std::filesystem::path& path
 		material.normalImage = imageIndexOf(data, source.normal_texture, material.name, "normal");
 		material.normalScale = source.normal_texture.texture ? source.normal_texture.scale : 1.0f;
 		material.occlusionImage = imageIndexOf(data, source.occlusion_texture, material.name, "occlusion");
+		material.occlusionStrength = source.occlusion_texture.texture ? source.occlusion_texture.scale : 1.0f;
 		material.emissiveImage = imageIndexOf(data, source.emissive_texture, material.name, "emissive");
 		material.emissiveFactor = glm::make_vec3(source.emissive_factor);
 		if (source.has_emissive_strength)
-			material.emissiveFactor *= source.emissive_strength.emissive_strength;
+			material.emissiveStrength = source.emissive_strength.emissive_strength;
 		material.alphaMode = source.alpha_mode == cgltf_alpha_mode_mask ? AlphaMode::Mask
 			: source.alpha_mode == cgltf_alpha_mode_blend ? AlphaMode::Blend : AlphaMode::Opaque;
 		material.alphaCutoff = source.alpha_cutoff;

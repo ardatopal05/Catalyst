@@ -32,7 +32,8 @@ private:
 	struct TestCase;
 	enum class Phase { Render, Read, Switching, Done };
 
-	static constexpr size_t SceneCount = 11;
+	static constexpr size_t SceneCount = 13;
+	static constexpr uint32_t PbrColumns = 6;
 	static const std::array<TestCase, SceneCount>& testCases();
 	void buildScenes();
 	void renderScene(size_t index, Catalyst::RHI::CommandList& commandList);
@@ -42,6 +43,8 @@ private:
 	bool report(const std::string& label, const std::vector<uint8_t>& actual, const std::vector<uint8_t>& expected,
 		const std::filesystem::path& diffPath);
 	Catalyst::Entity addShape(Catalyst::Scene& scene, const Catalyst::Mesh& mesh, const Catalyst::Material& material, const Catalyst::Vector3& position);
+	void addPbrGrid(Catalyst::Scene& scene, uint32_t firstRow);
+	void checkUniform(const std::string& label, const std::vector<uint8_t>& pixels);
 
 	bool m_updateReferences = false;
 	std::vector<Catalyst::GraphicsAPI> m_apis;
@@ -59,6 +62,7 @@ private:
 	// Kodda oluşturulan asset'ler (asset yöneticisinde, kaydedilmez) ve projedeki Lantern modeli.
 	Catalyst::Mesh m_plane, m_bigPlane, m_cube, m_sphere, m_capsule;
 	Catalyst::Material m_ground, m_fineGround, m_red, m_blue, m_green, m_missing;
+	Catalyst::Material m_pbrGrid[4][PbrColumns];
 	Catalyst::UUID m_lantern = Catalyst::UUID::invalid();
 	Catalyst::UUID m_worm = Catalyst::UUID::invalid();
 	Catalyst::Texture m_checker;

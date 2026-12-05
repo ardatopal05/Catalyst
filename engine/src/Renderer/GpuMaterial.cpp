@@ -24,8 +24,9 @@ namespace {
 	// Bilinen parametrelerin varsayılanları (varsayılan Lit shader); bilinmeyenler sıfır, renkler beyaz.
 	Vector4 defaultValueFor(std::string_view name, MaterialParameterType type) {
 		if (name == "NormalScale") return Vector4(1.0f, 0.0f, 0.0f, 0.0f);
-		if (name == "Specular") return Vector4(0.5f, 0.0f, 0.0f, 0.0f);
-		if (name == "Shininess") return Vector4(32.0f, 0.0f, 0.0f, 0.0f);
+		if (name == "Roughness") return Vector4(0.5f, 0.0f, 0.0f, 0.0f);
+		if (name == "OcclusionStrength") return Vector4(1.0f, 0.0f, 0.0f, 0.0f);
+		if (name == "EmissiveIntensity") return Vector4(1.0f, 0.0f, 0.0f, 0.0f);
 		if (name == "AlphaCutoff") return Vector4(0.5f, 0.0f, 0.0f, 0.0f);
 		if (name == "Tiling") return Vector4(1.0f, 1.0f, 0.0f, 0.0f);
 		if (type == MaterialParameterType::Color3 || type == MaterialParameterType::Color4)

@@ -68,11 +68,11 @@ namespace {
 		std::ofstream(path, std::ios::binary | std::ios::trunc) << out;
 	}
 
-	void writeMaterial(const std::filesystem::path& path, const Vector4& baseColor, float specular, float shininess) {
+	void writeMaterial(const std::filesystem::path& path, const Vector4& baseColor, float metallic, float roughness) {
 		MaterialDefinition definition;
 		definition.parameters["BaseColor"] = baseColor;
-		definition.parameters["Specular"] = Vector4(specular, 0.0f, 0.0f, 0.0f);
-		definition.parameters["Shininess"] = Vector4(shininess, 0.0f, 0.0f, 0.0f);
+		definition.parameters["Metallic"] = Vector4(metallic, 0.0f, 0.0f, 0.0f);
+		definition.parameters["Roughness"] = Vector4(roughness, 0.0f, 0.0f, 0.0f);
 		std::error_code ec;
 		std::filesystem::create_directories(path.parent_path(), ec);
 		std::ofstream(path, std::ios::binary | std::ios::trunc) << MaterialFile::serialize(definition);
@@ -389,7 +389,7 @@ void EditorSelfTest::buildSampleTour() {
 		const auto measure = [this, placeCamera, wait](std::string name, Vector3 position, Vector3 target) {
 			placeCamera(position, target);
 			wait(1.5f);
-			m_tour.push_back([this, name, frames = 0, waitSum = 0.0f, cpu = 0.0f, submit = 0.0f, graph = 0.0, graphRhi = 0.0, graphs = 0, colorGpu = 0.0, samples = 0,
+			m_tour.push_back([this, name, frames = 0, waitSum = 0.0f, cpu = 0.0f, submit = 0.0f, graph = 0.0, graphRhi = 0.0, graphs = 0, colorGpu = 0.0, sceneGpu = 0.0, samples = 0,
 				last = std::chrono::steady_clock::time_point{}]() mutable {
 				const auto now = std::chrono::steady_clock::now();
 				const FrameStats& stats = getFrameStats();
@@ -407,10 +407,13 @@ void EditorSelfTest::buildSampleTour() {
 								++graphs;
 							}
 					}
-					// Renk hattının GPU süresi (otomatik pozlama + ton eşleme; bu frame'deki bütün görünümler).
-					for (const RHI::GpuTiming& timing : Application::get().getGraphicsDevice().getGpuTimings())
+					// GPU süreleri (bu frame'deki bütün görünümler): renk hattı (otomatik pozlama + ton eşleme) ve sahne geçişleri.
+					for (const RHI::GpuTiming& timing : Application::get().getGraphicsDevice().getGpuTimings()) {
 						if (timing.name == "LuminanceHistogram" || timing.name == "AutoExposure" || timing.name == "Composite")
 							colorGpu += timing.milliseconds;
+						else if (timing.name == "Opaque" || timing.name == "Transparent")	// materyallerin aydınlatması
+							sceneGpu += timing.milliseconds;
+					}
 					++samples;
 					last = now;
 				}
@@ -423,9 +426,9 @@ void EditorSelfTest::buildSampleTour() {
 				const float n = static_cast<float>(std::max(samples, 1));
 				const float milliseconds = 1000.0f * elapsed / static_cast<float>(frames);
 				CATALYST_INFO("SELFTEST ölçüm: {0}: {1:.0f} FPS, {2:.2f} ms (bekleme {3:.2f}, CPU {4:.2f}, gönderme {5:.2f}); "
-					"render graph başına CPU {6:.3f} ms + RHI komutları {7:.3f} ms ({8:.1f} graph/frame); renk hattı GPU {9:.3f} ms/frame", name,
+					"render graph başına CPU {6:.3f} ms + RHI komutları {7:.3f} ms ({8:.1f} graph/frame); renk hattı GPU {9:.3f} ms/frame; sahne geçişleri GPU {10:.3f} ms/frame", name,
 					1000.0f / milliseconds, milliseconds, waitSum / n, cpu / n, submit / n, graph / std::max(graphs, 1), graphRhi / std::max(graphs, 1),
-					static_cast<float>(graphs) / n, colorGpu / n);
+					static_cast<float>(graphs) / n, colorGpu / n, sceneGpu / n);
 				check(frames > 10, "ölçüldü: " + name);
 				return true;
 			});
@@ -1740,8 +1743,8 @@ void EditorSelfTest::update() {
 			<< "\t\tgetScene().destroy(getEntity());\n\t}\n"
 			<< "private:\n\tfloat baseHeight = 0.0f;\n};\n";
 		writeCoinWav(assets / "Sounds" / "Coin.wav");
-		writeMaterial(assets / "Materials" / "Kirmizi.cmat", Vector4(0.8f, 0.16f, 0.1f, 1.0f), 0.4f, 24.0f);
-		writeMaterial(assets / "Materials" / "Altin.cmat", Vector4(1.0f, 0.78f, 0.2f, 1.0f), 0.9f, 64.0f);
+		writeMaterial(assets / "Materials" / "Kirmizi.cmat", Vector4(0.8f, 0.16f, 0.1f, 1.0f), 0.0f, 0.5f);
+		writeMaterial(assets / "Materials" / "Altin.cmat", Vector4(1.0f, 0.78f, 0.2f, 1.0f), 1.0f, 0.3f);
 		m_scriptsStarted = std::chrono::steady_clock::now();
 		m_reloadsBefore = m_hooks.scripting ? m_hooks.scripting->getReloadCount() : 0;
 		m_step = 1201;

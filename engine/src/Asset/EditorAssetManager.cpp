@@ -48,18 +48,16 @@ namespace {
 		return text.str();
 	}
 
-	// glTF'in PBR materyalinden geçici Blinn-Phong materyali (PBR Faz 10'da doğrudan kullanılacak): pürüzlüyse yansıma
-	// geniş ve zayıf.
+	// glTF'in materyali Lit'in PBR parametrelerine birebir (renkler dosyada sRGB tutulur).
 	void applyModelMaterial(const ModelMaterial& source, MaterialDefinition& definition) {
 		definition.parameters["BaseColor"] = srgbColor(source.baseColorFactor);
 		definition.parameters["EmissiveColor"] = srgbColor(glm::vec4(source.emissiveFactor, 1.0f));
+		definition.parameters["EmissiveIntensity"] = Vector4(source.emissiveStrength, 0.0f, 0.0f, 0.0f);
+		definition.parameters["Metallic"] = Vector4(source.metallicFactor, 0.0f, 0.0f, 0.0f);
+		definition.parameters["Roughness"] = Vector4(source.roughnessFactor, 0.0f, 0.0f, 0.0f);
 		definition.parameters["NormalScale"] = Vector4(source.normalScale, 0.0f, 0.0f, 0.0f);
+		definition.parameters["OcclusionStrength"] = Vector4(source.occlusionStrength, 0.0f, 0.0f, 0.0f);
 		definition.parameters["AlphaCutoff"] = Vector4(source.alphaCutoff, 0.0f, 0.0f, 0.0f);
-		const float roughness = std::clamp(source.roughnessFactor, 0.05f, 1.0f);
-		const float shininess = std::clamp(2.0f / (roughness * roughness * roughness * roughness) - 2.0f, 4.0f, 256.0f);
-		const float specular = 0.04f + 0.6f * (1.0f - roughness) * (0.5f + 0.5f * source.metallicFactor);
-		definition.parameters["Shininess"] = Vector4(shininess, 0.0f, 0.0f, 0.0f);
-		definition.parameters["Specular"] = Vector4(specular, 0.0f, 0.0f, 0.0f);
 		definition.alphaMode = source.alphaMode;
 		definition.doubleSided = source.doubleSided;
 	}
@@ -146,7 +144,7 @@ void EditorAssetManager::createBuiltins() {
 
 	Slot& material = getSlot(DefaultMaterial);
 	material.material = std::make_unique<MaterialData>();
-	material.material->definition.parameters["Specular"] = Vector4(0.3f, 0.0f, 0.0f, 0.0f);
+	material.material->definition.parameters["Roughness"] = Vector4(0.6f, 0.0f, 0.0f, 0.0f);
 	buildMaterial(DefaultMaterial);
 }
 
@@ -430,6 +428,10 @@ void EditorAssetManager::finishModel(LoadResult& result) {
 			definition.textures["NormalMap"] = normal;
 		if (const UUID emissive = useTexture(source.emissiveImage, false); emissive.isValid())
 			definition.textures["EmissiveMap"] = emissive;
+		if (const UUID metallicRoughness = useTexture(source.metallicRoughnessImage, true); metallicRoughness.isValid())
+			definition.textures["MetallicRoughnessMap"] = metallicRoughness;
+		if (const UUID occlusion = useTexture(source.occlusionImage, true); occlusion.isValid())
+			definition.textures["OcclusionMap"] = occlusion;
 		definitions.push_back(std::move(definition));
 		subAssets.push_back({ makeSubAssetID(id, AssetType::Material, i), AssetType::Material, source.name.empty() ? std::format("Material {}", i) : source.name, i });
 	}

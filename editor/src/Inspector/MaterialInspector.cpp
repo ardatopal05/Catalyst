@@ -29,11 +29,17 @@ namespace {
 	};
 
 	constexpr ParameterText ParameterTexts[] = {
-		{ "BaseColor", "Renk", "Yüzeyin ana rengi. Renk texture'ı varsa onunla çarpılır. Alfa, Maske modunda kesmeyi belirler." },
+		{ "BaseColor", "Renk", "Yüzeyin ana rengi; metallerde yansımanın rengi (altın sarı, bakır turuncu). Renk texture'ı varsa onunla "
+			"çarpılır. Alfa, Maske modunda kesmeyi belirler." },
+		{ "Metallic", "Metalik", "0: metal değil (taş, ahşap, plastik, kumaş, deri). 1: metal (demir, altın, bakır).\n"
+			"Arası yalnızca paslı ya da tozlu metal gibi karışık yüzeyler için.", 0.01f, 0.0f, 1.0f },
+		{ "Roughness", "Pürüzlülük", "0: ayna gibi pürüzsüz, keskin ve küçük parlama (cilalı metal, cam, ıslak taş).\n"
+			"1: tamamen mat, parlama yok denecek kadar geniş (toprak, kumaş, tebeşir). Çoğu yüzey 0.3 - 0.8 arası.", 0.01f, 0.0f, 1.0f },
 		{ "EmissiveColor", "Işıma", "Yüzeyin kendi yaydığı ışık (ekran, lamba camı, lav): gölgede de parlak görünür. Siyah: ışımaz." },
-		{ "Specular", "Parlama gücü", "Işığın yüzeyde bıraktığı parlak lekenin gücü. 0: tamamen mat (toprak, kumaş).", 0.01f, 0.0f, 1.0f },
-		{ "Shininess", "Parlama keskinliği", "Büyük değer: küçük ve keskin parlama (cilalı, plastik). Küçük değer: geniş ve yumuşak parlama.", 0.5f, 1.0f, 512.0f },
+		{ "EmissiveIntensity", "Işıma gücü", "Işıma renginin çarpanı. 1'in üstü: ışıktan daha parlak (neon, kor, güneş gibi yanan yüzeyler).", 0.05f, 0.0f, 100.0f },
 		{ "NormalScale", "Kabartma gücü", "Normal map'in yüzeye verdiği kabartma etkisi. 0: düz, 1: olduğu gibi.", 0.01f, 0.0f, 4.0f },
+		{ "OcclusionStrength", "Ortam kapatma gücü", "Ortam kapatma texture'ının etkisi: girintiler ve köşeler ortam ışığını daha az alır. 0: etkisiz, 1: olduğu gibi.",
+			0.01f, 0.0f, 1.0f },
 		{ "AlphaCutoff", "Kesme eşiği", "Maske modunda alfası bu değerin altındaki pikseller çizilmez (yaprak, çit, kafes).", 0.01f, 0.0f, 1.0f },
 		{ "Tiling", "Döşeme", "Texture'ların yüzeyde kaç kez tekrarlanacağı (yatay, dikey). 2: iki kez, daha küçük desen.", 0.01f },
 	};
@@ -48,6 +54,10 @@ namespace {
 		{ "AlbedoMap", "Renk texture'ı", "Yüzeyin resmi; Renk ile çarpılır (beyaz Renk: resim olduğu gibi)." },
 		{ "NormalMap", "Normal map", "Işıkla görünen ince kabartma (tuğla derzi, ahşap damarı). Bu texture'ın import ayarında sRGB kapalı olmalı." },
 		{ "EmissiveMap", "Işıma texture'ı", "Yüzeyin hangi bölgelerinin ışıyacağı; Işıma rengiyle çarpılır." },
+		{ "MetallicRoughnessMap", "Metalik/pürüzlülük", "Yeşil kanal pürüzlülük, mavi kanal metaliklik (glTF düzeni); Pürüzlülük ve "
+			"Metalik değerleriyle çarpılır. Bu texture'ın import ayarında sRGB kapalı olmalı." },
+		{ "OcclusionMap", "Ortam kapatma", "Kırmızı kanal: girintilerin ve köşelerin ortam ışığından ne kadar az aldığı (beyaz: hiç "
+			"kapanmaz). Bu texture'ın import ayarında sRGB kapalı olmalı." },
 	};
 
 	const ParameterText* findParameterText(std::string_view name) {

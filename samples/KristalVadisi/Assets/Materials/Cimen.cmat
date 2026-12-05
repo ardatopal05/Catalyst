@@ -1,12 +1,11 @@
-formatVersion: 1
+formatVersion: 2
 shader: "CA7A11570000D001"
 alphaMode: Opaque
 doubleSided: false
 parameters:
   BaseColor: [0.4862745, 0.77254903, 0.32156864, 1]
   NormalScale: [0.6, 0, 0, 0]
-  Shininess: [8, 0, 0, 0]
-  Specular: [0.06, 0, 0, 0]
+  Roughness: [0.95, 0, 0, 0]
   Tiling: [1, 1, 0, 0]
 textures:
   AlbedoMap: "CD675C293F404B1A"

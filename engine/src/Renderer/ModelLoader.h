@@ -13,15 +13,17 @@
 #include <vector>
 
 namespace Catalyst {
-	// glTF'in PBR materyal verisi (Faz 3'te Blinn-Phong'a eşlenir, Faz 10'da PBR'da birebir kullanılır).
-	// Texture alanları ModelData::images içindeki indekstir (-1: yok).
+	// glTF'in PBR materyal verisi (Lit materyaline birebir aktarılır). Texture alanları ModelData::images içindeki
+	// indekstir (-1: yok).
 	struct ModelMaterial {
 		std::string name;
 		glm::vec4 baseColorFactor{ 1.0f };	// linear
 		glm::vec3 emissiveFactor{ 0.0f };	// linear
+		float emissiveStrength = 1.0f;		// KHR_materials_emissive_strength
 		float metallicFactor = 1.0f;
 		float roughnessFactor = 1.0f;
 		float normalScale = 1.0f;
+		float occlusionStrength = 1.0f;
 		AlphaMode alphaMode = AlphaMode::Opaque;
 		float alphaCutoff = 0.5f;
 		bool doubleSided = false;

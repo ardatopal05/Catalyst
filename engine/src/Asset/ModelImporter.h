@@ -13,7 +13,7 @@ namespace Catalyst {
 	// Görüntüler önbellekte dosyadaki (PNG/JPG) haliyle durur ve her seferinde çözülür.
 	class CATALYST_API ModelImporter {
 	public:
-		static constexpr uint32_t CacheVersion = 2;	// 2: node hiyerarşisi, skin'ler, animasyonlar
+		static constexpr uint32_t CacheVersion = 3;	// 2: node hiyerarşisi, skin'ler, animasyonlar; 3: ortam kapatma ve ışıma gücü
 
 		// Görüntüler çözülmüş halde döner. fromCache: sonuç önbellekten mi geldi.
 		static std::optional<ModelData> import(const std::filesystem::path& source, const std::filesystem::path& cacheFile,

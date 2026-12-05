@@ -1,7 +1,35 @@
 #include "Asset/MaterialFile.h"
+#include "Asset/AssetTypes.h"
 #include "Serialization/Yaml.h"
 
+#include <algorithm>
+#include <cmath>
+
 using namespace Catalyst;
+
+float MaterialFile::roughnessFromBlinnPhong(float specular, float shininess) {
+	// Genişlik: Blinn-Phong üssü s ile GGX'in alpha'sı arasında s ~ 2 / alpha^2 - 2 (alpha = pürüzlülük^2).
+	const float fromShininess = std::pow(2.0f / (std::max(shininess, 0.0f) + 2.0f), 0.25f);
+	// Güç: metal olmayan GGX yüzeyinin parlama tepesi ~ 0.01 / alpha^2; zayıf parlama ancak geniş bir lekeyle tutar.
+	const float fromSpecular = specular > 0.0f ? std::pow(0.01f / specular, 0.25f) : 1.0f;
+	return std::clamp(std::max(fromShininess, fromSpecular), 0.05f, 1.0f);
+}
+
+void MaterialFile::upgradeLitVersion1(MaterialDefinition& definition) {
+	if (definition.shader != BuiltinAssets::LitShader)
+		return;
+	const auto specular = definition.parameters.find("Specular");
+	const auto shininess = definition.parameters.find("Shininess");
+	if (specular == definition.parameters.end() && shininess == definition.parameters.end())
+		return;
+	// Sürüm 1'in varsayılanları: Specular 0.5, Shininess 32.
+	const float specularValue = specular != definition.parameters.end() ? specular->second.x : 0.5f;
+	const float shininessValue = shininess != definition.parameters.end() ? shininess->second.x : 32.0f;
+	if (!definition.parameters.contains("Roughness"))
+		definition.parameters["Roughness"] = Vector4(roughnessFromBlinnPhong(specularValue, shininessValue), 0.0f, 0.0f, 0.0f);
+	definition.parameters.erase("Specular");
+	definition.parameters.erase("Shininess");
+}
 
 bool MaterialFile::parse(std::string_view text, MaterialDefinition& out, std::string* error) {
 	const std::optional<YAML::Node> root = Yaml::loadString(text, error);
@@ -13,6 +41,8 @@ bool MaterialFile::parse(std::string_view text, MaterialDefinition& out, std::st
 		return false;
 	}
 	MaterialDefinition definition;
+	int64_t version = 1;
+	Yaml::readKey(*root, "formatVersion", version);
 	Yaml::readKey(*root, "shader", definition.shader);
 	std::string alphaMode;
 	if (Yaml::readKey(*root, "alphaMode", alphaMode))
@@ -55,6 +85,8 @@ bool MaterialFile::parse(std::string_view text, MaterialDefinition& out, std::st
 				definition.textures[name] = id;
 		}
 	}
+	if (version < 2)
+		upgradeLitVersion1(definition);
 	out = std::move(definition);
 	return true;
 }

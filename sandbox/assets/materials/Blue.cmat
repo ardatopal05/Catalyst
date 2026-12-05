@@ -1,9 +1,8 @@
-formatVersion: 1
+formatVersion: 2
 shader: "CA7A11570000D001"
 alphaMode: Opaque
 doubleSided: false
 parameters:
   BaseColor: [0.3133, 0.5371, 0.9063, 1.0]
-  Specular: 0.9
-  Shininess: 96
+  Roughness: 0.3
 textures: {}

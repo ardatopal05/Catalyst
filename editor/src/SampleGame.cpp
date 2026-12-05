@@ -339,11 +339,11 @@ namespace {
 			errors.push_back("ses ayarları yazılamadı: " + error);
 	}
 
-	void writeMaterial(const fs::path& path, const Vector4& color, UUID albedo, UUID normal, float tiling, float normalScale, std::vector<std::string>& errors) {
+	void writeMaterial(const fs::path& path, const Vector4& color, float roughness, UUID albedo, UUID normal, float tiling, float normalScale,
+		std::vector<std::string>& errors) {
 		MaterialDefinition definition;
 		definition.parameters["BaseColor"] = color;
-		definition.parameters["Specular"] = Vector4(0.06f, 0.0f, 0.0f, 0.0f);
-		definition.parameters["Shininess"] = Vector4(8.0f, 0.0f, 0.0f, 0.0f);
+		definition.parameters["Roughness"] = Vector4(roughness, 0.0f, 0.0f, 0.0f);
 		definition.parameters["Tiling"] = Vector4(tiling, tiling, 0.0f, 0.0f);
 		definition.parameters["NormalScale"] = Vector4(normalScale, 0.0f, 0.0f, 0.0f);
 		if (albedo.isValid())
@@ -402,10 +402,10 @@ std::vector<std::string> SampleGame::writeSettings(EditorContext& context) {
 	const UUID grass = assets.findByPath("Textures/Cimen.png"), grassNormal = assets.findByPath("Textures/Cimen_normal.png");
 	const UUID rock = assets.findByPath("Textures/Kaya.png"), rockNormal = assets.findByPath("Textures/Kaya_normal.png");
 	const UUID dirt = assets.findByPath("Textures/Toprak.png");
-	writeMaterial(materials / "Cimen.cmat", srgb(0x7CC552), grass, grassNormal, 1.0f, 0.6f, errors);
-	writeMaterial(materials / "Kayalik.cmat", srgb(0x9A938C), rock, rockNormal, 0.5f, 0.9f, errors);
-	writeMaterial(materials / "Toprak.cmat", srgb(0xA0703F), dirt, UUID::invalid(), 1.0f, 1.0f, errors);
-	writeMaterial(materials / "AdaAlti.cmat", srgb(0x7B6A60), rock, rockNormal, 0.35f, 1.0f, errors);
+	writeMaterial(materials / "Cimen.cmat", srgb(0x7CC552), 0.95f, grass, grassNormal, 1.0f, 0.6f, errors);
+	writeMaterial(materials / "Kayalik.cmat", srgb(0x9A938C), 0.9f, rock, rockNormal, 0.5f, 0.9f, errors);
+	writeMaterial(materials / "Toprak.cmat", srgb(0xA0703F), 1.0f, dirt, UUID::invalid(), 1.0f, 1.0f, errors);
+	writeMaterial(materials / "AdaAlti.cmat", srgb(0x7B6A60), 1.0f, rock, rockNormal, 0.35f, 1.0f, errors);
 
 	// Başlıkların yazı tipi: Inter'in kalın hali (değişken yazı tipinin kalınlık ekseni; import ayarı).
 	if (auto* editorAssets = dynamic_cast<EditorAssetManager*>(context.assets)) {

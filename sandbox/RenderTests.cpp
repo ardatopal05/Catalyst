@@ -49,6 +49,10 @@ namespace {
 			pixels.data(), static_cast<int>(Width * 4)) != 0;
 	}
 
+	// Tekdüze olması gereken görüntüde (beyaz fırın) bir kanalın arka plandan en fazla farkı: titreşim (±1) + yuvarlama +
+	// metal olmayan yüzeylerin çok saçılmada kalan küçük fazlası (~%1).
+	constexpr uint32_t MaxUniformDifference = 4;
+
 	struct Difference {
 		uint32_t maxDifference = 0;
 		double meanDifference = 0.0;
@@ -94,6 +98,7 @@ struct RenderTestLayer::TestCase {
 	void (*debugShapes)() = nullptr;	// her çizimden önce (DebugDraw frame sonunda temizlenir)
 	const char* debugTexture = nullptr;	// RenderView::debugTexture: son görüntü yerine graph'taki bir ara texture
 	const char* sameAs = nullptr;		// çıktısı (aynı API'de) bu sahneninkiyle de aynı olmalı
+	bool uniform = false;				// bütün görüntü sol üst köşedeki renkle aynı olmalı (beyaz fırın testi)
 };
 
 RenderTestLayer::RenderTestLayer(bool updateReferences) : Layer("RenderTestLayer"), m_updateReferences(updateReferences) {}
@@ -151,12 +156,22 @@ void RenderTestLayer::onAttach() {
 			definition.textures["AlbedoMap"] = albedo;
 		return Material(assets.createMaterial(definition, name));
 	};
-	m_ground = material("Ground", { { "Specular", Vector4(0.08f, 0, 0, 0) }, { "Shininess", Vector4(16.0f, 0, 0, 0) } }, checker);
-	m_fineGround = material("FineGround", { { "Specular", Vector4(0.0f, 0, 0, 0) } }, checker);
-	m_red = material("Red", { { "BaseColor", srgbColor(0.75f, 0.12f, 0.08f) }, { "Specular", Vector4(0.4f, 0, 0, 0) }, { "Shininess", Vector4(24.0f, 0, 0, 0) } });
-	m_blue = material("Blue", { { "BaseColor", srgbColor(0.08f, 0.25f, 0.8f) }, { "Specular", Vector4(0.9f, 0, 0, 0) }, { "Shininess", Vector4(96.0f, 0, 0, 0) } });
-	m_green = material("Green", { { "BaseColor", srgbColor(0.15f, 0.6f, 0.2f) }, { "Specular", Vector4(0.3f, 0, 0, 0) }, { "Shininess", Vector4(32.0f, 0, 0, 0) } });
-	m_missing = material("Missing", { { "Specular", Vector4(0.2f, 0, 0, 0) } }, BuiltinAssets::MissingTexture);
+	m_ground = material("Ground", { { "Roughness", Vector4(0.6f, 0, 0, 0) } }, checker);
+	m_fineGround = material("FineGround", { { "Roughness", Vector4(1.0f, 0, 0, 0) } }, checker);
+	m_red = material("Red", { { "BaseColor", srgbColor(0.75f, 0.12f, 0.08f) }, { "Roughness", Vector4(0.5f, 0, 0, 0) } });
+	m_blue = material("Blue", { { "BaseColor", srgbColor(0.08f, 0.25f, 0.8f) }, { "Roughness", Vector4(0.3f, 0, 0, 0) } });
+	m_green = material("Green", { { "BaseColor", srgbColor(0.15f, 0.6f, 0.2f) }, { "Roughness", Vector4(0.5f, 0, 0, 0) } });
+	m_missing = material("Missing", { { "Roughness", Vector4(0.6f, 0, 0, 0) } }, BuiltinAssets::MissingTexture);
+	// PBR ızgarası: satırlar metal olmayan, metal (altın), beyaz metal olmayan, beyaz metal; sütunlar pürüzlülük 0 .. 1.
+	const Vector4 gold = srgbColor(1.0f, 0.78f, 0.34f);
+	const Vector4 white(1.0f, 1.0f, 1.0f, 1.0f);
+	for (uint32_t i = 0; i < PbrColumns; ++i) {
+		const Vector4 roughness(static_cast<float>(i) / static_cast<float>(PbrColumns - 1), 0, 0, 0);
+		m_pbrGrid[0][i] = material("Pbr.Dielectric", { { "BaseColor", srgbColor(0.7f, 0.08f, 0.06f) }, { "Roughness", roughness } });
+		m_pbrGrid[1][i] = material("Pbr.Metal", { { "BaseColor", gold }, { "Metallic", Vector4(1.0f, 0, 0, 0) }, { "Roughness", roughness } });
+		m_pbrGrid[2][i] = material("Pbr.WhiteDielectric", { { "BaseColor", white }, { "Roughness", roughness } });
+		m_pbrGrid[3][i] = material("Pbr.WhiteMetal", { { "BaseColor", white }, { "Metallic", Vector4(1.0f, 0, 0, 0) }, { "Roughness", roughness } });
+	}
 
 	m_lantern = assets.findByPath("models/Lantern/Lantern.glb");
 	if (!m_lantern.isValid())
@@ -189,6 +204,16 @@ void RenderTestLayer::onEvent(Event& event) {
 	// Yeni API'de baştan (asset'leri asset yöneticisi yeniden yükledi).
 	m_sceneIndex = 0;
 	m_phase = Phase::Render;
+}
+
+void RenderTestLayer::addPbrGrid(Scene& scene, uint32_t firstRow) {
+	scene.findByName("Kamera").getComponent<Camera>()->fieldOfView = 30.0f;	// dar açı: kenardaki küreler uzamasın
+	for (uint32_t row = 0; row < 2; ++row) {
+		for (uint32_t column = 0; column < PbrColumns; ++column) {
+			const Vector3 position((static_cast<float>(column) - 0.5f * static_cast<float>(PbrColumns - 1)) * 1.15f, row == 0 ? 0.62f : -0.62f, 0.0f);
+			addShape(scene, m_sphere, m_pbrGrid[firstRow + row][column], position);
+		}
+	}
 }
 
 Entity RenderTestLayer::addShape(Scene& scene, const Mesh& mesh, const Material& material, const Vector3& position) {
@@ -286,6 +311,22 @@ const std::array<RenderTestLayer::TestCase, RenderTestLayer::SceneCount>& Render
 			environment.exposure = 0.5f;
 			environment.toneMapping = ToneMapping::ACES;
 		}, nullptr },
+		// PBR: üstte metal olmayan kırmızı, altta altın; soldan sağa pürüzlülük 0 .. 1 (GGX, Fresnel, çok saçılma).
+		{ "pbr", { 0.0f, 0.0f, 7.8f }, { 0.0f, 0.0f, 0.0f }, false, [](RenderTestLayer& layer, Scene& scene) {
+			layer.addPbrGrid(scene, 0);
+			scene.getEnvironment().ambientIntensity = 0.6f;
+		}, nullptr },
+		// Beyaz fırın: her yönden aynı ışık (ortam ışığı = arka plan), güneş yok. Enerji korunuyorsa beyaz küreler arka
+		// plandan ayırt edilemez (çok saçılma düzeltmesi olmadan pürüzlü metaller kararır).
+		{ "pbr-furnace", { 0.0f, 0.0f, 7.8f }, { 0.0f, 0.0f, 0.0f }, false, [](RenderTestLayer& layer, Scene& scene) {
+			layer.addPbrGrid(scene, 2);
+			scene.destroy(scene.findByName("Güneş"));
+			Environment& environment = scene.getEnvironment();
+			environment.ambientColor = Color(0.5f, 0.5f, 0.5f);
+			environment.ambientIntensity = 1.0f;
+			environment.exposureMode = ExposureMode::Fixed;
+			scene.findByName("Kamera").getComponent<Camera>()->backgroundColor = Color(0.5f, 0.5f, 0.5f);
+		}, nullptr, nullptr, nullptr, true },
 		// Wireframe (polygon mode line) ve çift taraflı olmayan materyallerin arka yüz kırpması
 		{ "wireframe", { 0.0f, 1.4f, 3.2f }, { 0.0f, 0.6f, 0.0f }, true, [](RenderTestLayer& layer, Scene& scene) {
 			layer.addShape(scene, layer.m_sphere, layer.m_blue, { -0.8f, 0.6f, 0.0f });
@@ -488,6 +529,35 @@ bool RenderTestLayer::report(const std::string& label, const std::vector<uint8_t
 	return passed;
 }
 
+void RenderTestLayer::checkUniform(const std::string& label, const std::vector<uint8_t>& pixels) {
+	// Beklenen renk: ilk satırın (arka plan) ortalaması; titreşim gürültüsü ±1.
+	double reference[3] = {};
+	for (uint32_t x = 0; x < Width; ++x) {
+		for (int c = 0; c < 3; ++c)
+			reference[c] += pixels[x * 4 + static_cast<size_t>(c)];
+	}
+	uint32_t maxDifference = 0;
+	double sum = 0.0;
+	for (size_t p = 0; p < pixels.size(); p += 4) {
+		for (int c = 0; c < 3; ++c) {
+			const double difference = std::abs(static_cast<double>(pixels[p + static_cast<size_t>(c)]) - reference[c] / Width);
+			maxDifference = std::max(maxDifference, static_cast<uint32_t>(std::lround(difference)));
+			sum += difference;
+		}
+	}
+	const double mean = sum / (static_cast<double>(Width) * Height * 3.0);
+	const bool passed = maxDifference <= MaxUniformDifference;
+	++m_comparisons;
+	if (!passed)
+		++m_failures;
+	const std::string message = std::format("[{}] {} tekdüze: en büyük fark {} (sınır {}), ortalama {:.3f}", passed ? "GEÇTİ" : "BAŞARISIZ", label,
+		maxDifference, MaxUniformDifference, mean);
+	if (passed)
+		CATALYST_INFO("{0}", message);
+	else
+		CATALYST_ERROR("{0}", message);
+}
+
 void RenderTestLayer::readResults() {
 	RHI::Device& device = Application::get().getGraphicsDevice();
 	const GraphicsAPI api = m_apis[m_apiIndex];
@@ -532,6 +602,8 @@ void RenderTestLayer::readResults() {
 			std::memcpy(expectedPixels.data(), expected->pixels.data(), ImageBytes);
 			report(std::format("{} / {}", toString(api), name), pixels, expectedPixels, outputDirectory(api) / std::format("{}.diff.png", name));
 		}
+		if (testCases()[i].uniform)
+			checkUniform(std::format("{} / {}", toString(api), name), pixels);
 		results.push_back(std::move(pixels));
 	}
 	compareSameAs();

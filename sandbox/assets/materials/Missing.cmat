@@ -1,8 +1,8 @@
-formatVersion: 1
+formatVersion: 2
 shader: "CA7A11570000D001"
 alphaMode: Opaque
 doubleSided: false
 parameters:
-  Specular: 0.2
+  Roughness: 0.6
 textures:
   AlbedoMap: "CA7A11570000A004"

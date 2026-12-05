@@ -222,6 +222,12 @@ namespace Catalyst {
 		RHI::ComputePipelineHandle m_histogramPipeline, m_adaptPipeline;
 		RHI::BufferHandle m_unitExposure;	// sabit pozlamada Composite'in okuduğu (çarpan 1)
 		std::vector<ExposureState> m_exposureStates;
+		// BRDF tablosu (BrdfLut.hlsl): frame set'inde, Lit okur. GPU'da üretilir: cihaz her kurulunca yeniden.
+		RHI::TextureHandle m_brdfLut;
+		RHI::ShaderHandle m_brdfLutShader;
+		RHI::ComputePipelineHandle m_brdfLutPipeline;
+		RHI::ResourceSetHandle m_brdfLutSet;
+		uint32_t m_backendGeneration = 0;	// içeriği üretilen cihaz (RHI::Device::getBackendGeneration)
 
 		// Frame verisi: frame yuvası x görünüm başına ayrı buffer (GPU önceki frame'i okurken üzerine yazılmasın).
 		RHI::BufferHandle m_frameBuffers[RHI::MaxFramesInFlight][MaxViewsPerFrame];

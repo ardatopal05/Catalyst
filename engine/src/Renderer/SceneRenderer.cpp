@@ -67,6 +67,7 @@ namespace {
 	// Ortalamaya katılan parlaklık aralığı: en karanlık %10 ve en parlak %10 atılır (gölgeler, güneş ve gök).
 	constexpr float ExposureLowFraction = 0.1f;
 	constexpr float ExposureHighFraction = 0.9f;
+	constexpr uint32_t BrdfLutSize = 128;	// BrdfLut.hlsl'deki Size
 	uint64_t skinKey(const Scene& scene, uint32_t entity) {
 		// Sahnenin adresi ile entity: aynı frame'de aynı nesne iki görünümde çizilirse eklemleri bir kez yüklenir.
 		return (static_cast<uint64_t>(reinterpret_cast<uintptr_t>(&scene)) * 0x9E3779B97F4A7C15ull) ^ entity;
@@ -122,6 +123,15 @@ SceneRenderer::SceneRenderer(RHI::Device& device, AssetManager& assets) : m_devi
 		.addressU = RHI::AddressMode::ClampToEdge, .addressV = RHI::AddressMode::ClampToEdge, .addressW = RHI::AddressMode::ClampToEdge,
 		.debugName = "Composite",
 	});
+	m_brdfLut = device.createTexture({
+		.width = BrdfLutSize,
+		.height = BrdfLutSize,
+		.format = RHI::Format::R16G16_Float,
+		.usage = RHI::TextureUsage::Sampled | RHI::TextureUsage::Storage,
+		.recreatePolicy = RHI::RecreatePolicy::OwnerReuploads,
+		.debugName = "BrdfLut",
+	});
+	m_brdfLutSet = device.createResourceSet({ .debugName = "BrdfLut", .storageTextures = { { .binding = 0, .texture = m_brdfLut } } });
 
 	for (uint32_t frame = 0; frame < RHI::MaxFramesInFlight; ++frame) {
 		for (uint32_t view = 0; view < MaxViewsPerFrame; ++view) {
@@ -134,6 +144,8 @@ SceneRenderer::SceneRenderer(RHI::Device& device, AssetManager& assets) : m_devi
 			});
 			m_frameSets[frame][view] = device.createResourceSet({
 				.buffers = { { .binding = 0, .buffer = m_frameBuffers[frame][view] } },
+				.textures = { { .binding = 0, .texture = m_brdfLut } },
+				.samplers = { { .binding = 0, .sampler = m_compositeSampler } },
 				.debugName = "SceneFrame",
 			});
 		}
@@ -158,6 +170,9 @@ SceneRenderer::~SceneRenderer() {
 			m_device.destroyBuffer(readback);
 	}
 	m_device.destroyBuffer(m_unitExposure);
+	m_device.destroyResourceSet(m_brdfLutSet);
+	m_device.destroyPipeline(m_brdfLutPipeline);
+	m_device.destroyShader(m_brdfLutShader);
 	m_device.destroyPipeline(m_histogramPipeline);
 	m_device.destroyPipeline(m_adaptPipeline);
 	m_device.destroyShader(m_histogramShader);
@@ -190,6 +205,7 @@ SceneRenderer::~SceneRenderer() {
 			m_device.destroyBuffer(m_frameBuffers[frame][view]);
 		}
 	}
+	m_device.destroyTexture(m_brdfLut);
 	m_device.destroyShader(m_debugShader);
 	m_device.destroyShader(m_compositeShader);
 	m_device.destroySampler(m_compositeSampler);
@@ -248,6 +264,9 @@ void SceneRenderer::createPipelines() {
 	const glm::vec4 unit(1.0f, 0.0f, 0.0f, 0.0f);
 	m_unitExposure = m_device.createBuffer({ .size = sizeof(unit), .usage = RHI::BufferUsage::Storage, .debugName = "UnitExposure" },
 		std::as_bytes(std::span(&unit, 1)));
+
+	m_brdfLutShader = m_device.createShader({ .path = "engine://shaders/BrdfLut.hlsl", .debugName = "BrdfLut", .computeEntry = "CSMain" });
+	m_brdfLutPipeline = m_device.createComputePipeline({ .shader = m_brdfLutShader, .debugName = "BrdfLut" });
 
 	constexpr const char* debugViewEntries[] = { "PSColor", "PSUNorm", "PSDepth" };
 	for (uint32_t mode = 0; mode < 3; ++mode) {
@@ -823,16 +842,34 @@ void SceneRenderer::render(RHI::CommandList& commandList, Scene& scene, const Re
 	const RGTexture depth = graph.createTexture({ .name = "SceneDepth", .width = view.width, .height = view.height, .format = DepthFormat });
 	const glm::vec3 clear = linearColor(view.backgroundColor);
 
+	// BRDF tablosu: ilk görünümde (ve cihaz yeniden kurulunca) bir kez üretilir, sonra yalnızca okunur.
+	const RGTexture brdfLut = graph.importTexture("BrdfLut", m_brdfLut, *m_device.getTextureDesc(m_brdfLut));
+	if (m_backendGeneration != m_device.getBackendGeneration()) {
+		m_backendGeneration = m_device.getBackendGeneration();
+		graph.addPass("BrdfLut", RGPassType::Compute).storageWrite(brdfLut).sideEffect()
+			.execute([this](RGContext& context) {
+				context.commandList.setComputePipeline(m_brdfLutPipeline);
+				context.commandList.bindResourceSet(0, m_brdfLutSet);
+				context.commandList.dispatch(BrdfLutSize / 8, BrdfLutSize / 8, 1);
+			});
+		// Pozlama buffer'ları da baştan yüklendi (çarpan 1): uyum yeniden anında.
+		for (ExposureState& state : m_exposureStates) {
+			state.adapted = false;
+			std::fill(std::begin(state.readbackFrame), std::end(state.readbackFrame), UINT64_MAX);
+		}
+	}
+
 	graph.addPass("Opaque")
 		.color(color, RHI::LoadOp::Clear, { clear.r, clear.g, clear.b, 1.0f })
 		.depth(depth, RHI::LoadOp::Clear, 0.0f)
+		.sample(brdfLut)
 		.execute([this, frameSet, transparentBegin](RGContext& context) {
 			context.commandList.bindResourceSet(0, frameSet);
 			submitDrawItems(context.commandList, 0, transparentBegin, DrawMode::Lit);
 		});
 	if (transparentBegin < m_drawItems.size()) {
 		// Saydamlar arkadan öne, opakların derinliğiyle.
-		graph.addPass("Transparent").color(color, RHI::LoadOp::Load).depth(depth, RHI::LoadOp::Load)
+		graph.addPass("Transparent").color(color, RHI::LoadOp::Load).depth(depth, RHI::LoadOp::Load).sample(brdfLut)
 			.execute([this, frameSet, transparentBegin](RGContext& context) {
 				context.commandList.bindResourceSet(0, frameSet);
 				submitDrawItems(context.commandList, transparentBegin, m_drawItems.size(), DrawMode::Lit);

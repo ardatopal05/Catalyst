@@ -65,6 +65,7 @@ void EditorLayer::onAttach() {
 	m_renderer = std::make_unique<SceneRenderer>(app.getGraphicsDevice(), app.getAssetManager());
 	m_context.assets = &app.getAssetManager();
 	m_context.renderer = m_renderer.get();
+	m_context.thumbnails = &m_contentBrowser.getThumbnails();
 
 	// Oyun kodu sahneden önce: modül güncelse yüklenir ve sahnedeki script'ler bulunur; değilse arka planda derlenir ve
 	// bitince sahnedeki script'ler çözülür.
@@ -143,6 +144,7 @@ void EditorLayer::onDetach() {
 	m_instance.reset();
 	m_renderer.reset();
 	m_context.renderer = nullptr;
+	m_context.thumbnails = nullptr;
 	saveLastScene();
 }
 

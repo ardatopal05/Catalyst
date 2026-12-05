@@ -39,6 +39,9 @@ namespace Catalyst::RHI {
 
 		bool isValid() const { return m_backend != nullptr; }
 		GraphicsAPI getAPI() const { return m_api; }
+		// Cihaz her kurulduğunda (ilk kez ve API değişince) artar. GPU'da üretilen içerikler (compute ile yazılan
+		// texture'lar) yeniden kurulunca kaybolur: sahipleri bu sayı değişince yeniden üretir.
+		uint32_t getBackendGeneration() const { return m_backendGeneration; }
 		const DeviceInfo& getInfo() const;
 		// O anki backend'in swapchain formatları (API'ye göre değişir). Pipeline desc'lerinde bunların yerine
 		// Format::SwapchainColor / Format::SwapchainDepth kullan: API değişince pipeline doğru formatla yeniden kurulur.
@@ -166,6 +169,7 @@ namespace Catalyst::RHI {
 		std::vector<PendingDestroy> m_pendingDestroys;
 
 		uint64_t m_frameNumber = 0;
+		uint32_t m_backendGeneration = 0;
 		bool m_inFrame = false;
 		CommandList* m_commandList = nullptr;
 		CommandListStats m_lastFrameStats;

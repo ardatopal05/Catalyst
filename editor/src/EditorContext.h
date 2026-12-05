@@ -11,6 +11,8 @@
 #include <unordered_map>
 
 namespace Catalyst::Editor {
+	class ThumbnailRenderer;
+
 	// Simulate: yalnızca fizik çalışır (script'ler çalışmaz), sahnenin kopyasında; Stop'ta atılır (roadmap 9.1).
 	enum class PlayState : uint8_t { Edit, Play, Paused, Simulate };
 	enum class GizmoMode : uint8_t { None, Translate, Rotate, Scale };
@@ -21,6 +23,7 @@ namespace Catalyst::Editor {
 		Project project;
 		AssetManager* assets = nullptr;
 		SceneRenderer* renderer = nullptr;
+		ThumbnailRenderer* thumbnails = nullptr;	// asset önizlemeleri (Proje paneli, materyal Inspector'ı)
 
 		std::unique_ptr<Scene> editScene;		// düzenlenen sahne (script'ler çalışmaz)
 		std::unique_ptr<Scene> runtimeScene;	// Play/Pause'dayken düzenlenen sahnenin kopyası

@@ -744,6 +744,7 @@ bool Device::attachBackend(GraphicsAPI api, Window& window) {
 		return false;
 
 	m_api = api;
+	++m_backendGeneration;
 	m_backend->setVSync(m_vsync);
 	if (m_swapchainWidth > 0 && m_swapchainHeight > 0)
 		m_backend->resizeSwapchain(m_swapchainWidth, m_swapchainHeight);

@@ -93,7 +93,7 @@ namespace {
 	struct MaterialRecord {
 		glm::vec4 baseColorFactor;
 		glm::vec3 emissiveFactor;
-		float metallicFactor, roughnessFactor, normalScale, alphaCutoff;
+		float metallicFactor, roughnessFactor, normalScale, alphaCutoff, occlusionStrength, emissiveStrength;
 		uint32_t alphaMode, doubleSided;
 		int32_t baseColorImage, normalImage, emissiveImage, metallicRoughnessImage, occlusionImage;
 	};
@@ -156,7 +156,7 @@ bool ModelImporter::writeCache(const std::filesystem::path& cacheFile, const std
 		for (const ModelMaterial& material : model.materials) {
 			out.string(material.name);
 			out.value(MaterialRecord{ material.baseColorFactor, material.emissiveFactor, material.metallicFactor, material.roughnessFactor,
-				material.normalScale, material.alphaCutoff, static_cast<uint32_t>(material.alphaMode), material.doubleSided ? 1u : 0u,
+				material.normalScale, material.alphaCutoff, material.occlusionStrength, material.emissiveStrength, static_cast<uint32_t>(material.alphaMode), material.doubleSided ? 1u : 0u,
 				material.baseColorImage, material.normalImage, material.emissiveImage, material.metallicRoughnessImage, material.occlusionImage });
 		}
 		out.value(static_cast<uint64_t>(model.encodedImages.size()));
@@ -245,6 +245,8 @@ std::optional<ModelData> ModelImporter::readCache(const std::filesystem::path& c
 		material.roughnessFactor = record.roughnessFactor;
 		material.normalScale = record.normalScale;
 		material.alphaCutoff = record.alphaCutoff;
+		material.occlusionStrength = record.occlusionStrength;
+		material.emissiveStrength = record.emissiveStrength;
 		material.alphaMode = static_cast<AlphaMode>(record.alphaMode);
 		material.doubleSided = record.doubleSided != 0;
 		material.baseColorImage = record.baseColorImage;

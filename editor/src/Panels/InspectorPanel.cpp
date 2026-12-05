@@ -1,4 +1,5 @@
 #include "Panels/InspectorPanel.h"
+#include "ThumbnailRenderer.h"
 #include "EditorActions.h"
 #include "EditorContext.h"
 #include "Asset/EditorAssetManager.h"
@@ -851,6 +852,15 @@ void InspectorPanel::drawAsset(EditorContext& context, UUID id) {
 		break;
 	}
 	case AssetType::Material:
+		// Küre önizlemesi: değişiklikler hemen görünür (önizleme materyal değişince yeniden çizilir).
+		if (context.thumbnails) {
+			const float size = std::min(ImGui::GetContentRegionAvail().x, static_cast<float>(ThumbnailRenderer::Size));
+			ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (ImGui::GetContentRegionAvail().x - size) * 0.5f);
+			if (const RHI::TextureHandle preview = context.thumbnails->get(context, id); preview.isValid())
+				ImGui::Image(Catalyst::UI::textureRef(preview), ImVec2(size, size));
+			else
+				ImGui::Dummy(ImVec2(size, size));
+		}
 		drawMaterialInspector(id, FieldContext{ context.editScene.get(), assets });
 		break;
 	case AssetType::Model: {
